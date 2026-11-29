@@ -158,6 +158,21 @@ MODEL_FIELD_POLICY: dict[str, FieldPolicy] = {
         editable_while_loaded=True,
         why="#348; proxy-side knob read per request, no reload needed",
     ),
+    "cache_tier": FieldPolicy(
+        Writer.OPERATOR,
+        editable_while_loaded=False,
+        why="migration 0069; adds --slot-save-path to the llama.cpp argv, so it needs a reload",
+    ),
+    "cache_min_tokens": FieldPolicy(
+        Writer.OPERATOR,
+        editable_while_loaded=True,
+        why="migration 0069; proxy-side threshold read per request, no reload needed",
+    ),
+    "cache_max_gb": FieldPolicy(
+        Writer.OPERATOR,
+        editable_while_loaded=True,
+        why="migration 0069; proxy-side cap read when a state is saved, no reload needed",
+    ),
     "reasoning_effort_budgets": FieldPolicy(
         Writer.OPERATOR,
         editable_while_loaded=True,

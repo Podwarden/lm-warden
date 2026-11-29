@@ -28,7 +28,7 @@ from lmw_kv.fair import Policy
 from lmw_kv.keys import Namespace
 from lmw_kv.reuse import REUSE_PERSIST_S as _REUSE_PERSIST_S
 from lmw_kv.reuse import TOP_MAX
-from lmw_kv.store import Store, StoreConfig
+from lmw_kv.store import RECLAIM_WAIT_S, Store, StoreConfig
 
 log = logging.getLogger("lmw_kv.daemon")
 
@@ -386,6 +386,21 @@ class Daemon:
                 raise p.ProtocolError(p.BAD_REQUEST, str(exc)) from None
             s.set_policy(policy)
             return {}
+        if op == "reclaim_nvme":  # minor 3
+            nbytes = req.get("bytes")
+            if not isinstance(nbytes, int) or isinstance(nbytes, bool) or not 0 < nbytes <= 1 << 50:
+                raise p.ProtocolError(p.BAD_REQUEST, "bytes: an integer from 1 to 2**50")
+            dead_only = req.get("dead_only", False)
+            if not isinstance(dead_only, bool):
+                raise p.ProtocolError(p.BAD_REQUEST, "dead_only: a boolean")
+            wait = RECLAIM_WAIT_S
+            if "deadline_s" in req:  # the caller stops waiting then: so does the work
+                d = req["deadline_s"]
+                if isinstance(d, bool) or not isinstance(d, int | float) or not 0 < d < 1e6:
+                    raise p.ProtocolError(p.BAD_REQUEST, "deadline_s: a positive number")
+                wait = min(wait, float(d))
+            freed, used = s.reclaim_nvme(nbytes, dead_only=dead_only, timeout_s=wait)
+            return {"freed": freed, "nvme_used": used}
         if op == "top_reused":
             return {"rows": s.top_reused(*_top_args(req))}
         return {"stats": s.stats()}  # op == "stats"

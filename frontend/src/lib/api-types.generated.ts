@@ -6538,6 +6538,22 @@ export interface components {
                 [key: string]: number;
             } | null;
             /**
+             * Cache Tier
+             * @default auto
+             * @enum {string}
+             */
+            cache_tier: "auto" | "on" | "off";
+            /**
+             * Cache Min Tokens
+             * @default 32768
+             */
+            cache_min_tokens: number;
+            /**
+             * Cache Max Gb
+             * @default 60
+             */
+            cache_max_gb: number;
+            /**
              * Parallelism Strategy
              * @default auto
              * @enum {string}
@@ -6705,6 +6721,15 @@ export interface components {
             reasoning_effort_budgets: {
                 [key: string]: number;
             } | null;
+            /**
+             * Cache Tier
+             * @enum {string}
+             */
+            cache_tier: "auto" | "on" | "off";
+            /** Cache Min Tokens */
+            cache_min_tokens: number;
+            /** Cache Max Gb */
+            cache_max_gb: number;
             /** Thinking Policy Supported */
             thinking_policy_supported: boolean | null;
             layout_notice: components["schemas"]["LayoutNotice"] | null;

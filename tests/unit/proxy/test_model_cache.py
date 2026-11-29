@@ -133,12 +133,12 @@ def test_status_change_is_visible_on_the_next_request(tmp_data_dir, client):
     assert _post(client)[0].status_code == 200
     # The supervisor's status writes go through ModelRepo.update_status.
     _repo_call(client, tmp_data_dir, "update_status", "qwen", "loading")
-    assert _post(client)[0].status_code == 404
+    assert _post(client)[0].status_code == 503  # #349: loading is a 503 with Retry-After
     assert client.get("/v1/models", headers=AUTH).json()["data"] == []
     _repo_call(client, tmp_data_dir, "update_status", "qwen", "loaded")
     assert _post(client)[0].status_code == 200
     _repo_call(client, tmp_data_dir, "update_status", "qwen", "failed", "boom")
-    assert _post(client)[0].status_code == 404
+    assert _post(client)[0].status_code == 503  # #349: failed is a 503
 
 
 def test_unload_is_visible_on_the_next_request(tmp_data_dir, client):
@@ -179,7 +179,7 @@ def test_status_change_racing_an_inflight_read_wins(tmp_data_dir, client, monkey
     monkeypatch.setattr(ModelRepo, "list_all", read_then_fail)
     _post(client)  # may be 200: it read the row before the failure
     monkeypatch.setattr(ModelRepo, "list_all", real)
-    assert _post(client)[0].status_code == 404
+    assert _post(client)[0].status_code == 503  # failed (#349)
 
 
 def test_cache_failure_falls_open_to_a_db_read(tmp_data_dir, client, monkeypatch):

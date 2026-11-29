@@ -126,6 +126,9 @@ def test_the_platform_switch_off_is_the_same_404(env: Env) -> None:  # noqa: F81
 
 
 def test_the_61st_call_in_a_minute_is_429_with_retry_after(env: Env) -> None:  # noqa: F811
+    # A frozen clock: on the real one a slow runner refills a token (one a second) before the
+    # 61st call and the request is let through.
+    env.client.app.state.lens_limiter = LensLimiter(60, 300, clock=lambda: 0.0)
     for _ in range(60):
         assert _a(env, "/sessions").status_code == 200
     r = _a(env, "/sessions")

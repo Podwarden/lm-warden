@@ -18,6 +18,14 @@ backward compatible:
 - An op a daemon does not know is answered `unknown_op`. An adapter that needs a minor 1
   op checks `minor >= 1` first, or treats `unknown_op` like any failed call (fail open).
 
+Minor 3 adds the op `reclaim_nvme` (and the reply fields `freed` and `nvme_used`). An
+adapter that needs it checks `minor >= 3`, or treats `unknown_op` like any failed call.
+
+Minor 4 adds the field `deadline_s` to `reclaim_nvme`. A minor 3 daemon ignores it and may
+keep deleting for up to its own 60 s after the caller left, so an adapter that cannot wait
+that long sends no live (`dead_only` false) reclaim to a daemon below minor 4 and treats the
+outcome of any reclaim it sent to one as unknown.
+
 Minor 2 adds: `depth` on `begin_save` (the parent check) and `parent_refused` in
 `stats`; `staging` on `register_ns` (staging namespaces), with `staging` in `stats` and
 in each `by_namespace` row; `tag` on `begin_load`, `used` on `end_load`, the reuse
@@ -541,6 +549,29 @@ reloaded first, never a dead one. A minor 1 daemon answers `unknown_op`: read th
   `last_reload` 0 when never), `tiers` (list of `"ram"`, `"nvme"`), `tenants_seen` (how
   many distinct tenants reloaded it, at most 4), `many` (true once a fifth one did) and
   `charged` (hex tenant).
+
+### `reclaim_nvme` (minor 3; `deadline_s` minor 4)
+Request: `bytes` (int, 1 to 2^50) and optionally `dead_only` (bool, default false) and
+`deadline_s` (a positive number: how long the caller will wait; the daemon works to it, at
+most its own 60 s, and deletes nothing for the call after it; a daemon that predates the
+field ignores it). Reply:
+`freed` (int, bytes of segment files deleted) and `nvme_used` (int, the bytes that count
+against the cap after). Anything else is `bad_request`. The daemon deletes whole segments
+until about `bytes` are freed or nothing more can go, and answers with what it freed,
+which can be less than asked (blocks a load is reading, or whose descendants are busy,
+stay) and is 0 while NVMe is off. Order: segments of dead namespaces first (no owner, or
+never registered since the store opened and the grace is over; a retired scope inside a
+live namespace does not count, a segment holds blocks of many scopes), the oldest first; then, unless `dead_only`, the eviction policy's own choice (`lru`: the oldest
+segment; `fair`: the best-scored one). A dropped block loses its NVMe copy exactly as when
+a write needs room: a block with a valid RAM copy stays present, one without is gone with
+its descendants. The work runs on the writer thread, in line with the NVMe writes, so it
+never deletes a segment under a write in flight, and the lock is let go between segments.
+The job is queued ahead of the pending writes (it waits only for the write in flight) and
+the daemon works to one deadline: `deadline_s` (minor 4; at most, and without it, 60 s). It
+stops deleting for a call that has run out of time and answers with what it had freed; a
+client's socket should outlast `deadline_s` by a margin (the bundled client: 2 s; without
+`deadline_s`, 90 s).
+A minor 2 daemon answers `unknown_op`: read that as "cannot reclaim".
 
 A **label** is `HMAC-SHA256(label_key, "lmw-reuse-label\0" + view_tenant + model +
 pos)`, its first 6 bytes in hex (12 characters). `view_tenant` is the holder's tenant,

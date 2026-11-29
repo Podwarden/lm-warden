@@ -395,7 +395,7 @@ Rules (owner decisions 2026-11-23/24):
 | Rule | Meaning |
 |------|---------|
 | D4a name priority | A request's `model` is matched against alias names **first**, then model served names. An alias may have the same name as a model and then wins. Alias names are unique among aliases only. |
-| D4b fallback | The first target in the list that is **loaded** serves the request. If none is loaded, the answer is `404` `no model behind alias '<name>' is loaded` -- the same status as today's not-loaded answer. |
+| D4b fallback | The first target in the list that is **loaded** serves the request. If none is loaded, the answer is `404` and says why (see [Unavailable models](#unavailable-models)). |
 | D4c settings | `guard` (sensitive data): `inherit` \| `sanitize` \| `block` -- the **stricter** of the key's guard and the alias's applies (block > sanitize > none); an alias never weakens a key. `thinking_policy`: `inherit` \| `client` \| `on` \| `off` -- precedence key > alias > model. `params`: a map of request parameter → `{value, mode}`, mode `default` (used only when the client sent none), `force` (always replaces) or `cap` (numeric only: `min(client, value)`, or `value` when the client sent none). Allowed parameters: `max_tokens` int ≥1 (all three modes), `temperature` float 0–2, `top_p` float 0–1, `top_k` int ≥−1, `min_p` float 0–1, `presence_penalty` / `frequency_penalty` float −2–2, `repetition_penalty` float 0–2, `seed` int, `reasoning_effort` one of `low|medium|high` (default/force only), and `chat_template_kwargs.<key>` entries (any JSON scalar, default/force only). Anything else is refused at write time (`422`). |
 | D4d allow-list | A request through an alias is allowed when the key's model allow-list contains the alias name **or** the served name of the model that serves it. |
 | D4e `/v1/models` | `/v1/models` lists each alias that has a loaded target (allowed for the key) under the alias name, and hides a model whose served name is shadowed by an alias. |
@@ -412,7 +412,80 @@ Endpoints (JWT; the same credential as every other control route):
 
 Deleting a model **removes it from every alias's `targets`** (the alias itself
 survives, with an empty or shortened list). Re-adding it means re-adding it
-to the targets.
+to the targets. The `DELETE /api/models/{id}` answer (`204`) names the aliases
+that lost the target in `X-LMW-Aliases-Affected` (comma-separated), and those
+left with no target at all in `X-LMW-Aliases-Emptied`. The delete dialog warns
+before it runs, and the alias list flags every enabled alias with no loaded
+target.
+
+---
+
+## Unavailable models
+
+A request whose `model` cannot be served is refused with the reason, the closest
+name the key may call, and what the key may call instead. Coding agents feed the
+error text back into the model, so the text names the right model. The refusal
+comes before any stream starts: a `stream: true` request gets the same JSON
+answer, with a normal HTTP status, not an SSE frame. It applies to
+`/v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/messages` and
+`/v1/messages/count_tokens`.
+
+| State (`lmw.model_status`) | Status | Message (example) |
+|------|--------|---------|
+| `unknown` | 404 | `Model 'qwen3.8-27b' does not exist on this server. Did you mean 'qwen3.8-flash-next-q2-0'?` |
+| `registered` | 404 | `... is registered but not downloaded; an operator can download it.` |
+| `pulled` | 404 | `... is downloaded but not loaded; an operator can load it.` |
+| `downloading` | 503 + `Retry-After` | `... is downloading (62%).` (no percent when the size is unknown) |
+| `loading` | 503 + `Retry-After` | `... is loading; ready in about 2 min.` The estimate is the median of this model's recent loads of the same configuration minus the time already spent; with no load history the message says only `is loading` and `Retry-After` is 30 s. |
+| `unloading` | 503 + `Retry-After` | `... is being unloaded.` |
+| `failed` | 503 | `... failed to load at 08:41 UTC.` (the engine's error text stays with the operator) |
+| `not_running` | 503 | `... is marked loaded but its engine is not running.` |
+| `alias_no_target` | 404 | `Alias 'X' has no loaded target (targets: a (pulled), b (failed)).` |
+
+A model that was deleted reads as `unknown`: the warden does not keep a record of
+deleted models, so it cannot say when one was removed.
+
+**No disclosure.** Only models the key may call are listed or suggested, and a
+name outside the key's allow-list is answered exactly as an unknown name (`404`
+`model_not_found`, never `403`, and no state or `Retry-After`). An alias counts as
+callable when the allow-list holds the alias name or a target's served name.
+
+**No substitution.** The answer suggests, it never serves another model. For an
+automatic fallback, define an alias (for example `lmw-default`) with ordered targets.
+
+OpenAI-compatible routes:
+
+```json
+{"error": {"message": "Model 'qwen3.8-27b' does not exist on this server. Did you mean 'qwen3.8-flash-next-q2-0'? This key can call: qwen3.8-flash-next-q2-0, lmw-default. See GET /v1/models.",
+           "type": "invalid_request_error", "code": "model_not_found", "param": "model"},
+ "lmw": {"model_status": "unknown",
+         "available": [{"name": "qwen3.8-flash-next-q2-0", "context_length": 32768,
+                        "capabilities": {"tools": true, "vision": false, "thinking": true}},
+                       {"name": "lmw-default", "resolves_to": "qwen3.8-flash-next-q2-0",
+                        "context_length": 32768,
+                        "capabilities": {"tools": true, "vision": false, "thinking": true}}]}}
+```
+
+`code` is `model_not_found`, `model_not_loaded`, `model_loading`, `model_failed` or
+`model_unavailable`. `/v1/messages` keeps Anthropic's shape, `{"type": "error",
+"error": {"type": "not_found_error" | "overloaded_error", "message": ...}, "lmw": {...}}`
+(`overloaded_error` for the 503 states).
+
+`message` is for people and agents and stays under 500 characters (a long list is cut
+to `... and N more`); the structured detail lives in `lmw`:
+
+| Field | Meaning |
+|-------|---------|
+| `model_status` | The state, from the table above. |
+| `retry_after_s` | Seconds, the same as the `Retry-After` header (loading, downloading, unloading). |
+| `download_percent` | Whole percent, when the download size is known. |
+| `eta_s` | Seconds left of a load, only when this configuration has load history. |
+| `alias_targets` | For `alias_no_target`: `[{name, status}]` of the targets that still exist. |
+| `available` | Everything this key may call right now, complete: `name`, `resolves_to` (aliases), `context_length`, `capabilities` (`tools`, `vision`, `thinking`). There is no per-model maximum output length in the warden's data, so none is listed. |
+
+Every refusal is recorded in request history with outcome `model_unavailable` and
+the requested name, so a key's page shows it; the `X-LMW-Request-Id` header names
+the row. See also `GET /v1/models` and the dashboard's Connect page.
 
 ---
 
@@ -2027,8 +2100,8 @@ codex exec "Reply with OK."
 ```
 
 Set `web_search = "disabled"` in the same file: Codex otherwise offers a hosted
-search tool the warden drops. A model that is not loaded answers `404` and Codex
-retries for several seconds before it reports the error.
+search tool the warden drops. A model that is not loaded answers `404` (or `503` with `Retry-After` while it
+loads) and Codex retries for several seconds before it reports the error.
 
 ---
 

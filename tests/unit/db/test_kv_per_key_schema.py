@@ -228,8 +228,8 @@ def test_kv_columns_are_policy_and_appended_last():
         "reasoning_budget_mode",
     ]
     # 0068 (#348) appended the reasoning budget after the KV weight.
-    assert [c.strip() for c in _MODEL_COLS.split(",")][-4] == "kv_store_weight"
-    assert list(ModelRow.__dataclass_fields__)[-4] == "kv_store_weight"
+    assert [c.strip() for c in _MODEL_COLS.split(",")][-7] == "kv_store_weight"
+    assert list(ModelRow.__dataclass_fields__)[-7] == "kv_store_weight"
 
 
 async def test_model_row_round_trips_kv_store_weight(tmp_data_dir):

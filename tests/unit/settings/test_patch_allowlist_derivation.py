@@ -148,6 +148,9 @@ _EXPECTED_OPERATOR_WRITABLE = {
     "reasoning_budget",
     "reasoning_budget_mode",
     "reasoning_effort_budgets",
+    "cache_tier",
+    "cache_min_tokens",
+    "cache_max_gb",
     "parallelism_strategy",
     "max_batch_size",
     "max_model_len",
@@ -252,6 +255,9 @@ def test_tristate_and_loaded_editable_are_the_capability_flags():
         "reasoning_budget",
         "reasoning_budget_mode",
         "reasoning_effort_budgets",
+        # 0069: proxy-side slot disk tier knobs (the switch itself is reload-only).
+        "cache_min_tokens",
+        "cache_max_gb",
     }
     assert TRISTATE_FIELDS == capability_flags
 
@@ -310,6 +316,9 @@ def test_patchable_surface_pins_the_pre_policy_frozenset():
             "reasoning_budget",
             "reasoning_budget_mode",
             "reasoning_effort_budgets",
+            "cache_tier",
+            "cache_min_tokens",
+            "cache_max_gb",
             "backend",
             "dtype",
             "engine_channel",
@@ -337,7 +346,7 @@ def test_patchable_surface_pins_the_pre_policy_frozenset():
             "trust_remote_code",
         }
     )
-    assert len(_PATCHABLE_MODEL_FIELDS) == 34
+    assert len(_PATCHABLE_MODEL_FIELDS) == 37
 
 
 @pytest.mark.parametrize(

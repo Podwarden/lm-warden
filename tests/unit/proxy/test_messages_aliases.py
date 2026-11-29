@@ -141,7 +141,7 @@ def test_disabled_alias_same_error_as_openai(tmp_data_dir, client, on):
         r = client.post("/v1/messages", headers=AUTH, json=_BODY)
     assert not calls
     assert r.status_code == oai.status_code == 404
-    assert r.json()["error"]["message"] == oai.json()["detail"]
+    assert r.json()["error"]["message"] == oai.json()["error"]["message"]
 
 
 @pytest.mark.parametrize("on", [False, True])
@@ -156,8 +156,8 @@ def test_alias_without_loaded_target_same_error_as_openai(tmp_data_dir, client, 
     if up is not None:
         assert not up.called  # never relayed to Anthropic in the alias's place
     assert r.status_code == oai.status_code == 404
-    assert r.json()["error"]["message"] == oai.json()["detail"]
-    assert "no model behind alias 'smart' is loaded" in r.json()["error"]["message"]
+    assert r.json()["error"]["message"] == oai.json()["error"]["message"]
+    assert "Alias 'smart' has no loaded target" in r.json()["error"]["message"]
 
 
 @pytest.mark.parametrize("on", [False, True])

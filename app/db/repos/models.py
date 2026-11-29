@@ -114,6 +114,10 @@ class ModelRow:
     reasoning_budget: int | None = None
     reasoning_budget_mode: str = "force_answer"
     reasoning_effort_budgets: dict[str, int] | None = None
+    # Migration 0069 (experimental): llama.cpp slot disk tier, on by default. Adds --slot-save-path, so reload-only.
+    cache_tier: str = "auto"
+    cache_min_tokens: int = 32768
+    cache_max_gb: int = 60
 
 
 # Column list shared by insert + every SELECT so we can't drift them.
@@ -131,7 +135,8 @@ _MODEL_COLS = (
     "mmproj_filename, n_gpu_layers, "
     "data_parallel_size, dp_affinity_enabled, dp_spill_threshold, "
     "layout_notice_level, layout_notice, thinking_policy, kv_store, kv_store_weight, "
-    "reasoning_budget, reasoning_budget_mode, reasoning_effort_budgets"
+    "reasoning_budget, reasoning_budget_mode, reasoning_effort_budgets, "
+    "cache_tier, cache_min_tokens, cache_max_gb"
 )
 
 
@@ -185,6 +190,9 @@ def _decode_row(row: tuple) -> ModelRow:
         reasoning_budget=row[40],
         reasoning_budget_mode=row[41] if row[41] is not None else "force_answer",
         reasoning_effort_budgets=json.loads(row[42]) if row[42] else None,
+        cache_tier=row[43] if row[43] is not None else "auto",
+        cache_min_tokens=row[44] if row[44] is not None else 32768,
+        cache_max_gb=row[45] if row[45] is not None else 60,
     )
 
 
@@ -211,8 +219,9 @@ class ModelRepo:
                 engine_channel, engine_vllm_version, engine_image,
                 backend, mmproj_filename, n_gpu_layers,
                 data_parallel_size, dp_affinity_enabled, dp_spill_threshold, thinking_policy, kv_store,
-                kv_store_weight, reasoning_budget, reasoning_budget_mode, reasoning_effort_budgets
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                kv_store_weight, reasoning_budget, reasoning_budget_mode, reasoning_effort_budgets,
+                cache_tier, cache_min_tokens, cache_max_gb
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 row.id,
                 row.served_model_name,
@@ -252,6 +261,9 @@ class ModelRepo:
                 json.dumps(row.reasoning_effort_budgets)
                 if row.reasoning_effort_budgets is not None
                 else None,
+                row.cache_tier,
+                row.cache_min_tokens,
+                row.cache_max_gb,
             ),
         )
         await self._commit()

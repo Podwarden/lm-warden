@@ -9,7 +9,13 @@ from typing import Any
 import httpx
 
 from app.config import Settings
+from app.db.database import open_db
 from app.runtime.backends import registry
+from app.runtime.backends.llamacpp.slot_dir import (
+    clear_default_slot_dir,
+    set_disk_root,
+    usable_disk_root,
+)
 from app.runtime.backends.paths import resolve_model_paths
 from app.runtime.backends.vllm.engines import (
     bundled_engine_bin,
@@ -21,6 +27,7 @@ from app.runtime.engine import EngineSpec
 from app.runtime.engine.local_subprocess import LocalSubprocessDriver
 from app.runtime.gpu_ownership import GpuOwnership
 from app.runtime.kv_store import (
+    DEFAULT_NVME_CAP_GB,
     KvRevisionUnresolved,
     check_kv_driver,
     kv_enabled,
@@ -341,6 +348,8 @@ class Supervisor:
                         model,
                         hf_cache_dir=self.settings.hf_cache_dir,
                     )
+                if backend.capabilities.needs_local_model_path:
+                    await self._refresh_slot_disk_root()
                 plan = backend.plan(
                     plan_model,
                     port=port,
@@ -354,6 +363,11 @@ class Supervisor:
                     load_max_s=self.settings.load_max_s,
                     **kv_kwargs,
                 )
+                # Backend-specific work that must only happen when the engine really starts
+                # (never for the argv preview): llama.cpp's slot-state directory.
+                prep = getattr(backend, "prepare_launch", None)
+                if callable(prep):
+                    await asyncio.to_thread(prep, plan_model, plan)
                 spec = EngineSpec(
                     model_id=model.id,
                     model_arg=model.hf_repo,
@@ -650,11 +664,46 @@ class Supervisor:
             if cur is not None and cur is not ModelState.READY and not force:
                 raise UnloadRefused(model_id, cur)
 
+    async def _refresh_slot_disk_root(self) -> None:
+        """Where session states go for this load: under the KV disk folder when one is set.
+
+        The folder and its cap are runtime settings; a read failure means the HF cache
+        fallback. The cap is the one the block tier uses (``kv_store_nvme_cap_gb``).
+        """
+        root = None
+        cap = None
+        try:
+            from app.db.repos.settings import SettingsRepo
+
+            async with open_db(self.settings.db_path) as db:
+                kv = await SettingsRepo(db).get_many(
+                    ["kv_store_nvme_dir", "kv_store_nvme_cap_gb", "kv_store_nvme_marker"]
+                )
+            marker = str(kv.get("kv_store_nvme_marker") or "").strip().lower() in {
+                "1",
+                "true",
+                "yes",
+                "on",
+            }
+            root = usable_disk_root(str(kv.get("kv_store_nvme_dir") or "").strip(), marker)
+            if root is not None:
+                try:
+                    cap = int(float(kv.get("kv_store_nvme_cap_gb") or DEFAULT_NVME_CAP_GB) * 1e9)
+                except (TypeError, ValueError):
+                    cap = int(DEFAULT_NVME_CAP_GB * 1e9)
+        except Exception:  # noqa: BLE001 -- the tier never fails a load
+            logging.getLogger(__name__).debug(
+                "slot tier: could not read the KV disk settings", exc_info=True
+            )
+        set_disk_root(root, cap)
+
     async def unload(self, model_id: str, *, force: bool = False) -> None:
         had_kv: list[bool] = []
         try:
             await self._unload(model_id, force=force, had_kv=had_kv)
         finally:
+            # Saved slot states are only valid for the engine run that wrote them.
+            await asyncio.to_thread(clear_default_slot_dir, model_id)
             if had_kv and had_kv[0]:
                 await self._release_kv_owner(model_id)
 

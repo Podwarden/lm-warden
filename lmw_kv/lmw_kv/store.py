@@ -118,7 +118,7 @@ import secrets
 import sqlite3
 import threading
 import time
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -149,6 +149,12 @@ log = logging.getLogger(__name__)
 GIB = 1 << 30
 SEGMENT_BYTES = 64 << 20
 WRITE_QUEUE_MAX = 1024
+#: The most one ``reclaim_nvme`` call may take, wait for the writer and work together.
+RECLAIM_WAIT_S = 60.0
+#: How often an idle writer looks at the reclaim lane (a job does not wake the write queue).
+RECLAIM_POLL_S = 0.05
+#: Pause after each segment a reclaim deleted, the lock free: waiting lookups get it.
+RECLAIM_NAP_S = 0.002
 HITS_MAX = 10_000
 MANIFEST_NAME = "manifest.db"
 #: Longest a load waits for another load's promotion of the same block; then a miss.
@@ -219,6 +225,19 @@ class StoreConfig:
     #: The operator's cap when the daemon clamped ``nvme_cap_bytes`` (the cap in force) to
     #: the disk's room; None: ``nvme_cap_bytes`` is the operator's cap.
     nvme_cap_asked: int | None = None
+
+
+@dataclass
+class _ReclaimJob:
+    """A request, taken by the writer ahead of the queued NVMe writes, to free ``need`` bytes."""
+
+    need: int
+    dead_only: bool = False
+    freed: int = 0
+    done: threading.Event = field(default_factory=threading.Event)
+    #: set (under the store lock) by a caller that stopped waiting: the writer deletes
+    #: nothing more for it, so ``freed`` is exactly what the caller was told
+    cancelled: bool = False
 
 
 @dataclass
@@ -463,6 +482,8 @@ class Store:
                 self.persist_reuse()
 
         self._queue: queue.Queue[_Ik | None] = queue.Queue(WRITE_QUEUE_MAX)
+        #: reclaim jobs, drained by the writer before it takes the next write (under ``_cond``)
+        self._reclaims: deque[_ReclaimJob] = deque()
         self._thread = threading.Thread(target=self._writer_loop, name="lmw-kv-writer", daemon=True)
         self._thread.start()
 
@@ -990,6 +1011,96 @@ class Store:
             out.update(self._attribution_stats(reuse))
             return out
 
+    def reclaim_nvme(
+        self, nbytes: int, *, dead_only: bool = False, timeout_s: float = RECLAIM_WAIT_S
+    ) -> tuple[int, int]:
+        """Free about ``nbytes`` of NVMe by deleting whole segments: ``(freed, nvme_used)``.
+
+        The work runs on the WRITER thread, taken ahead of the pending NVMe writes (so the
+        deadline is for the work, not for a write backlog; it waits only for the write in
+        flight). That thread is the only one that creates and deletes segments, and the one
+        that owns the open segment writer, so it can never delete a segment under a write in
+        flight. Each segment is planned with ``_plan_reclaim`` under the lock, which refuses
+        one a load is reading (``_PROMOTING``) or whose descendants are busy; the lock is let
+        go between segments.
+
+        Order: segments of dead namespaces first (no owner: its model is no longer loaded,
+        or it never registered since the store opened and the grace is over), oldest first
+        (a retired scope inside a live namespace does not make a segment dead: a segment
+        holds blocks of many scopes); then, unless ``dead_only``, the policy's own order
+        (``lru``: the oldest segment; ``fair``: the best-scored one). It frees less than
+        asked when nothing more can go (busy blocks) and ``(0, used)`` when NVMe is off, the
+        store is closed or the writer is slow past ``timeout_s`` (one deadline for the whole
+        call; keep it under the client's). A caller that gives up cancels its job: the writer
+        deletes nothing more for it, and the figure returned is what it had deleted by then.
+        A store that closes releases its waiters.
+        """
+        job = _ReclaimJob(nbytes, dead_only)
+        deadline = time.monotonic() + timeout_s
+        with self._cond:
+            if nbytes <= 0 or not self._nvme_enabled or self._closed:
+                return 0, self._nvme_used
+            self._reclaims.append(job)  # the writer takes it before its next queued write
+        while not job.done.is_set():
+            left = deadline - time.monotonic()
+            if left <= 0 or self._closed:
+                break
+            job.done.wait(min(left, 0.1))
+        with self._cond:
+            job.cancelled = True  # a no-op once it finished; else the writer stops here
+            return job.freed, self._nvme_used
+
+    def _take_reclaim(self) -> _ReclaimJob | None:
+        with self._cond:
+            return self._reclaims.popleft() if self._reclaims else None
+
+    def _run_reclaim(self, job: _ReclaimJob) -> None:
+        """Writer thread: free ``job.need`` bytes, one segment per lock hold."""
+        try:
+            while job.freed < job.need:
+                with self._cond:
+                    if job.cancelled or not self._nvme_enabled:
+                        break
+                    before = self._nvme_used
+                    self._evict_for = None
+                    try:
+                        went = self._reclaim_dead_segment()
+                        if not went and not job.dead_only:
+                            fair = self._policy.mode == "fair"
+                            went = (
+                                self._reclaim_segment() if fair else self._reclaim_oldest_segment()
+                            )
+                    except _NVME_ERRORS as exc:
+                        self._nvme_off(exc)
+                        break
+                    if not went:
+                        break
+                    job.freed += max(0, before - self._nvme_used)
+                time.sleep(RECLAIM_NAP_S)  # the lock is free between two segments: lookups run
+        except Exception:
+            log.exception("nvme reclaim failed")
+        finally:
+            job.done.set()
+
+    def _reclaim_dead_segment(self) -> bool:
+        """Delete the oldest segment of a dead namespace that can go; False when none can.
+
+        Writer thread, lock held. The same removal as ``_reclaim_segment`` (peers of a
+        dropped position included under ``fair``).
+        """
+        for (ns_id, seg), _ in sorted(self._segs.items(), key=lambda kv: (kv[1][0], kv[0])):
+            if not self._dead(ns_id, b""):
+                continue
+            plan = self._plan_reclaim(ns_id, seg)
+            if plan is None:
+                continue  # a block in it, or a descendant, is busy
+            recs = [self._nv[(ns_id, k)] for k in sorted(plan[0]) if (ns_id, k) in self._nv]
+            self._apply_reclaim(ns_id, seg, plan)
+            if self._policy.mode == "fair":
+                self._drop_position_peers(ns_id, recs)
+            return True
+        return False
+
     def flush(self) -> None:
         """Wait until every queued NVMe write has landed (or been dropped)."""
         self._queue.join()
@@ -997,7 +1108,8 @@ class Store:
     def close(self) -> None:
         if self._closed:
             return
-        self._closed = True
+        with self._cond:
+            self._closed = True
         self._queue.put(None)
         self._thread.join()
         with self._promoters_lock:
@@ -2075,9 +2187,20 @@ class Store:
 
     def _writer_loop(self) -> None:
         while True:
-            item = self._queue.get()
+            job = self._take_reclaim()
+            if job is not None:
+                self._run_reclaim(job)
+                continue
+            try:
+                item = self._queue.get(timeout=RECLAIM_POLL_S)
+            except queue.Empty:
+                continue
             try:
                 if item is None:
+                    with self._cond:  # nobody is left to take a job: release its waiter
+                        for j in self._reclaims:
+                            j.done.set()
+                        self._reclaims.clear()
                     return
                 self._write_through(item)
             except Exception:

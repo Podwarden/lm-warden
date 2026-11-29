@@ -138,15 +138,16 @@ def test_restricted_token_denies_unlisted_model(tmp_data_dir, client):
     client.get("/healthz")
     plaintext = _seed(tmp_data_dir / "vllm-warden.db", allowed_models="qwen3")
 
-    # We deliberately do NOT register a port for llama3 — if 403 fires before
-    # _resolve_target, the response must be 403, not 404.
+    # No port is registered for llama3: the allow-list answer must not depend on it.
     r = client.post(
         "/v1/chat/completions",
         headers={"Authorization": f"Bearer {plaintext}"},
         json={"model": "llama3", "messages": [{"role": "user", "content": "hi"}]},
     )
-    assert r.status_code == 403
-    assert r.json()["detail"] == "token not allowed for model 'llama3'"
+    # #349: a name outside the allow-list is answered as unknown, never as a 403.
+    assert r.status_code == 404
+    assert "does not exist on this server" in r.json()["error"]["message"]
+    assert r.json()["lmw"]["model_status"] == "unknown"
 
 
 def test_restricted_token_denies_unlisted_model_completions(tmp_data_dir, client):
@@ -159,8 +160,10 @@ def test_restricted_token_denies_unlisted_model_completions(tmp_data_dir, client
         headers={"Authorization": f"Bearer {plaintext}"},
         json={"model": "llama3", "prompt": "hello"},
     )
-    assert r.status_code == 403
-    assert r.json()["detail"] == "token not allowed for model 'llama3'"
+    # #349: a name outside the allow-list is answered as unknown, never as a 403.
+    assert r.status_code == 404
+    assert "does not exist on this server" in r.json()["error"]["message"]
+    assert r.json()["lmw"]["model_status"] == "unknown"
 
 
 # ---------------------------------------------------------------------------

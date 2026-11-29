@@ -24,6 +24,8 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
+import useSWR from "swr";
+import { listAliases } from "@/lib/aliases";
 import { authFetch } from "@/lib/auth-fetch";
 import { MODEL_FILES_HREF } from "@/lib/routes";
 import { Modal } from "@/components/ui/modal";
@@ -67,6 +69,15 @@ export function DeleteModelModal({
   // Focus the safe "Cancel" action by default for destructive confirms,
   // matching the rest of the app's confirm-modal hygiene.
   const cancelRef = useRef<HTMLButtonElement | null>(null);
+
+  // #349: the aliases that lose this target, and which of them are left with no
+  // loaded target, so the operator hears it before the delete and not from a
+  // client's failing requests.
+  const { data: aliases } = useSWR(open ? "/api/aliases" : null, listAliases);
+  const affected = (aliases ?? []).filter((a) => a.targets.some((t) => t.id === modelId));
+  const orphaned = affected.filter(
+    (a) => a.enabled && !a.targets.some((t) => t.id !== modelId && t.status === "loaded"),
+  );
 
   function handleClose() {
     if (busy) return;
@@ -171,6 +182,32 @@ export function DeleteModelModal({
             </span>
           </span>
         </label>
+
+        {affected.length > 0 && (
+          <div
+            data-testid="delete-alias-warning"
+            className="rounded-md border border-amber-700 bg-amber-900/30 p-3 text-xs text-amber-200"
+          >
+            This model is a target of{" "}
+            {affected.map((a, i) => (
+              <span key={a.id}>
+                {i > 0 && ", "}
+                <span className="font-mono">{a.name}</span>
+              </span>
+            ))}
+            .
+            {orphaned.length > 0 && (
+              <>
+                {" "}
+                <span data-testid="delete-alias-orphaned">
+                  {orphaned.map((a) => a.name).join(", ")}{" "}
+                  will have no loaded target afterwards
+                </span>{" "}
+                and will refuse requests until one is added.
+              </>
+            )}
+          </div>
+        )}
 
         {error && (
           <div

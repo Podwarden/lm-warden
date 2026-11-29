@@ -287,6 +287,18 @@ async def lifespan(app: FastAPI):
     from app.proxy.dp_affinity import PrefixMemory
 
     app.state.prefix_memory = PrefixMemory()
+    from app.tiering.manager import CacheManager
+
+    app.state.cache_manager = CacheManager()
+
+    def _kv_daemon_client() -> object | None:
+        sup = getattr(app.state, "kv_store", None)
+        try:
+            return sup.stats_client() if sup is not None else None  # its own connection
+        except Exception:  # noqa: BLE001
+            return None
+
+    app.state.cache_manager.set_kv_client_source(_kv_daemon_client)
     from app.cache_obs.index import PrefixIndex
 
     # Content prefix index for cache observation (spec 2026-10-07 §2).
@@ -913,6 +925,13 @@ def build_app() -> FastAPI:
         return await http_exception_handler(request, exc)
 
     app.add_exception_handler(StarletteHTTPException, _site_404)
+
+    # #349: a /v1 request for a model that cannot be served is explained (state,
+    # closest name, what the key may call), in the dialect of the route it hit.
+    from app.proxy.unavailable import ModelUnavailable
+    from app.proxy.unavailable import handle as _model_unavailable
+
+    app.add_exception_handler(ModelUnavailable, _model_unavailable)
 
     # 422 validation errors are redacted app-wide: FastAPI's default handler
     # echoes the offending 'input' (for a model-level validator, the WHOLE

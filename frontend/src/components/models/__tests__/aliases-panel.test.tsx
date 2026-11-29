@@ -226,4 +226,34 @@ describe('Models > Aliases tab', () => {
       params: { max_tokens: { value: 16384, mode: 'cap' } },
     });
   });
+
+  it('warns on an enabled alias with no loaded target (#349)', async () => {
+    stubFetch({
+      '/api/aliases': () =>
+        json({
+          aliases: [
+            makeAlias({
+              id: 'dead',
+              name: 'dead-alias',
+              targets: [{ id: 'm2', served_model_name: 'llama', status: 'pulled' }],
+            }),
+            makeAlias({ id: 'empty', name: 'empty-alias', targets: [] }),
+            makeAlias({ id: 'ok', name: 'ok-alias' }),
+            makeAlias({
+              id: 'off',
+              name: 'off-alias',
+              enabled: false,
+              targets: [{ id: 'm2', served_model_name: 'llama', status: 'pulled' }],
+            }),
+          ],
+        }),
+      '/api/models': () => json({ models: MODELS }),
+    });
+    renderPanel();
+    expect(await screen.findByTestId('alias-no-target-dead')).toHaveTextContent('No loaded target');
+    expect(screen.getByTestId('alias-no-target-empty')).toHaveTextContent('a target is added and loaded');
+    expect(screen.queryByTestId('alias-no-target-ok')).not.toBeInTheDocument();
+    // A disabled alias never routes, so it has nothing to warn about.
+    expect(screen.queryByTestId('alias-no-target-off')).not.toBeInTheDocument();
+  });
 });

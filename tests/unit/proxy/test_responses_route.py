@@ -105,10 +105,15 @@ def stream(client, body, upstream, headers=AUTH):
     return status, ctype, events_of(raw) if status == 200 else raw, send
 
 
-def assert_envelope(r, status: int, kind: str) -> None:
+def assert_envelope(r, status: int, kind: str, *, model_error: bool = False) -> None:
     assert r.status_code == status, r.text
     err = r.json()["error"]
-    assert err["type"] == kind and err["param"] is None and err["code"] is None
+    # #349: a model refusal carries param "model", a code and the `lmw` object.
+    if model_error:
+        assert err["type"] == kind and err["param"] == "model" and err["code"]
+        assert "model_status" in r.json()["lmw"]
+    else:
+        assert err["type"] == kind and err["param"] is None and err["code"] is None
     assert isinstance(err["message"], str) and err["message"]
     assert "type" not in r.json()  # not Anthropic's {"type": "error", ...}
 
@@ -311,16 +316,18 @@ def test_missing_and_bad_token_are_401_in_the_openai_envelope(tmp_data_dir, clie
     send.assert_not_called()
 
 
-def test_token_not_allowed_for_model_is_403(tmp_data_dir, client):
+def test_token_not_allowed_for_model_is_answered_as_unknown(tmp_data_dir, client):
     ready(client, tmp_data_dir, allowed_models="other")
     r, _ = post(client)
-    assert_envelope(r, 403, "permission_error")
+    # #349: answered as an unknown model, not a 403.
+    assert_envelope(r, 404, "invalid_request_error", model_error=True)
+    assert r.json()["lmw"]["model_status"] == "unknown"
 
 
 def test_unknown_model_is_404(tmp_data_dir, client):
     ready(client, tmp_data_dir)
     r, send = post(client, {**BODY, "model": "gpt-5"})
-    assert_envelope(r, 404, "invalid_request_error")
+    assert_envelope(r, 404, "invalid_request_error", model_error=True)
     assert "gpt-5" in r.json()["error"]["message"]
     send.assert_not_called()
 
@@ -408,7 +415,7 @@ def test_router_on_still_serves_locally_without_rules_or_passthrough(tmp_data_di
     assert r.status_code == 200
     # a name only a rule would match is NOT rerouted: served names only
     r, _ = post(client, {**BODY, "model": "gpt-5"})
-    assert_envelope(r, 404, "invalid_request_error")
+    assert_envelope(r, 404, "invalid_request_error", model_error=True)
     assert send.call_count == 1
 
 

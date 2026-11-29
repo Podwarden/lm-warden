@@ -50,6 +50,7 @@ from app.proxy.session_id import (
     extract_session,
     responses_first_user_text,
 )
+from app.proxy.unavailable import explain as explain_unavailable
 from app.utils.sse import sse_headers
 
 logger = logging.getLogger(__name__)
@@ -121,14 +122,15 @@ async def _parse(request: Request) -> tuple[dict[str, Any], ResponsesRequest]:
 async def responses(request: Request, token: TokenRow = Depends(require_bearer)) -> Response:
     data, req = await _parse(request)
     if not token_allows(token, req.model):
-        raise HTTPException(403, f"token not allowed for model '{req.model}'")
+        # Answered as an unknown model: nothing about a model the key may not call (#349).
+        raise await explain_unavailable(request, token, req.model)
     try:
         tr = to_openai_request(req)
     except TranslationError as exc:
         raise HTTPException(400, str(exc)) from None
     if tr.dropped:
         logger.debug("responses: dropped %s", ",".join(tr.dropped))
-    target = await _resolve_target(request, req.model)
+    target = await _resolve_target(request, token, req.model)
     await clamp_max_tokens(request, target, tr.oai)
     try:
         key, source, session_id = responses_affinity(data, request.headers, token.id)

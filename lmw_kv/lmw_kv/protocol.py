@@ -1,4 +1,4 @@
-"""Wire protocol of the KV store daemon, version 1, minor 2.
+"""Wire protocol of the KV store daemon, version 1, minor 4.
 
 One JSON object per line (UTF-8, ``\\n`` terminated) in each direction over a
 Unix stream socket. A request is ``{"op": str, "id": int, ...}``; the reply is
@@ -9,7 +9,8 @@ slots, nothing else. ``PROTOCOL.md`` is the full reference.
 
 Minor 1 adds optional fields (each with a stated default, so a minor 0 request means
 what it always meant) and three ops; minor 2 adds more optional fields and the op
-``top_reused``. The daemon ignores fields it does not know.
+``top_reused``; minor 3 adds the op ``reclaim_nvme``; minor 4 its field ``deadline_s``.
+The daemon ignores fields it does not know.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import json
 from typing import Any
 
 VERSION = 1
-MINOR = 2
+MINOR = 4
 MAX_LINE = 8 << 20  # bytes per request or reply line
 
 # op -> the request fields it takes (besides "op" and "id"); every field added in
@@ -45,6 +46,9 @@ OPS: dict[str, tuple[str, ...]] = {
     "set_policy": ("policy",),
     # minor 2: model, tenant (16 bytes, default any); view "admin" or "holder"; n 1 to 50
     "top_reused": ("model", "tenant", "view", "n"),
+    # minor 3: bytes (int, 1 to 2**50); dead_only (default false); minor 4: deadline_s (number,
+    # the caller's own wait: the daemon stops working for it then; older daemons ignore it)
+    "reclaim_nvme": ("bytes", "dead_only", "deadline_s"),
 }
 
 # fields that appear only in replies
@@ -63,6 +67,8 @@ REPLY_FIELDS = (
     "stats",
     "released",
     "added",
+    "freed",
+    "nvme_used",
     "rows",
     "error",
 )

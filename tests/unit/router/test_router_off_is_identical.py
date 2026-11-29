@@ -83,7 +83,7 @@ def test_disabled_router_ignores_lookalike_rules_and_headers(tmp_data_dir, clien
     ready(client, tmp_data_dir)
     up = fake_anthropic(client)
     r = client.post("/v1/messages", headers=AUTH, json={**BODY, "model": "claude-haiku-4-5"})
-    assert r.status_code == 404 and "not loaded" in r.json()["error"]["message"]
+    assert r.status_code == 404 and "does not exist" in r.json()["error"]["message"]
     assert not up.called
 
 

@@ -98,7 +98,7 @@ def test_v1_0_requests_still_work(running: Running) -> None:
             "id": 1,
             "ok": True,
             "protocol": 1,
-            "minor": 2,  # the daemon is minor 2 now; the request line is step 1's
+            "minor": 4,  # the daemon is minor 4 now; the request line is step 1's
             "ram_path": str(running.ram_path),
             "ram_bytes": hello["ram_bytes"],
         }

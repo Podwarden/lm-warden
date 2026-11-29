@@ -98,7 +98,9 @@ async def test_migrations_idempotent(tmp_data_dir):
         # + 0066 (api_tokens.prompt_lens and engine_facts: per-key permissions).
         # + 0067 (price_catalogue, price_audit: the Prices tab).
         # + 0068 (reasoning budget: models and api_tokens columns, #348).
-        assert count == 67
+        # + 0069 (slot disk tier: three models columns).
+        # + 0070 (the cache settings take engine-neutral names).
+        assert count == 69
 
 
 async def test_migrations_create_all_v2_tables(tmp_data_dir):

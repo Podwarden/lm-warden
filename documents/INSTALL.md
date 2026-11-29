@@ -909,8 +909,10 @@ $ curl -s $W/v1/chat/completions -H "Authorization: Bearer vw_EXAMP…" \
 That is the whole point of the exercise: an OpenAI-shaped response from a model
 on your own card. Point any OpenAI client at `$W/v1` with the `vw_` key.
 
-If you get `{"detail":"model 'x' is not loaded"}`, the model is registered and
-possibly pulled, but not loaded. Check `GET /api/models`.
+If you get an error saying `Model 'x' is downloaded but not loaded` (or
+`is downloading`, `is loading`, `does not exist on this server`), the message
+says which state the model is in and lists what your key can call. A model that is
+downloaded but not loaded needs an operator to load it; check `GET /api/models`.
 
 ---
 

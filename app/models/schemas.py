@@ -4,6 +4,7 @@ from typing import Annotated, Any, Literal, cast
 
 from pydantic import (
     AfterValidator,
+    AliasChoices,
     BaseModel,
     ConfigDict,
     Field,
@@ -21,6 +22,7 @@ from app.runtime.backends import registry
 
 #: KV-cache tiers (lmw_kv, migration 0058). ``off`` leaves the engine untouched.
 KvStore = Literal["off", "ram", "ram+nvme", "nvme"]
+CacheTier = Literal["auto", "on", "off"]
 
 #: Engine flags the ``kv_store`` setting owns; a second source would conflict with
 #: the connector it wires in. Each maps to the shortest abbreviation vLLM's parser
@@ -252,6 +254,22 @@ class ModelSpec(BaseModel):
     reasoning_budget: ReasoningTokens | None = None
     reasoning_budget_mode: ReasoningBudgetMode = "force_answer"
     reasoning_effort_budgets: dict[EffortName, ReasoningTokens] | None = None
+    # Migrations 0069/0070, the unified cache manager (app/tiering). Today only llama.cpp acts
+    # on them (no effect on other backends): keep long sessions' slot state on disk through
+    # upstream slot save/restore. On by default; adds --slot-save-path at load (reload-only).
+    # The old names (slot_disk_*) are accepted for one release.
+    cache_tier: CacheTier = Field(
+        "auto", validation_alias=AliasChoices("cache_tier", "slot_disk_tier")
+    )
+    cache_min_tokens: int = Field(
+        32768,
+        ge=1024,
+        le=4_000_000,
+        validation_alias=AliasChoices("cache_min_tokens", "slot_disk_min_tokens"),
+    )
+    cache_max_gb: int = Field(
+        60, ge=1, le=100_000, validation_alias=AliasChoices("cache_max_gb", "slot_disk_max_gb")
+    )
     # ``parallelism_strategy`` records the operator's choice; ``auto`` is the
     # safe default — single GPU is no-parallelism, multi-GPU defaults to TP.
     parallelism_strategy: Literal["tp", "pp", "auto"] = "auto"
@@ -676,6 +694,9 @@ class ModelOut(BaseModel):
     reasoning_budget: int | None
     reasoning_budget_mode: ReasoningBudgetMode
     reasoning_effort_budgets: dict[str, int] | None
+    cache_tier: CacheTier
+    cache_min_tokens: int
+    cache_max_gb: int
     # Whether the chat template branches on enable_thinking; None = template unreadable.
     thinking_policy_supported: bool | None
     layout_notice: LayoutNotice | None

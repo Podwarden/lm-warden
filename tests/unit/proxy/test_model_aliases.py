@@ -137,7 +137,7 @@ def test_all_targets_unloaded_is_404(tmp_data_dir, client):
     )
 
     assert r.status_code == 404
-    assert r.json()["detail"] == "no model behind alias 'dead' is loaded"
+    assert "Alias 'dead' has no loaded target" in r.json()["error"]["message"]
     assert send.call_count == 0
 
 
@@ -155,7 +155,7 @@ def test_deleted_target_model_is_404(tmp_data_dir, client):
     )
 
     assert r.status_code == 404
-    assert r.json()["detail"] == "no model behind alias 'dead' is loaded"
+    assert "Alias 'dead' has no loaded target" in r.json()["error"]["message"]
     assert send.call_count == 0
 
 
@@ -202,8 +202,8 @@ def test_allow_list_alias_rules(tmp_data_dir, client):
     assert json.loads(send.call_args.args[0].content)["model"] == "model2"
 
     r, send = _forward(client, plaintexts["t-other"], payload)
-    assert r.status_code == 403
-    assert r.json()["detail"] == "token not allowed for model 'model1'"
+    assert r.status_code == 404  # #349: answered as unknown, not 403
+    assert r.json()["lmw"]["model_status"] == "unknown"
     assert send.call_count == 0
 
 

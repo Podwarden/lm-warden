@@ -7,6 +7,83 @@ date-versioned: `vYYYY.MM.DD.N`, where `N` counts the releases made that day.
 
 ## [Unreleased]
 
+## [v2026.11.29.1] — 2026-11-29
+
+### Added
+
+- Experimental, **on by default for llama.cpp models**: a disk tier for slots. A long session's
+  prefix is saved to disk through llama-server's own slot save and restore calls
+  (`--slot-save-path`, `id_slot`) and put back when the session returns after other clients
+  took the slots, so its turn is not a full prefill again. Only requests of at least
+  `slot_disk_min_tokens` (default 32768) are pinned to a slot, so short chats never touch the
+  disk. States live in `lmw-slot-states/<model id>` on the model cache volume, are deleted
+  whenever the model loads or unloads, and are capped by `slot_disk_max_gb` (default 60) and
+  by a free-space floor (10 GB or 10% of the volume): the oldest-used states are deleted to
+  make room and the new one is always saved. A state that cannot be saved or restored falls
+  back to a normal request, and a folder that cannot be created only turns the tier off for
+  that load. A prefix restored from disk shows in request history as served from disk
+  (`served_nvme_tokens`). Setting: `slot_disk_tier` (`on` | `off`, per model, reload to
+  apply), plus `slot_disk_min_tokens` and `slot_disk_max_gb`. It has no effect on other
+  backends.
+- A request for a model that cannot be served is now explained (#349) instead of
+  answered with a bare 404. The error names the state (unknown, downloaded but
+  not loaded, downloading with a percentage, loading with an estimate when the
+  model has load history, failed, or an alias with no loaded target), suggests
+  the closest name the key may call, and lists what the key may call right now,
+  in the OpenAI and Anthropic error shapes with an `lmw` object and `Retry-After`
+  while a model is coming up. It holds for streaming requests too, and for
+  `/v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/messages` and
+  `count_tokens`. Refusals appear in request history as `model_unavailable`.
+  The alias list flags an enabled alias with no loaded target, and deleting a
+  model warns which aliases lose it and reports them in `X-LMW-Aliases-Affected`.
+
+### Changed
+
+- A model name outside the key's allow-list is answered like an unknown model
+  (`404 model_not_found`) instead of `403`, so a key cannot learn which models
+  exist or what state they are in. Successful requests are unchanged.
+- The KV block daemon can free NVMe on request (protocol 1, minor 3, op `reclaim_nvme`): whole
+  segments, those of models that are no longer loaded first, then the oldest; it runs on the
+  daemon's writer thread and never deletes a segment a load is reading. A llama.cpp session
+  state that needs room on the shared KV disk asks for it: dead blocks first, then the model's
+  own oldest states, then the oldest live blocks (only when freeing them can let the state
+  fit; a daemon that is slow or fails frees nothing for 30 s: the model's own states are evicted
+  as usual). The op's `deadline_s` field (protocol 1, minor 4) bounds the wait; an older daemon
+  is never sent a live-block reclaim.
+- Behaviour change: existing llama.cpp models get the slot disk tier at their next load
+  (migration 0069 defaults the column to `on`). Turn it off per model with
+  `cache_tier: "off"`.
+- The slot disk tier's settings are now `cache_tier` (`auto` | `on` | `off`; `auto` and `on`
+  are the same), `cache_min_tokens` and `cache_max_gb` (migration 0070), because the same three
+  settings will serve every engine's cache. The old names (`slot_disk_tier`,
+  `slot_disk_min_tokens`, `slot_disk_max_gb`) are still accepted by the API for one release.
+- When the KV disk folder (`kv_store_nvme_dir`) is set, a llama.cpp model's session states live
+  under it (`slot-states/<model id>/`, at the next load) instead of the model cache volume, and
+  share the one disk cap (`kv_store_nvme_cap_gb`) and the free-space margin with the vLLM block
+  tier: states may use what is left of the cap after the block files on that disk. A model that
+  passes `--slot-save-path` itself keeps its own folder.
+- The slot disk tier no longer holds up ordinary requests: only a request with a session and a
+  prompt of at least `cache_min_tokens` goes through the tier's per-model gate and asks
+  the engine for its slots. A short or sessionless request waits at most 3 seconds for a
+  restore or save that is in flight (and normally not at all, since states are saved as soon as
+  a request ends), and a client that disconnects mid-plan can no longer leave the gate locked.
+  The gate's safety timer now runs only after the slot I/O it protects.
+- The slot disk tier only deletes files it wrote (`lmw-<hash>.bin`) in a directory an operator
+  gave with their own `--slot-save-path`; before, every `*.bin` there was removed at load. A
+  relative `--slot-save-path` is left alone (the tier stays off for that model, with a warning).
+  The directory is now made and cleaned when the engine actually starts, not while the
+  effective command line is previewed.
+
+### Fixed
+
+- Prompt Lens shows the thinking, reply and tool calls of a non-streaming
+  request again when the proxy streams it upstream for the reasoning budget
+  (#348) or the runaway detector. That path re-assembled the answer for the
+  client but sent Prompt Lens no text, so on a model with a reasoning budget
+  every non-streaming request had empty Thinking and Reply sections and no
+  kept text. It now publishes the same one block per channel as a plain
+  non-streaming request.
+
 ## [v2026.11.28.2] — 2026-11-28
 
 ### Added

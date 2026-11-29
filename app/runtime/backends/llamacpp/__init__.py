@@ -231,6 +231,14 @@ class LlamaCppBackend:
             gpu_indices=list(model.gpu_indices),
         )
 
+    def prepare_launch(self, model: Any, plan: LaunchPlan) -> None:
+        """Right before the supervisor spawns the engine (never for a preview): prepare the slot
+        tier's state directory. May remove the ``--slot-save-path`` the warden added from
+        ``plan.argv`` when the directory is unusable. Never raises."""
+        from app.runtime.backends.llamacpp.slot_dir import prepare_launch
+
+        prepare_launch(model, plan.argv)
+
     def engine_model_id(self, model: Any, resolved: ResolvedModelPaths | None = None) -> str:
         """The id this engine serves: what the proxy must put in ``body['model']``.
 

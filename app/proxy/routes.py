@@ -95,6 +95,8 @@ from app.proxy.thinking_policy import (
     apply_thinking_on,
     effective_policy,
 )
+from app.proxy.unavailable import explain as explain_unavailable
+from app.proxy.unavailable import may_see
 
 # Aliased: the forward handler already binds a LOCAL `registry` (the Plane-B
 # live-request registry off app.state), which would shadow an unaliased import
@@ -107,6 +109,8 @@ from app.runtime.variants import (
 )
 from app.sessions.refs import sess_ref
 from app.stats import speed
+from app.tiering.adapter import CachePlan, RequestCtx
+from app.tiering.manager import CacheManager, session_hash
 from app.utils.client_ip import client_ip as _client_ip
 from app.utils.sse import delta_reasoning
 
@@ -147,9 +151,12 @@ _monotonic = time.monotonic
 STALE_KEEPALIVE_FAIL_S = 1.0
 
 
-async def _resolve_target(request: Request, served_name: str) -> tuple[ModelRow, str, int, Variant]:
+async def _resolve_target(
+    request: Request, token: TokenRow, served_name: str
+) -> tuple[ModelRow, str, int, Variant]:
     # From the cached models table (#293): every ModelRepo write drops it, so a
-    # status change decides the very next request's 404.
+    # status change decides the very next request's answer. A name that cannot
+    # be served is explained, not just refused (#349, app/proxy/unavailable.py).
     cache = getattr(request.app.state, "model_cache", None)
     db_path = request.app.state.settings.db_path
     # Aliases first (D4a): an enabled alias wins over a model with the same served name.
@@ -159,11 +166,11 @@ async def _resolve_target(request: Request, served_name: str) -> tuple[ModelRow,
         model = first_loaded_target(alias, await all_models(cache, db_path))
         request.state.lmw_alias = alias
         if model is None:
-            raise HTTPException(404, f"no model behind alias '{alias.name}' is loaded")
-        return _resolve_loaded(request, model, served_name)
+            raise await explain_unavailable(request, token, served_name)
+        return await _resolve_served(request, token, model, served_name)
     request.state.lmw_alias = None
     model = await model_by_served_name(cache, db_path, served_name)
-    return _resolve_loaded(request, model, served_name)
+    return await _resolve_served(request, token, model, served_name)
 
 
 async def _resolve_for_token(
@@ -176,23 +183,34 @@ async def _resolve_for_token(
     everywhere: it wins over a model of the same name, the first loaded target
     serves, and the key's allow-list may name the alias OR the serving model
     (D4d). Sets ``request.state.lmw_alias`` for the alias settings _forward applies.
+
+    A name the key may not call is answered as an unknown model (#349): no 403,
+    and nothing about the model's state.
     """
-    alias = await resolve_alias(
-        getattr(request.app.state, "model_cache", None),
-        request.app.state.settings.db_path,
-        served_name,
-    )
-    if alias is None and not token_allows(token, served_name):
-        # Non-alias request: the original refusal, before the lookup that 404s.
-        raise HTTPException(403, f"token not allowed for model '{served_name}'")
-    target = await _resolve_target(request, served_name)
+    cache = getattr(request.app.state, "model_cache", None)
+    db_path = request.app.state.settings.db_path
+    alias = await resolve_alias(cache, db_path, served_name)
+    if not may_see(token, served_name, alias, await all_models(cache, db_path)):
+        raise await explain_unavailable(request, token, served_name)
+    target = await _resolve_target(request, token, served_name)
     if alias is not None and not (
         token_allows(token, served_name) or token_allows(token, target[0].served_model_name)
     ):
         # D4d: a request through an alias is allowed when the key's allow-list
         # contains the alias name OR the served name of the model that serves it.
-        raise HTTPException(403, f"token not allowed for model '{served_name}'")
+        raise await explain_unavailable(request, token, served_name)
     return target
+
+
+async def _resolve_served(
+    request: Request, token: TokenRow, model: ModelRow | None, served_name: str
+) -> tuple[ModelRow, str, int, Variant]:
+    """``_resolve_loaded`` for a client's request: a model that cannot serve is
+    explained (#349) rather than refused with a bare 404."""
+    try:
+        return _resolve_loaded(request, model, served_name)
+    except HTTPException:
+        raise await explain_unavailable(request, token, served_name, model=model) from None
 
 
 def _resolve_loaded(
@@ -525,6 +543,55 @@ def _gm_publish_tool_calls(
                 "channel": "tool_call",
                 **fields,
             },
+        )
+
+
+def _gm_publish_message(
+    hub: Any,
+    req_id: str | None,
+    token_id: str | None,
+    message: Any,
+    budget: ToolCallBudget,
+) -> None:
+    """Publish one whole chat ``message`` to Prompt Lens as a non-stream reply:
+    one ``content`` delta, one ``reasoning`` delta and one ``tool_call`` delta
+    per call (whole arguments, index = its position in the list, G2). Shared
+    by the plain non-stream path and the re-aggregated one (a non-streaming
+    client streamed upstream for the reasoning budget or the runaway
+    detector), so both show the client the same thing."""
+    if not isinstance(message, dict):
+        return
+    text_channels = (
+        ("content", message.get("content")),
+        # R22: the message carries the reasoning channel under whichever
+        # name the engine uses — `reasoning_content` or `reasoning`.
+        ("reasoning", delta_reasoning(message)),
+    )
+    for channel, text in text_channels:
+        if text:
+            _gm_publish(
+                hub,
+                {
+                    "type": "delta",
+                    "req_id": req_id,
+                    "token_id": token_id,
+                    "ts": time.time(),
+                    "channel": channel,
+                    "text": text,
+                },
+            )
+    raw_calls = message.get("tool_calls")
+    if isinstance(raw_calls, list) and raw_calls:
+        _gm_publish_tool_calls(
+            hub,
+            req_id,
+            token_id,
+            [
+                d._replace(index=pos)
+                for pos, c in enumerate(raw_calls)
+                if (d := tool_call_delta(c, pos)) is not None
+            ],
+            budget,
         )
 
 
@@ -1745,6 +1812,17 @@ def _redacted_engine_body(body: bytes, client_salt: Any) -> bytes:
     return json.dumps(view).encode()
 
 
+_CACHE_TIER_PATHS = frozenset({"/v1/chat/completions", "/v1/completions", "/completion"})
+
+
+def _cache_session(
+    token: Any, model: Any, cobs2_kw: dict[str, Any], forest_kw: dict[str, Any], dp_key: str | None
+) -> str | None:
+    """The session a request belongs to, scoped to its key and model (a hash, never the raw id)."""
+    raw = cobs2_kw.get("cobs2_session") or forest_kw.get("session_key") or dp_key
+    return session_hash(str(token.id), str(model.id), str(raw)) if raw else None
+
+
 async def _forward(
     request: Request,
     model: ModelRow,
@@ -2359,6 +2437,10 @@ async def _forward_body(
         dp_rank = None
         logger.debug("dp-routing: routing failed; forwarding unrouted", exc_info=True)
     dp_released = False
+    # Cache manager (app/cache): a plan only for an engine whose tier is on for this model.
+    cache_plan: CachePlan | None = None
+    cache_settled = False
+    cache_manager: CacheManager | None = getattr(request.app.state, "cache_manager", None)
 
     # Dashboard-only metadata: the client's session id and an ESTIMATE of the
     # prefix-cache hit (see PrefixMemory). FAIL-OPEN: any error leaves both None.
@@ -2752,12 +2834,33 @@ async def _forward_body(
         except Exception as exc:  # noqa: BLE001
             _gm_log.warning("lens: call verdicts failed: %s", type(exc).__name__)
 
+    def _settle_cache() -> None:
+        # Exactly once, on every exit path (all of them end in _deregister), and whether or
+        # not a live row exists: a failed registration must not leave the pinned slot reserved
+        # and the model's gate held.
+        nonlocal cache_settled
+        if cache_settled or cache_plan is None or cache_manager is None:
+            return
+        cache_settled = True
+        try:
+            cache_manager.settle(
+                model,
+                cache_plan,
+                live_req,
+                ok=upstream_ok and prefix_processed and not prefix_failed,
+                prompt_tokens=_acct_prompt(),
+            )
+        except Exception:  # noqa: BLE001 -- the tier never fails a request
+            logger.debug("cache: settle failed", exc_info=True)
+
     async def _deregister() -> None:
         _set_cobs2_reply()
         _set_lens_reply()
         _release_dp_rank()
         if live_req is not None:
             live_req.cached_tokens = _acct_cached()
+        _settle_cache()
+        if live_req is not None:
             if g_out is not None:
                 live_req.guard = guard_proxy.with_restored(g_out.history_json, g_restored[0])
                 if g_out.restore.restored:
@@ -3144,6 +3247,41 @@ async def _forward_body(
         client = request.app.state.upstream_clients.get(
             host, port, _gen(model.id) if _gen else 0, model_id=model.id
         )
+        # Cache manager: a tier (llama.cpp slot disk tier today) may pin the request to engine
+        # state it keeps for the session. FAIL-OPEN: any fault forwards the request as it came.
+        if (
+            cache_manager is not None
+            and cache_manager.active(model)
+            and isinstance(body_json, dict)
+            and path in _CACHE_TIER_PATHS
+        ):
+            try:
+                cache_plan = await cache_manager.prepare(
+                    RequestCtx(
+                        model=model,
+                        epoch=f"{variant.id if variant else ''}:{_gen(model.id) if _gen else 0}",
+                        session=_cache_session(token, model, cobs2_kw, forest_kw, dp_key),
+                        prompt_tokens=int(prompt_tokens or 0),
+                        client=client,
+                        base_url=f"http://{host}:{port}",
+                        directory=cache_manager.directory(model),
+                    )
+                )
+                # A client's own copy of a field the manager owns would steer its books.
+                stripped = False
+                for _f in cache_manager.reserved_fields(model):
+                    stripped = body_json.pop(_f, None) is not None or stripped
+                edits = cache_plan.body_edits if cache_plan is not None else {}
+                body_json.update(edits)
+                if stripped or edits:
+                    body = json.dumps(body_json).encode()
+            except Exception:  # noqa: BLE001 -- the tier never fails a request
+                logger.debug("cache: planning failed", exc_info=True)
+                # A plan made before the fault still holds a slot and the gate: settle it now
+                # (as not served) and forward the request as it came.
+                _settle_cache()
+                cache_plan = None
+                cache_settled = False
         up_headers = {
             k: v
             for k, v in request.headers.items()
@@ -3199,6 +3337,8 @@ async def _forward_body(
         # told per request; "forwarded" is the honest boundary.
         if live_req is not None and not client_wants_stream:
             live_req.phase = "running_no_stream"
+        if cache_plan is not None and cache_manager is not None:
+            cache_manager.dispatched(model, cache_plan)
         send_start = _monotonic()
         try:
             resp = await asyncio.wait_for(client.send(upstream, stream=True), timeout=send_deadline)
@@ -3878,10 +4018,16 @@ async def _forward_body(
                         completion=completion,
                     )
         if gm is not None:
-            # This path publishes no deltas (it never did); the request still ends.
+            # The client asked for one JSON body, so Prompt Lens gets what the
+            # non-stream path gives it: one delta per channel, from the
+            # re-aggregated message, before the end. `out` is still the masked
+            # body (secrets are restored below, for the client only).
             # Guarded: never 500 a request that generated fine.
+            agg_tc = ToolCallBudget(settings.prompt_lens_section_prompt_chars)
             try:
                 choices0 = (out.get("choices") or [{}])[0]
+                if isinstance(choices0, dict):
+                    _gm_publish_message(hub, req_id, token_id, choices0.get("message"), agg_tc)
                 if tripped_enforce:
                     gm_agg_finish: str | None = "runaway"
                 elif resp.status_code >= 400:
@@ -3896,6 +4042,7 @@ async def _forward_body(
                     completion_tokens=completion_tokens,
                     cached_tokens=_acct_cached(),
                     reasoning_tokens=_reasoning_tokens_of(out),
+                    extra=agg_tc.end_fields(),
                 )
             except Exception:  # noqa: BLE001 -- display only
                 _gm_log.warning("prompt_lens re-aggregated end failed", exc_info=True)
@@ -4012,50 +4159,7 @@ async def _forward_body(
         try:
             parsed = json.loads(content)
             choice0 = (parsed.get("choices") or [{}])[0]
-            message = choice0.get("message", {}) or {}
-            gm_content = message.get("content")
-            # R22: the message carries the reasoning channel under whichever
-            # name the engine uses — `reasoning_content` or `reasoning`.
-            gm_reasoning = delta_reasoning(message)
-            if gm_content:
-                _gm_publish(
-                    hub,
-                    {
-                        "type": "delta",
-                        "req_id": req_id,
-                        "token_id": token_id,
-                        "ts": time.time(),
-                        "channel": "content",
-                        "text": gm_content,
-                    },
-                )
-            if gm_reasoning:
-                _gm_publish(
-                    hub,
-                    {
-                        "type": "delta",
-                        "req_id": req_id,
-                        "token_id": token_id,
-                        "ts": time.time(),
-                        "channel": "reasoning",
-                        "text": gm_reasoning,
-                    },
-                )
-            # G2: one tool_call delta per message.tool_calls entry, whole
-            # arguments, index = its position in the list.
-            raw_calls = message.get("tool_calls")
-            if isinstance(raw_calls, list) and raw_calls:
-                _gm_publish_tool_calls(
-                    hub,
-                    req_id,
-                    token_id,
-                    [
-                        d._replace(index=pos)
-                        for pos, c in enumerate(raw_calls)
-                        if (d := tool_call_delta(c, pos)) is not None
-                    ],
-                    nonstream_tc,
-                )
+            _gm_publish_message(hub, req_id, token_id, choice0.get("message"), nonstream_tc)
             gm_ns_finish = choice0.get("finish_reason")
             gm_ns_reasoning = _reasoning_tokens_of(parsed)
         except Exception:

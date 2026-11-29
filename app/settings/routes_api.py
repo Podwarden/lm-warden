@@ -52,6 +52,7 @@ from app.db.repos.models import ModelRepo
 from app.db.repos.settings import SettingsRepo
 from app.home import current_mode
 from app.kv import policy_sync
+from app.models.field_aliases import translate_renamed
 from app.models.policy import OPERATOR_FIELDS, TRISTATE_FIELDS
 from app.models.serialisation import thinking_policy_supported_for
 from app.models.writer import apply_model_change, refuse_session_to_set
@@ -885,6 +886,7 @@ async def patch_model_settings(
     Nothing is written unless every check passes: `apply_model_change` refuses
     before it writes, never part-way through.
     """
+    body = translate_renamed(body)  # slot_disk_* are the old names of cache_*
     principal = principal_of(request)
     # Before the DB is touched, so the answer to an admin token is the refusal
     # rather than a 404 for a model it may not know exists. The writer runs the

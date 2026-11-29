@@ -662,10 +662,12 @@ def test_unknown_model_is_404_not_found_error(tmp_data_dir, client):
     send.assert_not_called()
 
 
-def test_model_outside_token_allow_list_is_403_permission_error(tmp_data_dir, client):
+def test_model_outside_token_allow_list_is_answered_as_unknown(tmp_data_dir, client):
+    # #349: no 403 and no state: indistinguishable from a model that does not exist.
     _ready(client, tmp_data_dir, allowed_models="other")
     r, _ = _post(client, _BODY)
-    _assert_error(r, 403, "permission_error")
+    _assert_error(r, 404, "not_found_error")
+    assert r.json()["lmw"]["model_status"] == "unknown"
 
 
 def test_missing_max_tokens_is_400_invalid_request_error(tmp_data_dir, client):

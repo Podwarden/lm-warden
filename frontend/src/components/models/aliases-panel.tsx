@@ -40,6 +40,11 @@ function dotClass(status: string | null | undefined): string {
   return STATUS_DOT[status ?? ""] ?? "bg-slate-500";
 }
 
+/** An enabled alias none of whose targets is loaded refuses every request (#349). */
+export function hasNoLoadedTarget(a: AliasOut): boolean {
+  return a.enabled && !a.targets.some((t) => t.status === "loaded");
+}
+
 function settingsSummary(a: AliasOut): string {
   const parts: string[] = [];
   if (a.guard !== "inherit") parts.push(`guard ${a.guard}`);
@@ -171,6 +176,17 @@ export function AliasesPanel() {
                       ))}
                       {a.targets.length === 0 && <span className="text-xs text-slate-500">no targets</span>}
                     </div>
+                    {hasNoLoadedTarget(a) && (
+                      <p
+                        role="status"
+                        data-testid={`alias-no-target-${a.id}`}
+                        className="mt-1.5 text-xs text-amber-300"
+                      >
+                        No loaded target: requests for this alias are refused (404) until
+                        {a.targets.length > 0 ? " one of its targets is loaded" : " a target is added and loaded"}.
+                        The error tells the client what its key can call instead.
+                      </p>
+                    )}
                   </td>
                   <td className="px-3 py-2 align-top">
                     <span data-testid="alias-settings" className="text-xs text-slate-400">

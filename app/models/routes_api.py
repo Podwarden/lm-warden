@@ -1001,6 +1001,9 @@ async def create_model(body: ModelCreate, request: Request, _user: str = Depends
                 "reasoning_budget": body.reasoning_budget,
                 "reasoning_budget_mode": body.reasoning_budget_mode,
                 "reasoning_effort_budgets": body.reasoning_effort_budgets,
+                "cache_tier": body.cache_tier,
+                "cache_min_tokens": body.cache_min_tokens,
+                "cache_max_gb": body.cache_max_gb,
                 "dtype": dtype,
                 "max_model_len": max_model_len,
                 "gpu_memory_utilization": gpu_mem,
@@ -1641,6 +1644,9 @@ async def delete_model(model_id: str, request: Request, _user: str = Depends(req
             raise HTTPException(404, "not found")
         if row.status in ACTIVE_STATUSES:
             raise HTTPException(409, f"cannot delete model in status '{row.status}'")
+        # #349: which aliases lose this target, read before the drop, so the
+        # operator hears of an emptied alias now and not from a client's 404.
+        lost = [a for a in await ModelAliasRepo(db).list() if model_id in a.targets]
         await ModelRepo(db).delete(model_id)
         # An alias whose target is this row keeps the alias (the target list is
         # a list of model ids with no foreign key); drop just this id.
@@ -1664,7 +1670,16 @@ async def delete_model(model_id: str, request: Request, _user: str = Depends(req
         await asyncio.to_thread(
             _delete_repo_dirs, settings.hf_cache_dir, _safe_dirname(row.hf_repo)
         )
-    return Response(status_code=204)
+    headers: dict[str, str] = {}
+    if lost:
+        headers["X-LMW-Aliases-Affected"] = ",".join(a.name for a in lost)
+        emptied = [a.name for a in lost if all(t == model_id for t in a.targets)]
+        if emptied:
+            headers["X-LMW-Aliases-Emptied"] = ",".join(emptied)
+            logger.warning(
+                "model %s deleted: alias(es) %s have no target left", row.served_model_name, emptied
+            )
+    return Response(status_code=204, headers=headers)
 
 
 def _read_local_config(hf_cache_dir, repo: str) -> dict[str, Any]:

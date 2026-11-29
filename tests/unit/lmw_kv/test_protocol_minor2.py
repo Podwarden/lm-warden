@@ -22,7 +22,7 @@ def _register(c: Client) -> bytes:
 
 def test_hello_reports_minor_2(running: Running) -> None:
     r = _client(running).hello()
-    assert r is not None and r["protocol"] == 1 and r["minor"] == 2
+    assert r is not None and r["protocol"] == 1 and r["minor"] >= 2
 
 
 # ---- begin_save.depth ---------------------------------------------------------

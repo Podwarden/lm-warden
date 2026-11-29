@@ -1421,3 +1421,93 @@ def test_disabled_stream_publishes_no_progress_and_touches_no_hub(tmp_data_dir, 
         raw = _stream_path(client, plaintext, "/v1/chat/completions", _CHAT, _THREE_TWO)
     assert raw == b"".join(_THREE_TWO)
     assert spy.method_calls == []
+
+
+# --------------------------------------------------------------------------
+# Re-aggregated non-stream: a non-streaming client streamed upstream (reasoning
+# budget or runaway detector) still shows its thinking, reply and tool calls.
+# --------------------------------------------------------------------------
+def _budgeted(tmp_data_dir):
+    with sqlite3.connect(tmp_data_dir / "vllm-warden.db") as db:
+        db.execute(
+            "UPDATE models SET reasoning_budget = 800, backend = 'llamacpp' WHERE id = 'qwen'"
+        )
+        db.commit()
+
+
+def _post_streamed_upstream(client, plaintext, body, chunks):
+    send = AsyncMock(return_value=_sse_resp(chunks))
+    with patch("httpx.AsyncClient.send", new=send):
+        r = client.post(
+            "/v1/chat/completions", headers={"Authorization": f"Bearer {plaintext}"}, json=body
+        )
+    assert r.status_code == 200, r.text
+    assert json.loads(send.call_args.args[0].content)["stream"] is True  # forced upstream
+    return r
+
+
+def test_reaggregated_nonstream_publishes_reasoning_and_reply(tmp_data_dir, client):
+    plaintext = _ready_gm(client, tmp_data_dir)
+    _budgeted(tmp_data_dir)
+    chunks = _sse(
+        [
+            _frame({"role": "assistant", "reasoning_content": "think "}),
+            _frame({"reasoning_content": "hard"}),
+            _frame({"content": "the "}),
+            _frame({"content": "answer"}),
+            _frame({}, finish="stop"),
+            _frame(usage={"prompt_tokens": 3, "completion_tokens": 9}),
+        ]
+    )
+    r = _post_streamed_upstream(
+        client,
+        plaintext,
+        {"model": "qwen", "messages": [{"role": "user", "content": "go"}]},
+        chunks,
+    )
+    assert r.json()["choices"][0]["message"]["content"] == "the answer"
+
+    _q, snap = client.app.state.prompt_lens_hub.subscribe()
+    deltas = [e for e in snap if e["type"] == "delta"]
+    assert [e["text"] for e in deltas if e["channel"] == "content"] == ["the answer"]
+    assert [e["text"] for e in deltas if e["channel"] == "reasoning"] == ["think hard"]
+    types = [e["type"] for e in snap]
+    assert types[-1] == "request_end" and snap[-1]["finish_reason"] == "stop"
+    assert types.index("request_end") > max(i for i, t in enumerate(types) if t == "delta")
+    assert all(e.get("token_id") == "tok1" for e in deltas)
+
+    start = next(e for e in snap if e["type"] == "request_start")
+    store = client.app.state.prompt_lens_sections
+    assert store.section(start["req_id"], "reply").text == "the answer"
+    assert store.section(start["req_id"], "thinking").text == "think hard"
+
+
+def test_reaggregated_nonstream_publishes_tool_calls(tmp_data_dir, client):
+    plaintext = _ready_gm(client, tmp_data_dir)
+    _budgeted(tmp_data_dir)
+    _post_streamed_upstream(
+        client,
+        plaintext,
+        {"model": "qwen", "messages": [{"role": "user", "content": "go"}]},
+        _sse(_INTERLEAVED),
+    )
+    _q, snap = client.app.state.prompt_lens_hub.subscribe()
+    assert _as_tuples(_tool_deltas(snap)) == [
+        (0, "call_a", "read_file", '{"path": "a.py"}'),
+        (1, "call_b", "grep", '{"q": "x"}'),
+    ]
+    assert snap[-1]["type"] == "request_end" and snap[-1]["finish_reason"] == "tool_calls"
+
+
+def test_reaggregated_nonstream_disabled_makes_zero_hub_calls(tmp_data_dir, client):
+    plaintext = _ready_gm(client, tmp_data_dir, on=False)
+    _budgeted(tmp_data_dir)
+    hub = client.app.state.prompt_lens_hub
+    with patch.object(hub, "publish", wraps=hub.publish) as pub:
+        _post_streamed_upstream(
+            client,
+            plaintext,
+            {"model": "qwen", "messages": [{"role": "user", "content": "go"}]},
+            _sse([_frame({"content": "x"}), _frame({}, finish="stop")]),
+        )
+    assert pub.call_count == 0

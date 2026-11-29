@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import itertools
 import logging
+import math
 import socket
 import threading
 import time
@@ -52,6 +53,11 @@ SAVE_TIMEOUT_S = 2.0
 #: deadline every few seconds, not one per step.
 SAVE_RETRY_AFTER_S = 5.0
 _SAVE_OPS = frozenset({"begin_save", "commit_save", "abort_save"})
+
+#: ``reclaim_nvme``: the socket outlasts the daemon's own deadline (``deadline_s``) by this much.
+RECLAIM_MARGIN_S = 2.0
+#: ... and a longer deadline means the daemon's own cap (``store.RECLAIM_WAIT_S``).
+RECLAIM_MAX_DEADLINE_S = 60.0
 
 
 def _close_box(box: list[socket.socket | None]) -> None:
@@ -315,6 +321,31 @@ class Client:
         """Drop ``owner`` from every namespace; how many were left with no owner."""
         r = self._call({"op": "release_owner", "owner": owner}, self.slow_timeout_s)
         return _count(r, "released")
+
+    def reclaim_nvme(
+        self, nbytes: int, *, dead_only: bool = False, deadline_s: float | None = None
+    ) -> int | None:
+        """Ask the daemon to free about ``nbytes`` of NVMe (whole segments, dead namespaces
+        first, then the oldest); how many bytes it freed. ``deadline_s``: the most the caller
+        will wait (minor 4; a non-positive or non-finite value is ignored): the daemon stops
+        deleting for the call by then (an older daemon ignores it) and the socket gives up
+        ``RECLAIM_MARGIN_S`` after. A minor 2 daemon answers unknown_op: None."""
+        req: dict[str, Any] = {
+            "op": "reclaim_nvme",
+            "bytes": int(nbytes),
+            "dead_only": bool(dead_only),
+        }
+        wait = max(self.slow_timeout_s, 90.0)
+        if (
+            isinstance(deadline_s, int | float)
+            and not isinstance(deadline_s, bool)
+            and math.isfinite(deadline_s)
+            and deadline_s > 0
+        ):
+            d = min(float(deadline_s), RECLAIM_MAX_DEADLINE_S)
+            req["deadline_s"] = d
+            wait = d + RECLAIM_MARGIN_S
+        return _count(self._call(req, wait), "freed")
 
     def retire_scopes(self, tags: Sequence[bytes]) -> int | None:
         """Retire isolation scope tags for good (idempotent); how many were new."""

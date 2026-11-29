@@ -36,6 +36,13 @@ from __future__ import annotations
 import os
 
 from app.models.model_id_flags import model_id_flag_in, model_id_refusal
+from app.runtime.backends.llamacpp.slot_dir import (
+    FLAG as SLOT_FLAG,
+)
+from app.runtime.backends.llamacpp.slot_dir import (
+    flag_value,
+    slot_state_dir,
+)
 
 
 def engine_bind_host(driver_name: str) -> str:
@@ -155,5 +162,12 @@ def build_llamacpp_args(
         args += ["--split-mode", "layer"]
 
     args += ["--metrics", "--no-webui"]
+    # Slot disk tier (on by default for llama.cpp): the flag only. The directory is made, cleaned
+    # and probed by LlamaCppBackend.prepare_launch, right before the engine is spawned (this
+    # function also builds the effective-argv preview and must not touch the disk). An
+    # operator's own --slot-save-path in extra_args is used as is and not added twice.
+    state_dir = slot_state_dir(model)
+    if state_dir is not None and flag_value(list(getattr(model, "extra_args", []) or [])) is None:
+        args += [SLOT_FLAG, str(state_dir)]
     args += list(getattr(model, "extra_args", []) or [])
     return args
