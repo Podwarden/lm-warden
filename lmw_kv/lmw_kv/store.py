@@ -108,6 +108,7 @@ run outside it, and so does every whole-table SQLite read (opening a manifest).
 from __future__ import annotations
 
 import bisect
+import collections
 import heapq
 import itertools
 import logging
@@ -125,10 +126,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-from lmw_kv import ram
+from lmw_kv import calib, ram
 from lmw_kv.fair import DEFAULT_OWNER_WEIGHT, Policy, over_order, parts, shares
 from lmw_kv.format import (
     HEADER_LEN,
+    Location,
     ReadBuffer,
     SegmentWriter,
     _existing_segments,
@@ -143,12 +145,24 @@ from lmw_kv.ram import RamPool, create_pool_file, discard_stale, fit_memory, fit
 from lmw_kv.retired import RETIRED_NAME, RetiredScopes, RetiredStoreError
 from lmw_kv.reuse import REUSE_NAME, PosCounters, ReuseBook, empty_report
 from lmw_kv.reuse_db import ReuseDb, ReuseDbError
+from lmw_kv.timing import Recorder, TimedCondition
 
 log = logging.getLogger(__name__)
 
 GIB = 1 << 30
 SEGMENT_BYTES = 64 << 20
+#: Blocks that may wait for their NVMe write: this many, or ``WRITE_QUEUE_SHARE`` of the
+#: pool's slots when that is more. A waiting block is never evicted, so the rest of the
+#: pool stays free for loads and for blocks that are already on NVMe. A block committed
+#: while the queue is full stays RAM only and is queued when there is room again, if it
+#: is still in RAM (it may be evicted as a leaf meanwhile).
 WRITE_QUEUE_MAX = 1024
+WRITE_QUEUE_SHARE = 0.5
+#: Manifest changes (rows of written blocks, deletes, touches) are journalled in memory
+#: and applied in one SQLite transaction per namespace outside the store lock, by the
+#: journal thread: when this many wait, when a reclaim's files must go, and every
+#: ``RECLAIM_POLL_S``.
+JOURNAL_MAX = 256
 #: The most one ``reclaim_nvme`` call may take, wait for the writer and work together.
 RECLAIM_WAIT_S = 60.0
 #: How often an idle writer looks at the reclaim lane (a job does not wake the write queue).
@@ -173,6 +187,8 @@ RANK_SLICE = 512
 RANK_TOP = 8
 RANK_DRAIN = 2048  # stale-heap entries moved to the new heap per reclaim
 RECLAIM_TRIES = 8
+#: A segment's dropped records count as dead bytes (reclaimed first) only from this share of it.
+MOSTLY_DEAD_NUM, MOSTLY_DEAD_DEN = 1, 2
 #: Segments of a capped tenant looked at per reclaim (its oldest first).
 CAPPED_SCAN = 1024
 #: (model, tenant) pairs whose eviction counts ``stats`` keeps, the most recently counted
@@ -227,6 +243,22 @@ class StoreConfig:
     nvme_cap_asked: int | None = None
 
 
+CALIB_ENV = "LMW_KV_CALIB_PATH"
+CALIB_NAME = "calib.json"
+
+
+def calib_path(cfg: StoreConfig) -> Path | None:
+    """Where the load-or-recompute calibration persists: ``LMW_KV_CALIB_PATH``, else
+    ``calib.json`` in the NVMe directory, else None (memory only: RAM-only stores keep their
+    files on tmpfs, which would not survive a restart anyway)."""
+    env = os.environ.get(CALIB_ENV, "").strip()
+    if env:
+        return Path(env)
+    if cfg.nvme_dir is not None:
+        return Path(cfg.nvme_dir) / CALIB_NAME
+    return None
+
+
 @dataclass
 class _ReclaimJob:
     """A request, taken by the writer ahead of the queued NVMe writes, to free ``need`` bytes."""
@@ -259,9 +291,14 @@ class _Block:
     staging: bool = False  # in RAM only while in flight (its namespace was staging)
 
 
-@dataclass
+@dataclass(slots=True)
 class _NvRec:
-    """One block on NVMe, kept in memory (rebuilt from the manifest at open)."""
+    """One block on NVMe, kept in memory (rebuilt from the manifest at open).
+
+    The index of these records is what every read uses: lookups, loads (the records'
+    places on disk are here), leaf tests and reclaim plans. The SQLite manifest is its
+    journal on disk, written behind it (``Store._journal``) and read only at open.
+    """
 
     model: bytes
     pos: bytes
@@ -269,8 +306,24 @@ class _NvRec:
     tenant: bytes = field(repr=False)
     scope_tag: bytes = field(repr=False)
     nbytes: int  # record bytes on disk, every group
-    segments: dict[int, int]  # segment -> this block's record bytes in it
+    #: where each record is: segment, offset, length, flat, in ``groups`` order
+    locs: tuple[int, ...]
     last_used: float
+    #: (group, payload bytes) of every record, sorted: the block is whole on NVMe when
+    #: this equals its namespace's ``_Ns.group_sizes`` (one shared tuple per namespace).
+    groups: tuple[tuple[str, int], ...] = ()
+    scope: str = field(default="", repr=False)  # hex, as the manifest stores it
+
+    @property
+    def segments(self) -> dict[int, int]:
+        """segment -> this block's record bytes in it."""
+        locs = self.locs
+        if len(locs) == 3:
+            return {locs[0]: locs[2]}
+        out: dict[int, int] = {}
+        for i in range(0, len(locs), 3):
+            out[locs[i]] = out.get(locs[i], 0) + locs[i + 2]
+        return out
 
 
 @dataclass
@@ -342,12 +395,20 @@ class _Ns:
     live: bool = True  # False once its last owner is released
     staging_by: dict[str, bool] = field(default_factory=dict)  # owner -> staging flag
     staging: bool = False  # S1: NVMe wanted and every owner registered staging
+    block_size: int = 0  # tokens per block (one position), from the namespace it registered with
+    #: ``groups`` as sorted (group, payload bytes) pairs: what a whole NVMe block holds
+    group_sizes: tuple[tuple[str, int], ...] = ()
+
+    def __post_init__(self) -> None:
+        self.group_sizes = tuple(sorted(self.groups.items()))
 
 
 class Store:
     def __init__(self, cfg: StoreConfig) -> None:
         self.cfg = cfg
-        self._cond = threading.Condition()
+        self.calib = calib.CostModel(calib_path(cfg))
+        self.timing = Recorder(self._gauges)
+        self._cond = TimedCondition(self.timing)
         # The latest store clock reading: the counters' "now", so they never call the
         # clock themselves (the lru golden counts every reading).
         self._clock_seen = 0.0
@@ -363,6 +424,7 @@ class Store:
         self._pool: RamPool | None = None
         self._evictions = 0
         self._nvme_evictions = 0
+        self._reclaim_stats: dict[str, float] = collections.defaultdict(float)
         self._hits: OrderedDict[str, dict[str, float]] = OrderedDict()
         self._load_ids = itertools.count(1)
         self._loads: dict[int, list[tuple[_Ik, _Block]]] = {}  # handle id -> what it pinned
@@ -423,6 +485,17 @@ class Store:
         self._reuse_lock = threading.Lock()  # one reuse.db writer at a time
         self._policy = Policy()
         self._nv_kids: dict[_Ik, int] = {}  # NVMe records per (ns, parent): the leaf test
+        # The same, by name: (ns, parent) -> its child's key, or a set of them when it
+        # has several (prompts that share a prefix). Reclaim plans walk it.
+        self._nv_child: dict[_Ik, bytes | set[bytes]] = {}
+        # Manifest changes and file deletes not yet on disk, in order (appended under
+        # ``_cond``, applied by ``_journal_drain`` outside it, one drainer at a time).
+        self._journal: list[tuple[Any, ...]] = []
+        self._journal_lock = threading.Lock()  # taken before ``_cond``, never under it
+        self._journal_wake = threading.Event()  # the journal thread: apply it now
+        # Committed blocks that found the write queue full, oldest first: queued when it
+        # has room again, if they are still in RAM.
+        self._late: deque[_Ik] = deque()
         # RAM positions for ``fair``. Candidates are positions whose every RAM member is
         # durable or has no RAM child: a superset of the evictable ones that leaves out
         # interior positions of RAM-only chains, so no victim walk scans them. Kept sorted
@@ -481,11 +554,25 @@ class Store:
                     self._adopt_reuse(db, rows)
                 self.persist_reuse()
 
-        self._queue: queue.Queue[_Ik | None] = queue.Queue(WRITE_QUEUE_MAX)
+        # background jobs run in spans (the daemon's ops are spans of its own)
+        for span_name, attr in (
+            ("promote", "_promote"),
+            ("nvme_write", "_write_through"),
+            ("persist_journal", "_journal_drain"),
+            ("persist_tenants", "_persist_tenants"),
+            ("persist_reuse", "persist_reuse"),
+        ):
+            setattr(self, attr, self.timing.wrap(span_name, getattr(self, attr)))
+        self._queue: queue.Queue[_Ik | None] = queue.Queue()  # bounded by _queue_room
         #: reclaim jobs, drained by the writer before it takes the next write (under ``_cond``)
         self._reclaims: deque[_ReclaimJob] = deque()
         self._thread = threading.Thread(target=self._writer_loop, name="lmw-kv-writer", daemon=True)
         self._thread.start()
+        # Applies the journal, so SQLite and file removals never slow the writer down.
+        self._journal_thread = threading.Thread(
+            target=self._journal_loop, name="lmw-kv-journal", daemon=True
+        )
+        self._journal_thread.start()
 
     def _clock(self) -> float:
         """The store clock (``cfg.clock``); every reading is kept for the counters."""
@@ -546,6 +633,7 @@ class Store:
                 info = _Ns(
                     ns_id, dict(groups), offsets, slot_bytes, ram_ok=False, nvme=nvme,
                     model=model or ns_id[:MODEL_LEN], role=role, rank=rank,
+                    block_size=int(ns.block_size),
                 )  # fmt: skip
                 self._ns[ns_id] = info
             info.owners[owner] = nvme
@@ -584,23 +672,79 @@ class Store:
         return gone
 
     def lookup(self, ns_id: bytes, keys: Sequence[bytes]) -> int:
-        """Number of leading keys stored in RAM or on NVMe."""
-        with self._cond:
-            info = self._usable(ns_id)
-            if info is None:
-                return 0
-            n = 0
-            for key in keys:
-                b = self._ram.get((ns_id, key))
-                if b is not None and b.state != _SAVING:
-                    if self._hidden(b.scope_tag):
-                        break
-                    n += 1
-                elif b is None and self._nvme_present(info, key):
-                    n += 1
-                else:
+        """Number of leading keys stored in RAM or on NVMe.
+
+        Takes no lock, so it never waits behind a save, an eviction, a reclaim or the
+        writer: it reads the two in-memory indexes (``_ram``, and ``_nv`` for NVMe), each
+        read one atomic dict lookup, and never SQLite. The answer is a snapshot per key:
+        a block that leaves or lands while the keys are walked is counted as it was when
+        its key was read, which is all a lookup ever promised (``begin_load`` decides,
+        under the lock, and may return fewer blocks).
+        """
+        info = self._usable(ns_id)
+        if info is None:
+            return 0
+        ram, nv, hidden = self._ram, self._nv, self._retired.peek
+        nvme = self._nvme_enabled and info.nvme and ns_id in self._manifests
+        whole = info.group_sizes
+        n = 0
+        for key in keys:
+            ik = (ns_id, key)
+            b = ram.get(ik)
+            if b is not None:
+                if b.state == _SAVING or (b.scope_tag and hidden(b.scope_tag)):
                     break
-            return n
+            else:
+                rec = nv.get(ik) if nvme else None
+                if rec is None or rec.groups != whole:
+                    break
+                if rec.scope_tag and hidden(rec.scope_tag):
+                    break
+            n += 1
+        return n
+
+    def lookup_tiers(self, ns_id: bytes, keys: Sequence[bytes]) -> list[int]:
+        """``lookup`` with the tiers of the stored prefix (minor 6, no lock either):
+        ``[n, ram_lead, ram_blocks, nvme_blocks, ram_bytes, nvme_bytes]``. ``ram_lead`` is
+        the leading run of blocks in RAM; ``nvme_blocks`` are those only on NVMe. A block
+        in RAM counts as RAM, even when it is on NVMe too. Bytes are the namespace's
+        payload per block times the blocks."""
+        info = self._usable(ns_id)
+        if info is None:
+            return [0, 0, 0, 0, 0, 0]
+        ram, nv, hidden = self._ram, self._nv, self._retired.peek
+        nvme = self._nvme_enabled and info.nvme and ns_id in self._manifests
+        whole = info.group_sizes
+        n = lead = in_ram = 0
+        run = True
+        for key in keys:
+            ik = (ns_id, key)
+            b = ram.get(ik)
+            if b is not None:
+                if b.state == _SAVING or (b.scope_tag and hidden(b.scope_tag)):
+                    break
+                in_ram += 1
+                if run:
+                    lead += 1
+            else:
+                rec = nv.get(ik) if nvme else None
+                if rec is None or rec.groups != whole:
+                    break
+                if rec.scope_tag and hidden(rec.scope_tag):
+                    break
+                run = False
+            n += 1
+        blk = sum(size for _, size in whole)
+        return [n, lead, in_ram, n - in_ram, in_ram * blk, (n - in_ram) * blk]
+
+    def lookup_many_tiers(
+        self, queries: Iterable[tuple[bytes, Sequence[bytes]]]
+    ) -> list[list[int]]:
+        return [self.lookup_tiers(ns_id, keys) for ns_id, keys in queries]
+
+    def lookup_many(self, queries: Iterable[tuple[bytes, Sequence[bytes]]]) -> list[int]:
+        """``lookup`` for each (namespace id, keys) query, in order (no lock either)."""
+        return [self.lookup(ns_id, keys) for ns_id, keys in queries]
 
     def begin_save(
         self,
@@ -613,6 +757,7 @@ class Store:
         scope_tag: bytes = b"",
         pos: bytes = b"",
         depth: int | None = None,
+        _deadline: list[float] | None = None,
     ) -> dict[str, int] | None:
         """Reserve a RAM slot for a new block: group -> byte offset, or None.
 
@@ -626,14 +771,15 @@ class Store:
         index) and not hidden; the check reads in-memory indexes only. ``None`` and 0
         skip it.
         """
-        deadline: list[float] = []  # of this save's wait for staging room, once it waits
+        # of this save's wait for staging room, once it waits (one for a whole batch)
+        deadline: list[float] = [] if _deadline is None else _deadline
         with self._cond:
             while True:  # every check again after a wait: the lock was let go
                 info = self._usable(ns_id)
                 ik = (ns_id, key)
                 if info is None or self._hidden(scope_tag):
                     return None
-                if ik in self._ram or self._nvme_entries(info, key) is not None:
+                if ik in self._ram or self._nvme_whole(info, key):
                     return None
                 if info.staging and not self._staging_save_ok(info):
                     if self._staging_wait(info, deadline):
@@ -671,6 +817,43 @@ class Store:
                 self._saving[tenant] = self._saving.get(tenant, 0) + 1
             return self._offsets(info, slot)
 
+    def begin_saves(self, blocks: Sequence[Mapping[str, Any]]) -> list[dict[str, int] | None]:
+        """``begin_save`` for every block of one engine step, in order, in one lock hold.
+
+        Each block is a mapping of ``begin_save``'s arguments (``ns`` for the namespace
+        id); the reply has one entry per block. Order matters: a block's parent must come
+        before it (the parent check sees the blocks begun earlier in the same call).
+        Staging waits share one deadline, so a batch waits no longer than one block.
+        """
+        deadline: list[float] = []
+        out: list[dict[str, int] | None] = []
+        with self._cond:
+            for b in blocks:
+                kw = {k: v for k, v in b.items() if k not in ("ns", "key", "parent", "scope")}
+                out.append(
+                    self.begin_save(
+                        b["ns"],
+                        b["key"],
+                        b["parent"],
+                        b.get("scope", b""),
+                        _deadline=deadline,
+                        **kw,
+                    )
+                )
+        return out
+
+    def commit_saves(self, pairs: Iterable[tuple[bytes, bytes]]) -> None:
+        """``commit_save`` for every (namespace id, key), in one lock hold."""
+        with self._cond:
+            for ns_id, key in pairs:
+                self.commit_save(ns_id, key)
+
+    def abort_saves(self, pairs: Iterable[tuple[bytes, bytes]]) -> None:
+        """``abort_save`` for every (namespace id, key), in one lock hold."""
+        with self._cond:
+            for ns_id, key in pairs:
+                self.abort_save(ns_id, key)
+
     def _parent_stored(self, pk: _Ik) -> bool:
         """Is the parent block stored (RAM in any state, or NVMe) and not hidden?
 
@@ -702,15 +885,41 @@ class Store:
                     self._drop_staging(ik, b, "write_dropped")
                 return
             try:
+                if not self._queue_room():
+                    raise queue.Full
                 self._queue.put_nowait(ik)
             except queue.Full:
                 if b.staging:  # S3: aborted, never kept RAM-only
                     log.debug("write-through queue full; a staging block is dropped")
                     self._drop_staging(ik, b, "write_dropped")
                     return
-                log.debug("write-through queue full; block stays in RAM only")
+                # RAM only for now: written once the queue has room, if it is still here
+                self._late.append(ik)
+                if len(self._late) > 4 * WRITE_QUEUE_MAX + 2 * len(self._ram):
+                    self._late = deque(k for k in self._late if k in self._ram)
                 return
             b.queued = True
+
+    def _queue_room(self) -> bool:
+        """May one more block wait for its NVMe write? (lock held)"""
+        pool = self._pool
+        share = int(WRITE_QUEUE_SHARE * pool.slots_total) if pool is not None else 0
+        return self._queue.qsize() < max(WRITE_QUEUE_MAX, share)
+
+    def _queue_late(self) -> None:
+        """Queue the blocks that found the queue full, oldest first, while it has room
+        (lock held). One that left RAM meanwhile, or is on NVMe by now, is forgotten."""
+        late = self._late
+        while late and self._queue_room():
+            ik = late.popleft()
+            b = self._ram.get(ik)
+            if b is None or b.state != _VALID or b.queued or b.durable or b.staging:
+                continue
+            if not self._nvme_on(ik[0]):
+                continue
+            self._queue.put_nowait(ik)
+            b.queued = True
+            self._cand_refresh((b.model, b.pos))
 
     def abort_save(self, ns_id: bytes, key: bytes) -> None:
         """Give back a slot from ``begin_save`` that will never be committed."""
@@ -849,6 +1058,7 @@ class Store:
             t = self._tenant(tenant)
             t.ram_tokens += ram_tokens
             t.nvme_tokens += nvme_tokens
+        self.calib.record_load(ram_tokens, nvme_tokens, load_s)  # its own lock
 
     def pop_hits(self, tag: str) -> dict[str, Any] | None:
         with self._cond:
@@ -967,6 +1177,36 @@ class Store:
         pool = self._pool
         return pool.size_bytes if pool is not None else self._ram_budget
 
+    def _gauges(self, full: bool = False) -> dict[str, Any]:
+        """Queue depths and RAM slots right now, without the store lock (best effort).
+
+        ``full`` also counts the evictable slots, which walks the RAM index: it takes the
+        lock only if it can get it at once, so a stall is never made worse by reporting it."""
+        pool = getattr(self, "_pool", None)
+        out: dict[str, Any] = {
+            "slots_free": pool.slots_free() if pool is not None else 0,
+            "slots_total": pool.slots_total if pool is not None else 0,
+            "write_queue": self._queue.qsize() if hasattr(self, "_queue") else 0,
+            "journal_pending": len(getattr(self, "_journal", ())),
+            "saves_in_flight": sum(getattr(self, "_saving", {}).values()),
+        }
+        workers = getattr(self, "_promoters", None)
+        wq = getattr(workers, "_work_queue", None)
+        out["promote_queue"] = wq.qsize() if wq is not None else 0
+        if full:
+            evictable: int | None = None
+            if self._cond.acquire(timeout=0.05):
+                try:
+                    evictable = sum(
+                        1
+                        for b in self._ram.values()
+                        if b.state == _VALID and not b.pins and not b.queued
+                    )
+                finally:
+                    self._cond.release()
+            out["slots_evictable"] = evictable
+        return out
+
     def stats(self) -> dict[str, Any]:
         with self._cond:
             pool = self._pool
@@ -986,6 +1226,9 @@ class Store:
                 "blocks": ram_only + nvme_blocks,
                 "evictions": self._evictions,
                 "nvme_evictions": self._nvme_evictions,
+                "calibration": self.calib.snapshot(),
+                "timings": self.timing.snapshot(),
+                "reclaim": {k: round(v, 3) for k, v in self._reclaim_stats.items()},
                 "policy": self._policy.mode,
                 # Wall time the store started: every count below is since then.
                 "started_at": self._opened_at,
@@ -1076,10 +1319,12 @@ class Store:
                     if not went:
                         break
                     job.freed += max(0, before - self._nvme_used)
-                time.sleep(RECLAIM_NAP_S)  # the lock is free between two segments: lookups run
+                self._journal_drain()  # the segment's rows and file go, the lock free
+                time.sleep(RECLAIM_NAP_S)  # the lock is free between two segments: saves run
         except Exception:
             log.exception("nvme reclaim failed")
         finally:
+            self._journal_drain()
             job.done.set()
 
     def _reclaim_dead_segment(self) -> bool:
@@ -1102,8 +1347,10 @@ class Store:
         return False
 
     def flush(self) -> None:
-        """Wait until every queued NVMe write has landed (or been dropped)."""
+        """Wait until every queued NVMe write has landed (or been dropped) and the
+        manifests on disk have every change."""
         self._queue.join()
+        self._journal_drain()
 
     def close(self) -> None:
         if self._closed:
@@ -1116,8 +1363,12 @@ class Store:
             workers, self._promoters = self._promoters, None
         if workers is not None:
             workers.shutdown(wait=True)
+        self._journal_wake.set()
+        self._journal_thread.join()
+        self._journal_drain()
         self._persist_tenants()
         self.persist_reuse()  # last: every NVMe write has landed and been counted
+        self.calib.maybe_save(force=True)
         for w in self._writers.values():
             try:
                 w.close()
@@ -1347,23 +1598,30 @@ class Store:
 
     def _reuse_dead(self, pos: _Pos) -> bool:
         """Every member of the position is class dead (retired scope, no owner)."""
-        tags: list[tuple[bytes, bytes]] = []
+        seen = False
         for ik in self._positions["ram"].get(pos, ()):
-            tags.append((ik[0], self._ram[ik].scope_tag))
+            if not self._dead(ik[0], self._ram[ik].scope_tag):
+                return False
+            seen = True
         for ik in self._positions["nvme"].get(pos, ()):
             rec = self._nv.get(ik)
             if rec is not None:
-                tags.append((ik[0], rec.scope_tag))
-        return bool(tags) and all(self._dead(ns_id, tag) for ns_id, tag in tags)
+                if not self._dead(ik[0], rec.scope_tag):
+                    return False
+                seen = True
+        return seen
 
     def _reuse_charged(self, pos: _Pos) -> bytes:
         """The tenant paying for the position (every member, after a load takes it)."""
-        for ik in sorted(self._positions["ram"].get(pos, ())):
-            return self._ram[ik].tenant
-        for ik in sorted(self._positions["nvme"].get(pos, ())):
-            rec = self._nv.get(ik)
-            if rec is not None:
-                return rec.tenant
+        ram = self._positions["ram"].get(pos)
+        if ram:
+            return self._ram[min(ram)].tenant
+        nvme = self._positions["nvme"].get(pos)
+        if nvme:
+            for ik in sorted(nvme):
+                rec = self._nv.get(ik)
+                if rec is not None:
+                    return rec.tenant
         return b""
 
     def _staging_save_ok(self, info: _Ns) -> bool:
@@ -1750,14 +2008,7 @@ class Store:
     def _is_leaf(self, ik: _Ik) -> bool:
         if self._children.get(ik, 0):
             return False
-        m = self._manifests.get(ik[0]) if self._nvme_on(ik[0]) else None
-        if m is None:
-            return True
-        try:
-            return not m.has_child(ik[0], ik[1])
-        except sqlite3.Error as exc:
-            self._nvme_off(exc)
-            return True
+        return not (self._nvme_on(ik[0]) and self._nv_kids.get(ik, 0))
 
     def _load_one(
         self, info: _Ns, key: bytes, tenant: bytes = b""
@@ -1973,13 +2224,20 @@ class Store:
             self._segs[(ns_id, seg)] = [mtime, size]
             self._nvme_used += size
             self._rank_new((ns_id, seg))
+        shared: dict[tuple[tuple[str, int], ...], tuple[tuple[str, int], ...]] = {}
+        scopes: dict[str, str] = {}  # one string object per scope
+        known = self._ns.get(ns_id)
+        if known is not None:  # the records of a whole block share the namespace's tuple
+            shared[known.group_sizes] = known.group_sizes
         for r in o.rows:
             # A step 1 row has no model or position: the namespace's one model, pos = key.
             rec = _NvRec(
                 model=r.model or ns_id[:MODEL_LEN], pos=r.pos or r.key, parent=r.parent,
                 tenant=r.tenant,
                 scope_tag=r.scope_tag, nbytes=sum(n for _, n in r.segments),
-                segments=dict(r.segments), last_used=r.last_used,
+                locs=r.locs, last_used=r.last_used,
+                groups=shared.setdefault(r.groups, r.groups),
+                scope=scopes.setdefault(r.scope, r.scope),
             )  # fmt: skip
             self._nv_add((ns_id, r.key), rec)
 
@@ -2118,55 +2376,57 @@ class Store:
         entries = self._nvme_entries(info, key)
         return entries is not None and not self._hidden(entries[0].scope_tag)
 
+    def _nvme_whole(self, info: _Ns, key: bytes) -> bool:
+        """Is the block on NVMe with every group at the right size? (the index, no SQLite)"""
+        if not (self._nvme_enabled and info.nvme and info.ns_id in self._manifests):
+            return False
+        rec = self._nv.get((info.ns_id, key))
+        return rec is not None and rec.groups == info.group_sizes
+
     def _nvme_entries(self, info: _Ns, key: bytes) -> list[Entry] | None:
-        """The block's NVMe records if every group is present with the right size."""
-        m = self._manifests.get(info.ns_id) if self._nvme_enabled and info.nvme else None
-        if m is None:
+        """The block's NVMe records if every group is present with the right size, from
+        the in-memory index (the manifest on disk may still lag it)."""
+        if not self._nvme_whole(info, key):
             return None
-        try:
-            entries = m.get(info.ns_id, key)
-        except sqlite3.Error as exc:
-            self._nvme_off(exc)
-            return None
-        if {e.group: e.nbytes for e in entries} != info.groups:
-            return None
-        return entries
+        rec = self._nv[(info.ns_id, key)]
+        locs = rec.locs
+        return [
+            Entry(
+                rec.parent, g, Location(locs[3 * i], locs[3 * i + 1], locs[3 * i + 2]), n,
+                rec.scope, rec.last_used, model=rec.model, pos=rec.pos, tenant=rec.tenant,
+                scope_tag=rec.scope_tag,
+            )
+            for i, (g, n) in enumerate(rec.groups)
+        ]  # fmt: skip
 
     def _touch_nvme(self, ns_id: bytes, key: bytes) -> None:
-        m = self._manifests.get(ns_id)
-        if m is None or not self._nvme_enabled:
-            return
-        try:
-            m.touch(ns_id, key)
-        except sqlite3.Error as exc:
-            self._nvme_off(exc)
+        if ns_id in self._manifests and self._nvme_enabled:
+            self._journal.append(("touch", ns_id, key, time.time()))
 
-    def _drop_nvme(self, ns_id: bytes, key: bytes) -> list[Entry]:
-        m = self._manifests.get(ns_id)
-        if m is None:
-            return []
-        try:
-            entries = m.get(ns_id, key)
-            m.delete(ns_id, key)
-        except sqlite3.Error as exc:
-            self._nvme_off(exc)
-            return []
+    def _drop_nvme(self, ns_id: bytes, key: bytes) -> set[int]:
+        """Forget the block's NVMe copy; returns the segments that held its records.
+
+        The index forgets it now; its manifest rows go with the journal. The record
+        bytes stay on disk until their whole segment is deleted."""
+        if ns_id not in self._manifests:
+            return set()
         rec = self._nv.get((ns_id, key))
-        if rec is not None and self._evict_for is not None:
+        if rec is None:
+            return set()
+        self._journal.append(("del", ns_id, key))
+        if self._evict_for is not None:
             self._count_eviction("nvme", rec.tenant, rec.model)
         self._nv_del((ns_id, key))
-        if rec is not None:
-            evicted = self._evict_for is not None
-            self._reuse_left(
-                "nvme", (ns_id, key), rec.model, rec.pos, rec.tenant, rec.scope_tag, rec.nbytes,
-                evicted,
-            )  # fmt: skip
-        # The record bytes stay on disk until their whole segment is deleted.
+        evicted = self._evict_for is not None
+        self._reuse_left(
+            "nvme", (ns_id, key), rec.model, rec.pos, rec.tenant, rec.scope_tag, rec.nbytes,
+            evicted,
+        )  # fmt: skip
         b = self._ram.get((ns_id, key))
         if b is not None:
             b.durable = False
             self._cand_refresh((b.model, b.pos))
-        return entries
+        return set(rec.locs[0::3])
 
     def _promote(
         self, pool: RamPool, slot: int, info: _Ns, key: bytes, entries: list[Entry]
@@ -2214,11 +2474,16 @@ class Store:
         try:
             self._write_through_once(ik)
         finally:
-            if b is not None:
-                with self._cond:
+            with self._cond:
+                if b is not None:
                     b.queued = False  # whatever raised, the block is evictable again
                     if b.staging:
                         self._staging_settle(ik, b)  # S4, or S5 on every other path
+                    else:
+                        self._cand_refresh((b.model, b.pos))
+                self._queue_late()  # one left the queue: a block that found it full may wait
+                if len(self._journal) >= JOURNAL_MAX:
+                    self._journal_wake.set()
 
     def _unqueue(self, b: _Block) -> None:
         """The write is over. A staging block stays queued (never a victim) until
@@ -2227,6 +2492,14 @@ class Store:
             b.queued = False
 
     def _write_through_once(self, ik: _Ik) -> None:
+        """Write one queued block to NVMe (writer thread).
+
+        Three steps. Under the lock: make room (a reclaim changes only the in-memory
+        index; its manifest deletes and file removals are journalled, for the journal
+        thread). Outside it: the records are encrypted and appended. Under the lock again: the block joins the NVMe index, where every
+        read finds it, and its manifest rows are journalled. No disk call runs under the
+        store lock.
+        """
         ns_id, key = ik
         with self._cond:
             b = self._ram.get(ik)
@@ -2246,6 +2519,11 @@ class Store:
                 room = self._make_nvme_room(need, b.tenant, ns_id)
             finally:
                 self._evict_for = None
+            if self._journal and self._journal[-1][0] == "unlink":
+                # A reclaim: its rows and files go now, on the journal thread. The write
+                # does not wait for them: the cap counts them gone already, and the
+                # filesystem keeps a margin far larger than a few segments.
+                self._journal_wake.set()
             if not room:
                 self._unqueue(b)  # stays RAM only, evictable as a leaf
                 return
@@ -2270,7 +2548,17 @@ class Store:
             for g, payload in payloads.items():
                 locs[g] = writer.append(key, g, payload)
                 self._cur_seg[ns_id] = locs[g].segment
-        except _NVME_ERRORS as exc:
+            if b.staging:
+                # Disk only: the RAM copy goes once the write has landed, so the rows are
+                # in the manifest first (after the changes journalled before them).
+                self._journal_drain()
+                m = self._manifests[ns_id]
+                for g, loc in locs.items():
+                    m.put(
+                        ns_id, key, b.parent, g, loc, info.groups[g], b.scope.hex(),
+                        model=b.model, pos=b.pos, tenant=b.tenant, scope_tag=b.scope_tag,
+                    )  # fmt: skip
+        except (*_NVME_ERRORS, KeyError) as exc:
             with self._cond:
                 self._unqueue(b)
                 self._nvme_off(exc)
@@ -2279,29 +2567,79 @@ class Store:
             self._unqueue(b)
             for loc in locs.values():  # the records are on disk either way
                 self._grow_seg(ns_id, loc.segment, loc.offset + loc.length)
-            if not self._nvme_on(ns_id):
+            if not self._nvme_on(ns_id) or ns_id not in self._manifests:
+                if b.staging:  # its rows were written: they go again
+                    self._journal.append(("del", ns_id, key))
                 return  # a RAM-only owner registered meanwhile: no row, stays RAM only
-            try:
-                m = self._manifests[ns_id]
-                for g, loc in locs.items():
-                    m.put(
-                        ns_id, key, b.parent, g, loc, info.groups[g], b.scope.hex(),
-                        model=b.model, pos=b.pos, tenant=b.tenant, scope_tag=b.scope_tag,
-                    )  # fmt: skip
-            except (*_NVME_ERRORS, KeyError) as exc:
-                self._nvme_off(exc)
-                return
+            now = self._clock()
+            order = sorted(locs)
+            if not b.staging:
+                self._journal.append(
+                    (
+                        "put", ns_id, key, b.parent,
+                        [(g, locs[g].segment, locs[g].offset, locs[g].length, info.groups[g])
+                         for g in order],
+                        b.scope.hex(), time.time(), b.model, b.pos, b.tenant, b.scope_tag,
+                    )
+                )  # fmt: skip
             b.durable = True
             self._cand_refresh((b.model, b.pos))
-            segments: dict[int, int] = {}
-            for loc in locs.values():
-                segments[loc.segment] = segments.get(loc.segment, 0) + loc.length
             rec = _NvRec(
                 model=b.model, pos=b.pos, parent=b.parent, tenant=b.tenant,
-                scope_tag=b.scope_tag, nbytes=sum(segments.values()), segments=segments, last_used=self._clock(),
+                scope_tag=b.scope_tag, nbytes=sum(loc.length for loc in locs.values()),
+                locs=tuple(x for g in order for x in (locs[g].segment, locs[g].offset, locs[g].length)),
+                last_used=now, groups=info.group_sizes, scope=b.scope.hex(),
             )  # fmt: skip
             self._nv_add(ik, rec)
             self._reuse.nvme_written((b.model, b.pos), rec.nbytes, b.tenant)
+
+    def _journal_loop(self) -> None:
+        """The journal thread: apply the journal when asked, and every ``RECLAIM_POLL_S``
+        (so the manifests are never far behind an idle store)."""
+        while True:
+            self._journal_wake.wait(RECLAIM_POLL_S)
+            self._journal_wake.clear()
+            if self._closed:
+                return
+            try:
+                self._journal_drain()
+            except Exception:
+                log.exception("applying the manifest journal failed")
+
+    def _journal_drain(self) -> None:
+        """Apply the journal: manifest changes (one transaction per namespace), then the
+        segment files to close and delete. Never called with the store lock held.
+
+        One drainer at a time, each taking the whole journal, so changes reach the disk
+        in the order they were made. A segment's file goes only after the rows of its
+        blocks were deleted, so a manifest never names a record whose file is gone.
+        """
+        with self._journal_lock:
+            with self._cond:
+                ops, self._journal = self._journal, []
+                manifests = dict(self._manifests)
+            if not ops:
+                return
+            rows: dict[bytes, list[tuple[Any, ...]]] = {}
+            files: list[tuple[Any, ...]] = []
+            for op in ops:
+                if op[0] in ("unlink", "close"):
+                    files.append(op)
+                else:
+                    rows.setdefault(op[1], []).append((op[0], *op[2:]))
+            try:
+                for ns_id, changes in rows.items():
+                    m = manifests.get(ns_id)
+                    if m is not None:
+                        m.apply(ns_id, changes)
+                for op in files:
+                    if op[0] == "close":
+                        op[1].close()
+                    else:
+                        _seg_path(self._ns_dir(op[1]), op[2]).unlink(missing_ok=True)
+            except _NVME_ERRORS as exc:
+                with self._cond:
+                    self._nvme_off(exc)
 
     def _grow_seg(self, ns_id: bytes, seg: int, end: int) -> None:
         """A record now ends at ``end`` in ``seg``: its file is that long (lock held)."""
@@ -2388,19 +2726,18 @@ class Store:
         nvme_drop, ram_drop = plan
         touched = {seg}
         for key in nvme_drop:
-            touched |= {e.loc.segment for e in self._drop_nvme(ns_id, key)}
+            touched |= self._drop_nvme(ns_id, key)
             self._nvme_evictions += 1
         for ik, b in ram_drop:
             if self._ram.get(ik) is b:
                 self._remove(ik, b)
                 self._evictions += 1
         self._delete_segment(ns_id, seg)
-        m = self._manifests.get(ns_id)
         for other in touched - {seg}:
             if (
-                m is not None
+                ns_id in self._manifests
                 and other != self._cur_seg.get(ns_id)
-                and not m.segment_in_use(ns_id, other)
+                and (ns_id, other) not in self._seg_bytes  # no record left in it
             ):
                 self._delete_segment(ns_id, other)
 
@@ -2418,9 +2755,30 @@ class Store:
             return False
         ns_id, seg, plan = got
         recs = [self._nv[(ns_id, k)] for k in sorted(plan[0]) if (ns_id, k) in self._nv]
+        self._note_reclaim(ns_id, seg, plan)
         self._apply_reclaim(ns_id, seg, plan)
         self._drop_position_peers(ns_id, recs)
         return True
+
+    def _note_reclaim(
+        self, ns_id: bytes, seg: int, plan: tuple[set[bytes], list[tuple[_Ik, _Block]]]
+    ) -> None:
+        """Count one fair reclaim for ``stats.reclaim``: why this segment, and how young it
+        was next to the oldest one (a reclaim of a segment much younger than the oldest, for
+        a reason other than "mostly garbage", is the eviction inversion seen on d5)."""
+        dead, idle, over, neg_age = self._segment_score(ns_id, seg)
+        reason = "dead" if dead else "idle" if idle else "over_share" if over else "oldest"
+        made = self._segs.get((ns_id, seg), (0.0, 0.0))[0]
+        oldest = min((v[0] for v in self._segs.values()), default=made)  # a cheap scan
+        younger_s = max(0.0, made - oldest)
+        st = self._reclaim_stats
+        st["reclaims"] += 1
+        st[f"by_{reason}"] += 1
+        st["records_dropped"] += len(plan[0])
+        st["younger_than_oldest_s_sum"] += younger_s
+        st["younger_than_oldest_s_max"] = max(st["younger_than_oldest_s_max"], younger_s)
+        if reason != "dead" and younger_s > 600.0:
+            st["younger_by_over_10min"] += 1
 
     def _choose_segment(
         self, for_tenant: bytes, need: int
@@ -2539,10 +2897,10 @@ class Store:
         seg = self._segs.get(k)
         if seg is None:
             return
-        dead, idle, over, _ = self._segment_score(k[0], k[1], ctx=ctx)
+        dead, idle, over, neg_age = self._segment_score(k[0], k[1], ctx=ctx)
         ver = next(self._rank_vers)
         self._rank_ver[k] = ver
-        heapq.heappush(self._rank_heap, ((-dead, -idle, -over, seg[0], k), ver, k))
+        heapq.heappush(self._rank_heap, ((-dead, -idle, -over, -neg_age, k), ver, k))
 
     def _rank_refresh(self, ctx: _ScoreCtx) -> None:
         """Rescore what changed, a slice of the ring and the current best (lock held)."""
@@ -2632,7 +2990,19 @@ class Store:
                         if r is not None:
                             over += n * r
         idle = self._idle_bytes(k, ctx, live - dead)
-        dead += max(0, int(size) - HEADER_LEN - live)
+        # Records already dropped (their position left through a peer or a descendant) make
+        # a segment cheap to reclaim only when most of it is such garbage. A few dead
+        # records must not put a segment ahead of an older all-live one: that destroyed the
+        # live rest of the newest segments (and, through their positions' peers, every
+        # other namespace's), over and over, while days-old data stayed (d5, office run).
+        garbage = max(0, int(size) - HEADER_LEN - live)
+        if garbage * MOSTLY_DEAD_DEN >= max(int(size) - HEADER_LEN, 1) * MOSTLY_DEAD_NUM:
+            dead += garbage
+        # A segment is as young as its newest use (a load touches records), so the old
+        # segments of a chain still in use are not the first to go.
+        use = self._seg_use.get(k)
+        if use is not None and use[1] > age:
+            age = use[1]
         return dead, idle, over, -age
 
     def _idle_bytes(self, k: tuple[bytes, int], ctx: _ScoreCtx, live: int) -> int:
@@ -2726,8 +3096,8 @@ class Store:
         RAM copy stays present; one without is gone, and so is every descendant (in
         either tier), so no stored block is left without its parent.
         """
-        m = self._manifests.get(ns_id)
-        keys = m.keys_in_segment(ns_id, seg) if m is not None else []
+        known = ns_id in self._manifests
+        keys = list(self._seg_bytes.get((ns_id, seg), ())) if known else []
         nvme_drop: set[bytes] = set(keys)
         ram_drop: list[tuple[_Ik, _Block]] = []
         lost: list[bytes] = []
@@ -2747,8 +3117,13 @@ class Store:
         while lost:
             parent = lost.pop()
             kids = set(ram_kids.get(parent, []))
-            if m is not None:
-                kids.update(m.children(ns_id, parent))
+            if known:
+                on_nvme = self._nv_child.get((ns_id, parent))
+                if on_nvme is not None:
+                    if isinstance(on_nvme, bytes):
+                        kids.add(on_nvme)
+                    else:
+                        kids.update(on_nvme)
             for kid in kids - seen:
                 seen.add(kid)
                 b = self._ram.get((ns_id, kid))
@@ -2761,13 +3136,15 @@ class Store:
         return nvme_drop, ram_drop
 
     def _delete_segment(self, ns_id: bytes, seg: int) -> None:
-        """Remove one segment file and its bytes from the count (writer thread, lock held)."""
+        """Take one segment out of the count and journal its file's removal (writer
+        thread, lock held). The file goes with the next ``_journal_drain``, after the
+        rows of its blocks."""
         if self._cur_seg.get(ns_id) == seg:
             writer = self._writers.pop(ns_id, None)
             self._cur_seg.pop(ns_id, None)
             if writer is not None:
-                writer.close()  # the next write starts a new segment
-        _seg_path(self._ns_dir(ns_id), seg).unlink(missing_ok=True)
+                self._journal.append(("close", writer))  # the next write starts a new segment
+        self._journal.append(("unlink", ns_id, seg))
         self._seg_floor[ns_id] = max(self._seg_floor.get(ns_id, 1), seg + 1)  # never reused
         rec = self._segs.pop((ns_id, seg), None)
         if rec is not None:
@@ -2888,6 +3265,13 @@ class Store:
         self._nv[ik] = rec
         pk = (ik[0], rec.parent)
         self._nv_kids[pk] = self._nv_kids.get(pk, 0) + 1
+        had = self._nv_child.get(pk)
+        if had is None:
+            self._nv_child[pk] = ik[1]
+        elif isinstance(had, bytes):
+            self._nv_child[pk] = {had, ik[1]}
+        else:
+            had.add(ik[1])
         self._pos_add("nvme", (rec.model, rec.pos), ik)
         for seg, n in rec.segments.items():
             k = (ik[0], seg)
@@ -2912,6 +3296,13 @@ class Store:
             self._nv_kids[pk] = n
         else:
             self._nv_kids.pop(pk, None)
+        had = self._nv_child.get(pk)
+        if isinstance(had, set):
+            had.discard(ik[1])
+            if len(had) == 1:
+                self._nv_child[pk] = next(iter(had))
+        elif had is not None:
+            del self._nv_child[pk]
         self._pos_del("nvme", (rec.model, rec.pos), ik)
         for seg, nb in rec.segments.items():
             k = (ik[0], seg)
@@ -2998,6 +3389,7 @@ class Store:
         Only namespaces whose NVMe is on are written; the others keep their changes
         pending until it is on again.
         """
+        self._journal_drain()  # the rows these changes name are on disk first
         with self._persist_lock:
             batches: dict[bytes, tuple[Manifest, list[tuple[bytes, bytes]]]] = {}
             with self._cond:
@@ -3086,6 +3478,7 @@ class Store:
                 "model": info.model.hex(), "role": info.role, "rank": info.rank,
                 "owners": dict(info.owners), "live": info.live,
                 "ram_bytes": 0, "nvme_bytes": 0, "staging": info.staging,
+                "block_size": info.block_size,
             }  # fmt: skip
             model_row(info.model)["owners"].update(info.owners)
         for tier in _TIERS:

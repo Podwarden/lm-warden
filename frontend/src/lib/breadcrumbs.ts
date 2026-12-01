@@ -36,6 +36,7 @@
  *   /tokens/[id]            — tokens/detail/page.tsx (?id=)  navigable
  *   /stats                  — page.tsx  navigable
  *   /prompt-lens            — page.tsx  navigable (2026-11-23)
+ *   /kv-store               — page.tsx  navigable
  *   /router                 — page.tsx  navigable
  *   /connect                — page.tsx  navigable (Connect a client, 2026-10-04)
  *   /chat                   — page.tsx (redirects to /chat2)  navigable
@@ -119,6 +120,7 @@ const STATIC_ROUTES: StaticRoute[] = [
   { pattern: "/tokens", label: "API tokens" },
   { pattern: "/stats", label: "Stats" },
   { pattern: "/prompt-lens", label: "Prompt Lens" },
+  { pattern: "/kv-store", label: "KV Cache Store" },
   { pattern: "/router", label: "Router" },
   { pattern: "/connect", label: "Connect" },
   // Redirect only: the weights cache is the "Model files" tab of /models.

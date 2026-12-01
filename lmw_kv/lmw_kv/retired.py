@@ -144,6 +144,12 @@ class RetiredScopes:
         with self._lock:
             return tag in self._tags
 
+    def peek(self, tag: bytes) -> bool:
+        """Must a block with this scope tag be hidden (retired, or the set cannot be
+        trusted)? Reads without the lock, so a reader never waits behind a write of the
+        file: a tag is in memory before ``add`` returns, and each read is atomic."""
+        return self._refused or tag in self._tags
+
     def __len__(self) -> int:
         with self._lock:
             return len(self._tags)

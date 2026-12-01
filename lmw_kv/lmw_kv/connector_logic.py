@@ -30,6 +30,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
+import os
 import sys
 import threading
 import time
@@ -39,6 +40,8 @@ from concurrent.futures import Future
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol, TypeGuard
 
+from lmw_kv import calib
+from lmw_kv.calib import TieredCounts  # noqa: F401  (the client's lookup_many reply)
 from lmw_kv.keys import Namespace, namespace_id, root_key
 from lmw_kv.scopes import TENANT_BYTES, scope_tag
 
@@ -49,12 +52,25 @@ DEFAULT_MIN_TOKENS = 2048
 TIERS = ("ram", "ram+nvme", "nvme")
 LAYOUT_VERSION = 1
 STATE_PROBES = 16  # single-key state lookups per match, at most
+#: The daemon minor with binary frames and the batch calls (``begin_saves``,
+#: ``commit_saves``, ``lookup_many``): the connector needs it.
+BATCH_MIN_MINOR = 5
 #: The daemon minor that knows staging namespaces (``nvme``, disk only).
 STAGING_MIN_MINOR = 2
 #: A load window that gets no slot is retried this often, this far apart (spec 4.3).
 LOAD_EMPTY_RETRIES = 8
 LOAD_RETRY_S = 0.025
-LOAD_RETRY_BUDGET_S = LOAD_EMPTY_RETRIES * LOAD_RETRY_S  # most a window waits for slots
+#: After those fast retries a window that still gets no slot polls this often. On d5 (24 GiB
+#: pool, 3 requests in flight, a 55k prompt needs ~5k slots on each of 4 ranks) the windows
+#: of concurrent loads and saves can hold the whole pool for seconds, and the old budget of
+#: 0.2 s failed the load ("incomplete") while the blocks were still stored and the slots
+#: about to free. Waiting is only worth it up to about the cost of recomputing.
+LOAD_SLOW_RETRY_S = 0.1
+#: Cap on what a window waits for slots (the sum of its sleeps) before the load fails. The
+#: scheduler sets each load's own budget from the cost model (``slot_wait_budget``): waiting
+#: is worth only what loading still saves over recomputing.
+LOAD_SLOT_WAIT_S = 8.0
+LOAD_RETRY_BUDGET_S = LOAD_SLOT_WAIT_S
 #: The daemon's limit on a ``begin_load`` tag, in UTF-8 bytes (a longer one is a bad request).
 LOAD_TAG_MAX_BYTES = 255
 
@@ -143,6 +159,13 @@ def uses_nvme(tiers: str) -> bool:
 def uses_staging(tiers: str) -> bool:
     """``nvme`` (disk only): RAM holds a block only while it moves to or from the disk."""
     return tiers == "nvme"
+
+
+def store_speaks(hello: Mapping[str, Any]) -> bool:
+    """Does this daemon take the connector's calls? The connector saves a whole step in
+    one binary frame (protocol minor 5); with an older daemon it stays off (fail open)."""
+    minor = hello.get("minor", 0)
+    return isinstance(minor, int) and not isinstance(minor, bool) and minor >= BATCH_MIN_MINOR
 
 
 def store_supports(tiers: str, hello: Mapping[str, Any]) -> bool:
@@ -268,6 +291,10 @@ class GroupDesc:
     page_bytes: int  # the spec's page_size_bytes (identity only)
     is_state: bool  # Mamba / GDN state: saved sparsely
     eagle: bool = False
+    window: bool = False  # sliding-window group: slots outside the window are null on load
+    window_tokens: int = (
+        0  # >0: only the blocks covering the last N tokens are kept (saved at a prompt's end)
+    )
 
     @property
     def name(self) -> str:
@@ -377,30 +404,234 @@ def in_bounds(offset: object, nbytes: int, limit: int) -> TypeGuard[int]:
     )
 
 
+def window_positions(g: GroupDesc, end_block: int, bs: int) -> range:
+    """Block positions a windowed group needs for a prefix of ``end_block`` blocks."""
+    first = max(0, (end_block * bs - g.window_tokens) // bs)
+    return range(min(first, end_block), end_block)
+
+
 def matched_blocks(
     lookup: Callable[[bytes, list[bytes]], int],
     attn_ns: Sequence[bytes],
     state_ns: Sequence[bytes],
     keys: Sequence[bytes],
     probes: int = STATE_PROBES,
+    windows: Sequence[tuple[bytes, GroupDesc]] = (),
+    bs: int = 1,
+    lookup_many: LookupMany | None = None,
+    info: dict[str, Any] | None = None,
 ) -> int:
     """Leading blocks loadable: stored in every attention group, and with every state
-    group's snapshot at the last one. Any failure is a miss (0)."""
+    group's snapshot at the last one. Any failure is a miss (0).
+
+    ``info`` (batched path only), when given, is filled with what the daemon said of the
+    tiers (minor 6): ``ram_lead`` (leading blocks in RAM, at most the answer), ``nvme``
+    (NVMe-only blocks in the prefix) and ``lines`` (the daemon's cost model); keys are
+    absent when the daemon is older (the tiers are unknown).
+
+    With ``lookup_many`` (the daemon's batched lookup) the whole answer takes two calls
+    at most, whatever the number of groups: one for the attention groups, one for every
+    probe of the state and window groups."""
     try:
+        if lookup_many is not None:
+            return _matched_batched(lookup_many, attn_ns, state_ns, keys, probes, windows, bs, info)
         n = len(keys)
         for ns in attn_ns:
             if n == 0:
                 return 0
             n = min(n, int(lookup(ns, list(keys[:n]))))
-        if n <= 0 or not state_ns:
+        if n <= 0 or not (state_ns or windows):
             return max(n, 0)
         for i in range(n - 1, max(n - 1 - probes, -1), -1):
-            if all(int(lookup(ns, [keys[i]])) >= 1 for ns in state_ns):
+            if not all(int(lookup(ns, [keys[i]])) >= 1 for ns in state_ns):
+                continue
+            ok = True
+            for ns, g in windows:
+                pos = window_positions(g, i + 1, bs)
+                if int(lookup(ns, [keys[j] for j in pos])) < len(pos):
+                    ok = False
+                    break
+            if ok:
                 return i + 1
         return 0
     except Exception as exc:  # fail open
         log.debug("lookup failed, treating as a miss: %s", exc)
         return 0
+
+
+#: ``Client.lookup_many``: the stored-prefix length of each (namespace id, keys) query. The
+#: list is a ``TieredCounts`` when the daemon speaks minor 6.
+LookupMany = Callable[[Sequence[tuple[bytes, Sequence[bytes]]]], "list[int] | None"]
+
+
+def _note_tiers(info: dict[str, Any], counts: Sequence[int], n: int) -> None:
+    """Fold the attention groups' tier reports into ``info`` for a prefix of ``n`` blocks."""
+    lines = getattr(counts, "lines", None)
+    if lines:
+        info["lines"] = lines
+    tiers = getattr(counts, "tiers", None)
+    if not tiers or len(tiers) != len(counts):
+        return
+    try:
+        lead = min(int(t[0]) for t in tiers)
+        at = next(i for i, c in enumerate(counts) if c == n)  # a group whose walk ended at n
+        info["ram_lead"] = max(0, min(lead, n))
+        info["nvme"] = max(0, min(int(tiers[at][2]), n))
+    except (StopIteration, IndexError, TypeError, ValueError):
+        info.pop("ram_lead", None)
+
+
+def _matched_batched(
+    lookup_many: LookupMany,
+    attn_ns: Sequence[bytes],
+    state_ns: Sequence[bytes],
+    keys: Sequence[bytes],
+    probes: int,
+    windows: Sequence[tuple[bytes, GroupDesc]],
+    bs: int,
+    info: dict[str, Any] | None = None,
+) -> int:
+    """``matched_blocks`` in two daemon calls. The same answer as the call-per-group walk:
+    the shortest stored prefix over the attention groups, then the last block at or
+    before it (within ``probes``) where every state and window group is whole."""
+    n = len(keys)
+    if n == 0:
+        return 0
+    if attn_ns:
+        key_list = list(keys)  # one list object: sent once for every group
+        counts = lookup_many([(ns, key_list) for ns in attn_ns])
+        if counts is None:
+            return 0
+        n = min(n, *counts)
+        if info is not None:
+            _note_tiers(info, counts, n)
+    if n <= 0 or not (state_ns or windows):
+        return max(n, 0)
+    ends = range(n - 1, max(n - 1 - probes, -1), -1)
+    queries: list[tuple[bytes, Sequence[bytes]]] = []
+    for i in ends:
+        queries += [(ns, [keys[i]]) for ns in state_ns]
+        queries += [(ns, [keys[j] for j in window_positions(g, i + 1, bs)]) for ns, g in windows]
+    got = lookup_many(queries)
+    if got is None:
+        return 0
+    per = len(state_ns) + len(windows)
+    for at, i in enumerate(ends):
+        row = zip(queries[at * per : (at + 1) * per], got[at * per : (at + 1) * per], strict=True)
+        if all(found >= len(q[1]) for q, found in row):
+            return i + 1
+    return 0
+
+
+# ---- load or recompute ---------------------------------------------------------
+
+
+POLICY_ENV = "LMW_KV_LOAD_POLICY"
+MIN_LOAD_ENV = "LMW_KV_MIN_LOAD_TOKENS"
+POLICIES = ("always", "calibrated")
+
+
+def slot_wait_budget(
+    lines: Mapping[str, calib.Line],
+    ram_tokens: int,
+    nvme_tokens: int,
+    cap: float = LOAD_SLOT_WAIT_S,
+) -> float:
+    """Seconds a load may wait for slots: recompute(prefix) - load(prefix) by the cost model,
+    at least 0, at most ``cap``. Past that, recomputing is faster than waiting and then
+    loading, so the load gives up (the request recomputes)."""
+    tokens = ram_tokens + nvme_tokens
+    if tokens <= 0:
+        return 0.0
+    load = (lines["ram"].cost(ram_tokens) if ram_tokens else 0.0) + (
+        lines["nvme"].cost(nvme_tokens) if nvme_tokens else 0.0
+    )
+    return min(max(lines["compute"].cost(tokens) - load, 0.0), cap)
+
+
+#: While a tier's load line is still the default (fewer than ``calib.MIN_SAMPLES`` real
+#: samples) a load is skipped only when it is smaller than this many tokens.
+UNFITTED_MIN_LOAD_TOKENS = 1000
+
+
+@dataclass(frozen=True)
+class LoadDecision:
+    """What to do with the ``n`` stored blocks past the GPU's own: load up to ``blocks``
+    (absolute block count; ``blocks`` at or below the GPU's means load nothing)."""
+
+    blocks: int
+    loaded_ram: int = 0  # tokens
+    loaded_nvme: int = 0
+    skipped_ram: int = 0
+    skipped_nvme: int = 0
+    why: str = ""
+    partial: bool = False  # loads a shorter prefix than the store holds
+
+    @property
+    def skipped(self) -> int:
+        return self.skipped_ram + self.skipped_nvme
+
+
+def decide_load(
+    lines: Mapping[str, calib.Line],
+    bs: int,
+    computed_tokens: int,
+    n: int,
+    ram_lead: int | None,
+    nvme_blocks: int | None,
+    floor: int = 0,
+) -> LoadDecision:
+    """Load the part of the stored prefix that loading wins, recompute the rest.
+
+    Blocks ``[computed_tokens // bs, n)`` are the candidates; the first ``ram_lead``
+    blocks of the prefix are in RAM, the rest (``nvme_blocks`` of them NVMe-only, the
+    others RAM) are behind the first NVMe block. Loading costs ``a + b*tokens`` per tier
+    used; recomputing costs ``d*tokens`` more than the GPU computes anyway (the
+    intercept, and at least the last token, is paid either way). Three options: nothing,
+    the RAM head, everything; the one that saves the most seconds wins, and a load of
+    fewer than ``floor`` tokens is not worth its call. A tier whose load line is not yet fitted from real samples is always taken
+    unless the load is under ``UNFITTED_MIN_LOAD_TOKENS``. Unknown tiers (an older daemon):
+    load everything, as before.
+    """
+    start = computed_tokens // bs
+    if n <= start:
+        return LoadDecision(start, why="nothing past the GPU prefix")
+    total = (n - start) * bs
+    if ram_lead is None:
+        return LoadDecision(n, total, 0, why="tiers unknown: load all")
+    ram, nv, d = lines["ram"], lines["nvme"], lines["compute"].b
+    head_b = max(0, min(ram_lead, n) - start)
+    tail_b = (n - start) - head_b
+    nvme_b = min(max(nvme_blocks if nvme_blocks is not None else tail_b, 0), tail_b)
+    head, tail_nvme, tail_ram = head_b * bs, nvme_b * bs, (tail_b - nvme_b) * bs
+
+    def tier_s(line: calib.Line, tokens: int) -> float:
+        if not tokens:
+            return 0.0
+        if not line.fitted and tokens >= UNFITTED_MIN_LOAD_TOKENS:
+            return 0.0  # no real samples yet: load-favouring (a default is not evidence)
+        return line.cost(tokens)
+
+    def load_s(ram_t: int, nvme_t: int) -> float:
+        return tier_s(ram, ram_t) + tier_s(nv, nvme_t)
+
+    options: list[tuple[float, int, int, int]] = []  # benefit s, blocks, ram tokens, nvme tokens
+    if head >= max(floor, 1) and tail_b > 0:
+        options.append((d * head - load_s(head, 0), start + head_b, head, 0))
+    if total >= max(floor, 1):
+        ram_t = head + tail_ram
+        options.append((d * total - load_s(ram_t, tail_nvme), n, ram_t, tail_nvme))
+    best = max(options, default=None)
+    if best is None or best[0] <= 0:
+        why = f"recompute cheaper: RAM {head} + NVMe {tail_nvme} + RAM-tail {tail_ram} tokens"
+        if total < floor:
+            why = f"under the {floor}-token floor"
+        return LoadDecision(start, 0, 0, head + tail_ram, tail_nvme, why)
+    _, blocks, ram_t, nvme_t = best
+    if blocks >= n:
+        return LoadDecision(n, ram_t, nvme_t, why="load all")
+    why = f"loaded RAM {ram_t}, skipped NVMe {tail_nvme}: recompute cheaper"
+    return LoadDecision(blocks, ram_t, 0, tail_ram, tail_nvme, why, True)
 
 
 # ---- what crosses from the scheduler to the workers ---------------------------
@@ -422,6 +653,8 @@ class LoadJob:
     entries: list[LoadEntry]
     doomed: bool = False  # a block it must fill is missing: fail it, never half-load
     tenant: bytes = field(default=b"", repr=False)  # takes over the loaded blocks' charge
+    #: most seconds a window waits for slots (``slot_wait_budget``) before the job fails
+    slot_wait_s: float = LOAD_SLOT_WAIT_S
 
 
 @dataclass
@@ -452,6 +685,12 @@ class StepPlan:
 
 
 # ---- scheduler side -----------------------------------------------------------
+
+
+def _batched(lookup: Any) -> LookupMany | None:
+    """The ``lookup_many`` of the client whose bound ``lookup`` this is, if it has one."""
+    many = getattr(getattr(lookup, "__self__", None), "lookup_many", None)
+    return many if callable(many) else None
 
 
 class _LookupClient(Protocol):
@@ -499,13 +738,57 @@ class SchedulerLogic:
         store_ns_ids: Mapping[int, bytes],
         block_size: int,
         probes: int = STATE_PROBES,
+        async_lookup: Callable[[bytes, list[bytes]], int] | None = None,
+        async_max_s: float = 1.0,
+        policy: str | None = None,
+        min_load_tokens: int | None = None,
     ) -> None:
+        """``policy``: ``calibrated`` (default) loads only what the daemon's cost model says
+        beats recomputing it, ``always`` loads the whole stored prefix (the behaviour before
+        minor 6); default ``LMW_KV_LOAD_POLICY``. ``min_load_tokens``: never load fewer
+        tokens than this (default ``LMW_KV_MIN_LOAD_TOKENS``, else 0: the model's own
+        break-even is the floor).
+
+        ``async_lookup``: a lookup with a generous deadline, run on a background thread.
+        ``match`` then answers ``None`` ("ask again") until it is done, so a daemon busy
+        with saves never stalls the engine's scheduler and a slow lookup is not a miss.
+        Without it, lookups run inline under the client's short deadline."""
         self._client = client
+        pol = (policy if policy is not None else os.environ.get(POLICY_ENV, "")).strip().lower()
+        if pol and pol not in POLICIES:
+            log.warning("%s=%r is not one of %s; using calibrated", POLICY_ENV, pol, POLICIES)
+        self._policy = pol if pol in POLICIES else "calibrated"
+        try:
+            self._floor = max(
+                0,
+                int(
+                    min_load_tokens
+                    if min_load_tokens is not None
+                    else os.environ.get(MIN_LOAD_ENV) or 0
+                ),
+            )
+        except ValueError:
+            self._floor = 0
+        self._budget: dict[str, float] = {}  # req id -> its load's slot-wait budget
+        self._decided: set[str] = set()  # requests whose decision the daemon was told of
+        self._async_lookup = async_lookup
+        self._async_max_s = async_max_s
+        self._pending: dict[str, tuple[Future[tuple[int, int]], float]] = {}
+        self._pool: Any = None
+        if async_lookup is not None:
+            from concurrent.futures import ThreadPoolExecutor
+
+            self._pool = ThreadPoolExecutor(2, thread_name_prefix="lmw-kv-lookup")
         self._secret = secret
         self._cfg = cfg
         self._ns_id = model_ns_id
         self._groups = list(groups)
-        self._attn_ns = [store_ns_ids[g.gid] for g in groups if not g.is_state]
+        self._attn_ns = [
+            store_ns_ids[g.gid] for g in groups if not g.is_state and g.window_tokens <= 0
+        ]
+        self._win = [
+            (store_ns_ids[g.gid], g) for g in groups if not g.is_state and g.window_tokens > 0
+        ]
         self._state_ns = [store_ns_ids[g.gid] for g in groups if g.is_state]
         self._bs = block_size
         self._probes = probes
@@ -524,8 +807,9 @@ class SchedulerLogic:
         params: Mapping[str, Any] | None,
         num_computed_tokens: int,
         cache_salt: Any = None,
-    ) -> tuple[int, bool]:
-        """``get_num_new_matched_tokens``: (tokens to load, load async).
+    ) -> tuple[int | None, bool]:
+        """``get_num_new_matched_tokens``: (tokens to load, load async); ``(None, False)``
+        while an async lookup is still running (vLLM asks again on a later step).
 
         ``cache_salt`` is the request's vLLM ``cache_salt``; it isolates the RAM and
         NVMe tiers the way it isolates vLLM's own prefix cache.
@@ -541,16 +825,127 @@ class SchedulerLogic:
             max_b = min(max_load_blocks(req.prompt_len, self._bs), len(req.keys))
             if max_b * self._bs <= num_computed_tokens:
                 return 0, False
-            n = matched_blocks(
-                self._client.lookup, self._attn_ns, self._state_ns, req.keys[:max_b], self._probes
+            args = (
+                self._attn_ns,
+                self._state_ns,
+                req.keys[:max_b],
+                self._probes,
+                self._win,
+                self._bs,
             )
-            req.matched, req.computed = n, num_computed_tokens
-            req.saved_upto = max(req.saved_upto, n)
-            ext = matched_beyond_gpu(num_computed_tokens, n, self._bs)
+            if self._pool is None:
+                n, load = self._resolve(
+                    req_id,
+                    args,
+                    num_computed_tokens,
+                    self._client.lookup,
+                    _batched(self._client.lookup),
+                )
+            else:
+                pend = self._pending.get(req_id)
+                if pend is None:
+                    fut = self._pool.submit(
+                        self._resolve,
+                        req_id,
+                        args,
+                        num_computed_tokens,
+                        self._async_lookup,
+                        _batched(self._async_lookup),
+                    )
+                    self._pending[req_id] = (fut, time.monotonic())
+                    return None, False
+                fut, started = pend
+                if not fut.done():
+                    if time.monotonic() - started < self._async_max_s:
+                        return None, False
+                    log.warning(
+                        "KV lookup for %s took over %.1f s; computing it", req_id, self._async_max_s
+                    )
+                    n = load = 0
+                else:
+                    n, load = fut.result()
+                del self._pending[req_id]
+            req.matched, req.computed = load, num_computed_tokens
+            req.saved_upto = max(req.saved_upto, n)  # all of it is stored, loaded or not
+            ext = matched_beyond_gpu(num_computed_tokens, load, self._bs)
             return ext, ext > 0
         except Exception as exc:  # fail open
             log.warning("KV lookup failed, continuing without it: %s", exc)
             return 0, False
+
+    def _resolve(
+        self,
+        req_id: str,
+        args: tuple[
+            Sequence[bytes],
+            Sequence[bytes],
+            Sequence[bytes],
+            int,
+            Sequence[tuple[bytes, GroupDesc]],
+            int,
+        ],
+        computed: int,
+        lookup: Callable[[bytes, list[bytes]], int],
+        lookup_many: LookupMany | None,
+    ) -> tuple[int, int]:
+        """(blocks stored, blocks to load): the stored prefix, then what is worth loading.
+        Runs on the lookup thread when there is one."""
+        info: dict[str, Any] = {}
+        n = matched_blocks(lookup, *args, lookup_many=lookup_many, info=info)
+        if n <= 0 or self._policy == "always":
+            return n, n
+        try:
+            lines = info.get("lines") or calib.default_lines()
+            dec = decide_load(
+                lines, self._bs, computed, n, info.get("ram_lead"), info.get("nvme"), self._floor
+            )
+            load = dec.blocks
+            if dec.partial and load > computed // self._bs and (self._state_ns or self._win):
+                # a hybrid model's load must end where every state group is whole
+                keys = args[2][:load]
+                load = matched_blocks(
+                    lookup,
+                    args[0],
+                    args[1],
+                    keys,
+                    self._probes,
+                    self._win,
+                    self._bs,
+                    lookup_many=lookup_many,
+                )
+                if load * self._bs <= computed:
+                    dec = replace(
+                        dec,
+                        loaded_ram=0,
+                        skipped_ram=dec.skipped_ram + dec.loaded_ram,
+                        why=dec.why + " (no state snapshot in the RAM head)",
+                    )
+                    load = computed // self._bs
+            self._report(req_id, dec)
+            tokens = max(load * self._bs - computed, 0)
+            ram_t = min(dec.loaded_ram, tokens)
+            if len(self._budget) >= _MAX_REFUSED:
+                self._budget.clear()
+            self._budget[req_id] = slot_wait_budget(lines, ram_t, tokens - ram_t)
+            return n, load
+        except Exception as exc:  # fail open: load it all, as before
+            log.warning("KV load decision failed, loading everything: %s", exc)
+            return n, n
+
+    def _report(self, req_id: str, dec: LoadDecision) -> None:
+        """Tell the daemon of a decision that skipped something (once per request)."""
+        if dec.skipped <= 0 or req_id in self._decided:
+            return
+        if len(self._decided) >= _MAX_REFUSED:
+            self._decided.clear()
+        self._decided.add(req_id)
+        log.info("KV load of %s: %s", req_id, dec.why)
+        rec = getattr(self._client, "record_decision", None)
+        if callable(rec):
+            try:
+                rec(dec.loaded_ram, dec.loaded_nvme, dec.skipped_ram, dec.skipped_nvme, dec.why)
+            except Exception as exc:  # a counter
+                log.debug("record_decision failed: %r", exc)
 
     def _admit(
         self,
@@ -611,11 +1006,18 @@ class SchedulerLogic:
         entries: list[LoadEntry] = []
         for g in self._groups:
             gb = blocks[g.gid] if g.gid < len(blocks) else []
-            positions = [end - 1] if g.is_state else list(range(start, end))
+            if g.is_state:
+                positions = [end - 1]
+            elif g.window_tokens > 0:
+                positions = [p for p in window_positions(g, end, self._bs) if p >= start]
+            else:
+                positions = list(range(start, end))
             e = LoadEntry(g.gid, [], [], g.is_state)
             for bi in positions:
                 bid = gb[bi] if 0 <= bi < len(gb) else None
                 if bid is None:
+                    if g.window:  # outside the window: vLLM keeps no block there
+                        continue
                     doomed = True
                     continue
                 if req is None or bi >= len(req.keys):
@@ -630,8 +1032,9 @@ class SchedulerLogic:
         doomed = doomed or not entries
         tag = req.tag if req else load_tag(req_id)
         tenant = req.tenant if req else b""
+        wait = self._budget.pop(req_id, LOAD_SLOT_WAIT_S)
         self._pending_loads.append(
-            LoadJob(req_id, tag, num_external_tokens, entries, doomed, tenant)
+            LoadJob(req_id, tag, num_external_tokens, entries, doomed, tenant, wait)
         )
         if req is not None:
             req.saved_upto = max(req.saved_upto, end)
@@ -678,6 +1081,10 @@ class SchedulerLogic:
             gb = blocks[g.gid] if g.gid < len(blocks) else []
             if g.is_state:
                 positions = [state_at] if state_at is not None else []
+            elif g.window_tokens > 0:  # the window at the prompt's end only
+                positions = (
+                    list(window_positions(g, full, self._bs)) if end_tok >= req.prompt_len else []
+                )
             else:
                 positions = list(range(done, full))
             for bi in positions:
@@ -693,7 +1100,7 @@ class SchedulerLogic:
                         g.gid,
                         bid,
                         req.tenant,
-                        None if g.is_state else bi,
+                        None if (g.is_state or g.window_tokens > 0) else bi,
                     )
                 )
         req.saved_upto = full
@@ -705,6 +1112,9 @@ class SchedulerLogic:
         self._reqs.pop(req_id, None)
         self._load_tried.discard(req_id)
         self._refused.discard(req_id)
+        self._pending.pop(req_id, None)
+        self._decided.discard(req_id)
+        self._budget.pop(req_id, None)
 
 
 # ---- worker side --------------------------------------------------------------
@@ -777,6 +1187,7 @@ def serve_loads(
     run: Callable[[LoadJob, Any], list[int] | None],
     record: Callable[[LoadJob, list[int], float], None],
     on_setup_failed: Callable[[BaseException], None],
+    record_failed: Callable[[LoadJob, float], None] | None = None,
 ) -> None:
     """The loader thread's body; returns on a ``None`` job.
 
@@ -816,6 +1227,11 @@ def serve_loads(
                     record(job, nvme, time.perf_counter() - t0)
                 except Exception as exc:  # the hit count is an optimisation
                     log.debug("LM Warden KV: record_hits failed: %r", exc)
+            elif record_failed is not None:
+                try:  # the turn's tiers are then "none loaded", not unknown
+                    record_failed(job, time.perf_counter() - t0)
+                except Exception as exc:
+                    log.debug("LM Warden KV: record_hits (failed load) failed: %r", exc)
         finally:
             tracker.finish(job.req_id, nvme is not None)
 
@@ -872,7 +1288,9 @@ def run_load_job(
     Per window: pin, check every offset, copy RAM -> GPU, wait, check the RAM file,
     release the pins with ``used``. A shorter reply is progress; an empty one is
     checked once with ``lookup`` (a block that is gone fails the job at once), else retried
-    ``LOAD_EMPTY_RETRIES`` times, ``LOAD_RETRY_S`` apart. Returns, per entry,
+    ``LOAD_EMPTY_RETRIES`` times ``LOAD_RETRY_S`` apart, then every ``LOAD_SLOW_RETRY_S``, for at
+    most ``job.slot_wait_s`` in all (the cost model's recompute-minus-load, at most
+    ``LOAD_SLOT_WAIT_S``). Returns, per entry,
     how many of its blocks the daemon read from NVMe (summed over its windows); None
     (the request is reported failed, vLLM recomputes it) when the job is doomed or
     empty, the daemon fails, a window stays empty, an offset is out of range, or the
@@ -929,7 +1347,7 @@ def _load(
         first, at = where
     for ei in range(first, len(job.entries)):
         e = job.entries[ei]
-        total, i, empties = nvme[ei], (at if ei == first else 0), 0
+        total, i, empties, waited = nvme[ei], (at if ei == first else 0), 0, 0.0
         while i < len(e.keys):
             got = _load_window(
                 client, job, ns_ids[e.gid], e, i, w, names, sizes, limit, copy, sync, same_file
@@ -941,11 +1359,13 @@ def _load(
                 if empties == 0 and not _still_stored(client, ns_ids[e.gid], e.keys[i]):
                     return None  # the block is gone, not slow: recompute at once
                 empties += 1
-                if empties > LOAD_EMPTY_RETRIES:
+                pause = LOAD_RETRY_S if empties <= LOAD_EMPTY_RETRIES else LOAD_SLOW_RETRY_S
+                if waited + pause > job.slot_wait_s:
                     return None
-                sleep(LOAD_RETRY_S)  # another rank's window frees soon
+                waited += pause
+                sleep(pause)  # another rank's or request's window frees soon
                 continue
-            empties = 0
+            empties, waited = 0, 0.0
             total += from_nvme
             i += n
         nvme[ei] = total
@@ -1217,6 +1637,16 @@ def hit_split(job: LoadJob, nvme: Sequence[int], block_size: int) -> tuple[int, 
     return job.tokens - nvme_tokens, nvme_tokens
 
 
+def record_failed_load(client: Any, job: LoadJob, elapsed: float, rank: int) -> None:
+    """Rank 0 records that a load failed: no tokens from either tier and the time it wasted.
+
+    The request then reads "nothing loaded" (served = what the engine cached itself), not
+    "unknown", and the cost model learns nothing from it (a load with no tokens is no sample).
+    """
+    if rank == 0:
+        client.record_hits(job.tag, 0, 0, elapsed, tenant=job.tenant)
+
+
 def record_load_hits(
     client: Any, job: LoadJob, nvme: Sequence[int], elapsed: float, block_size: int, rank: int
 ) -> None:
@@ -1238,11 +1668,66 @@ def run_saves(
     sync: Callable[[], None],
     same_file: Callable[[], bool],
 ) -> int:
-    """Begin each save, copy GPU -> RAM, wait, then commit; returns blocks committed.
+    """Begin the step's saves, copy GPU -> RAM, wait, then commit; returns blocks committed.
 
-    A block already stored (or no slot) is skipped; an out-of-range offset is aborted;
-    a failed copy or a replaced RAM file aborts everything begun.
+    One ``begin_saves`` and one ``commit_saves`` for the whole step (a client without
+    them, such as a test double, is called block by block). A block already stored (or
+    with no slot, or whose parent is missing) is skipped; an out-of-range offset is
+    aborted; a failed copy or a replaced RAM file aborts everything begun.
     """
+    if not callable(getattr(client, "begin_saves", None)):
+        return _run_saves_each(client, saves, ns_ids, names, sizes, limit, copy, sync, same_file)
+    if not saves:
+        return 0
+    pending: list[tuple[bytes, bytes]] = []
+    refused: list[tuple[bytes, bytes]] = []
+    try:
+        blocks = [
+            {
+                "ns": ns_ids[s.gid], "key": s.key, "parent": s.parent, "scope": s.scope,
+                "tenant": s.tenant, "scope_tag": s.scope_tag, "depth": s.depth,
+            }
+            for s in saves
+        ]  # fmt: skip
+        got = client.begin_saves(blocks)  # type: ignore[attr-defined]
+        if got is None:  # the call failed: the daemon holds nothing of this step
+            return 0
+        for s, offs in zip(saves, got, strict=True):
+            if offs is None:
+                continue
+            off = offs.get(names[s.gid]) if isinstance(offs, dict) else None
+            if not in_bounds(off, sizes[s.gid], limit):
+                refused.append((ns_ids[s.gid], s.key))
+                continue
+            pending.append((ns_ids[s.gid], s.key))
+            copy(s.gid, s.block_id, off)
+        sync()
+        if not same_file():
+            raise RuntimeError("the daemon's RAM file was replaced")
+    except Exception as exc:  # fail open
+        log.warning("KV save failed, dropped: %s", exc)
+        if pending or refused:
+            client.abort_saves(pending + refused)  # type: ignore[attr-defined]
+        return 0
+    if refused:
+        client.abort_saves(refused)  # type: ignore[attr-defined]
+    if not pending:
+        return 0
+    return len(pending) if client.commit_saves(pending) else 0  # type: ignore[attr-defined]
+
+
+def _run_saves_each(
+    client: _WorkerClient,
+    saves: Sequence[SaveEntry],
+    ns_ids: Mapping[int, bytes],
+    names: Mapping[int, str],
+    sizes: Mapping[int, int],
+    limit: int,
+    copy: Copy,
+    sync: Callable[[], None],
+    same_file: Callable[[], bool],
+) -> int:
+    """``run_saves`` with one ``begin_save`` and one ``commit_save`` per block."""
     pending: list[tuple[bytes, bytes]] = []
     try:
         for s in saves:

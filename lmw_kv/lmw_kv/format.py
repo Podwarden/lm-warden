@@ -143,7 +143,13 @@ class SegmentWriter:
         self._next = max((existing[-1] + 1) if existing else 1, first_segment)
 
     def _roll(self) -> None:
-        self.close()
+        # No fsync of the segment left behind: each record's writeback was waited for
+        # when it was appended, and a flush of the device here stalled every other write
+        # to the disk (and the filesystem journal) once per segment. As before, records
+        # are written back, not flushed: a power loss can cost the newest ones (a miss).
+        if self._f is not None:
+            self._f.close()
+            self._f = None
         self._segment = self._next
         self._next += 1
         # "xb": never reuse or overwrite a segment file

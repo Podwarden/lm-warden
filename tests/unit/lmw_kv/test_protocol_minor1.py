@@ -15,6 +15,7 @@ import pytest
 
 from lmw_kv.client import Client
 from lmw_kv.fair import Policy, TenantPolicy
+from lmw_kv.protocol import MINOR
 from tests.unit.lmw_kv import test_daemon
 from tests.unit.lmw_kv.test_daemon import GROUPS, NS, ROOT, Running, _k
 
@@ -98,7 +99,7 @@ def test_v1_0_requests_still_work(running: Running) -> None:
             "id": 1,
             "ok": True,
             "protocol": 1,
-            "minor": 4,  # the daemon is minor 4 now; the request line is step 1's
+            "minor": MINOR,  # whatever minor the daemon is now; the request line is step 1's
             "ram_path": str(running.ram_path),
             "ram_bytes": hello["ram_bytes"],
         }

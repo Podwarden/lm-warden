@@ -271,3 +271,13 @@ def _ns_model(running: Running, ns: bytes) -> bytes:
 def test_client_top_reused_fails_open(tmp_path: Any) -> None:
     c = Client(str(tmp_path / "nothing.sock"), timeout_s=0.05, slow_timeout_s=0.05)
     assert c.top_reused() is None
+
+
+# ---- stats.by_namespace.block_size -------------------------------------------
+
+
+def test_stats_by_namespace_carries_the_blocks_tokens(running: Running) -> None:
+    c = _client(running)
+    ns = _register(c)
+    st = c.stats()
+    assert st is not None and st["by_namespace"][ns.hex()]["block_size"] == NS.block_size

@@ -83,7 +83,6 @@ describe("stats redesign — one scope", () => {
     const speed = urls.find((u) => u.startsWith("/api/stats/v2/speed?"))!;
     expect(speed).toContain("model=id-model-a-8b");
     expect(urls.find((u) => u.startsWith("/api/stats/v2/cache"))).toContain("models=id-model-a-8b");
-    expect(urls.find((u) => u.startsWith("/api/stats/v2/requests"))).toContain("models=id-model-a-8b");
     expect(urls.some((u) => u.includes("models=id-model-a-8b,") || u.includes("%2C"))).toBe(false);
   });
 

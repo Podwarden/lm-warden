@@ -44,6 +44,49 @@ STAGING_POOL_GIB = 1.0
 KV_ENGINE_DRIVER = "local"
 
 
+_LEVELS = {
+    "CRITICAL": logging.CRITICAL,
+    "ERROR": logging.ERROR,
+    "WARNING": logging.WARNING,
+    "INFO": logging.INFO,
+    "DEBUG": logging.DEBUG,
+}
+
+
+def _daemon_level(line: str) -> int:
+    """The level in a daemon log line ``<date> <time> <LEVEL> <name> ...``; INFO otherwise
+    (a traceback's continuation lines are INFO too, and follow their ERROR line)."""
+    parts = line.split(" ", 4)
+    if len(parts) >= 4:
+        return _LEVELS.get(parts[2], logging.INFO)
+    return logging.INFO
+
+
+async def forward_daemon_output(
+    stream: asyncio.StreamReader | None, logger: logging.Logger
+) -> None:
+    """Copy the daemon's stdout/stderr lines into ``logger``, prefixed ``lmw_kv.daemon:``.
+
+    Reads until EOF and never raises or stops on a bad line (an over-long one is cut), so
+    the pipe is always drained and the daemon's writes never block on it."""
+    if stream is None:
+        return
+    while True:
+        try:
+            raw = await stream.readline()
+        except (asyncio.LimitOverrunError, ValueError):
+            raw = (await stream.read(65536))[:65536]  # a line past the limit: take a slice
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            return
+        if not raw:
+            return
+        line = raw.decode("utf-8", "replace").rstrip()
+        if line:
+            logger.log(_daemon_level(line), "lmw_kv.daemon: %s", line)
+
+
 class KvTierUnsupported(ValueError):
     """``kv_store`` is on but the engine driver cannot run the KV connector."""
 
@@ -648,8 +691,17 @@ class KvStoreSupervisor:
         Path(self._socket).parent.mkdir(parents=True, exist_ok=True)
         with contextlib.suppress(OSError):
             os.unlink(self._socket)
-        self._proc = await asyncio.create_subprocess_exec(*argv, start_new_session=True)
+        self._proc = await asyncio.create_subprocess_exec(
+            *argv,
+            start_new_session=True,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+            limit=1 << 20,
+        )
         proc = self._proc
+        # Read the daemon's output for as long as it runs: nothing read it before, so none
+        # of its warnings reached the container log, and a full pipe would stall it.
+        drain = asyncio.create_task(forward_daemon_output(proc.stdout, log))
         try:
             self._pidfile.write_text(f"{proc.pid}\n")
         except OSError as exc:
@@ -668,6 +720,12 @@ class KvStoreSupervisor:
         finally:
             probe.cancel()
             await asyncio.gather(probe, return_exceptions=True)
+            # the pipe closes when the daemon (and any child holding it) exits; give the
+            # reader a moment to take what is left
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(drain, timeout=1.0)
+            drain.cancel()
+            await asyncio.gather(drain, return_exceptions=True)
             became_healthy = self._healthy
             self._healthy = False
             await self._terminate()

@@ -142,6 +142,65 @@ async def admin_request_findings(
     return body
 
 
+# -- where each prompt came from (the KV store's tiers, per request) ----------------------
+
+ADMIN_SERVED = "/api/admin/prompt-lens/served"
+#: Ids one call may ask for.
+SERVED_MAX_IDS = 100
+
+
+class ServedRow(BaseModel):
+    """One finished request's prompt sources, as recorded: tokens served from the GPU's own cache, from the store's RAM and from
+    its disk (null = not recorded), and how long the store took to load (null when it loaded nothing)."""
+
+    prompt_tokens: int
+    cached_tokens: int | None = None
+    served_gpu_tokens: int | None = None
+    served_ram_tokens: int | None = None
+    served_nvme_tokens: int | None = None
+    load_s: float | None = None
+
+
+class ServedOut(BaseModel):
+    #: Request id to its row; ids with no history row yet (it is written a moment after the request ends) are absent.
+    served: dict[str, ServedRow]
+
+
+@router.get(ADMIN_SERVED, response_model=ServedOut)
+async def admin_served(
+    request: Request,
+    ids: Annotated[str, Query(min_length=1, max_length=64 * SERVED_MAX_IDS + SERVED_MAX_IDS)],
+    user: str = Depends(require_jwt),
+) -> dict[str, Any]:
+    """The tier split of the named requests (comma separated ids, at most ``SERVED_MAX_IDS``), for the request list's badge."""
+    from app.db.database import open_db
+
+    want = [i for i in dict.fromkeys(x.strip() for x in ids.split(",")) if i][:SERVED_MAX_IDS]
+    if not want:
+        return {"served": {}}
+    marks = ",".join("?" for _ in want)
+    async with open_db(request.app.state.settings.db_path) as db:
+        cur = await db.execute(
+            "SELECT id, prompt_tokens, cached_tokens, served_gpu_tokens, served_ram_tokens, served_nvme_tokens, load_s "
+            f"FROM request_history WHERE id IN ({marks})",
+            want,
+        )
+        rows = await cur.fetchall()
+    return {
+        "served": {
+            r[0]: {
+                "prompt_tokens": int(r[1] or 0),
+                "cached_tokens": r[2],
+                "served_gpu_tokens": r[3],
+                "served_ram_tokens": r[4],
+                "served_nvme_tokens": r[5],
+                "load_s": r[6],
+            }
+            for r in rows
+        }
+    }
+
+
 # -- scores and the scorecard (analysis Task 2.4, spec 10 and 12) -------------------------
 
 ME_SESSIONS = "/api/me/prompt-lens/sessions"

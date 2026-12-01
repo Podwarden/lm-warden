@@ -7,7 +7,6 @@ import { SWRConfig } from 'swr';
 import { setAccessToken, setCsrfToken } from '@/lib/auth-fetch';
 import { LimitsCard } from '@/components/tokens/detail/limits-card';
 import { ModelSettingsPage } from '@/components/models/model-settings-page';
-import { finishClassOf } from '@/lib/request-history';
 import { tokenDetail } from './token-fixtures';
 
 describe('limits card reasoning budget', () => {
@@ -53,14 +52,6 @@ describe('limits card reasoning budget', () => {
     fireEvent.change(input, { target: { value: '5' } });
     fireEvent.click(screen.getByRole('button', { name: /save budget/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent('too small');
-  });
-});
-
-describe('request history outcome', () => {
-  it('draws a budget-ended request like a length-cut one', () => {
-    expect(finishClassOf('reasoning_budget')).toBe('length');
-    expect(finishClassOf('stop')).toBe('stop');
-    expect(finishClassOf('runaway_think')).toBe('other');
   });
 });
 

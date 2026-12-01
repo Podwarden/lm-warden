@@ -245,9 +245,9 @@ def test_a_reclaim_in_the_middle_of_writes_keeps_the_books_exact(
 # ---- the wire --------------------------------------------------------------------
 
 
-def test_hello_reports_minor_4(running: Running) -> None:
+def test_hello_reports_a_minor_of_4_or_more(running: Running) -> None:
     r = _client(running).hello()
-    assert r is not None and r["protocol"] == 1 and r["minor"] == 4
+    assert r is not None and r["protocol"] == 1 and r["minor"] >= 4
 
 
 def test_the_op_frees_and_reports(running: Running) -> None:

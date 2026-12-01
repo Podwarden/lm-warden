@@ -1,12 +1,11 @@
 /**
- * The cache store for the admin (plan 2, task 14): its use on the Models page, a
- * model's weight and cache store setting, and the server's Prompt cache settings tab.
+ * The cache store for the admin (plan 2, task 14): a model's weight and cache store
+ * setting, and the server's Prompt cache settings tab. Its use is the /kv-store page.
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 
-import { KvUsagePanel } from '@/components/kv/kv-usage-panel';
 import { KvStoreSection } from '@/components/kv/kv-store-section';
 import { PromptCacheTab } from '@/components/settings/prompt-cache-tab';
 import { setAccessToken } from '@/lib/auth-fetch';
@@ -15,38 +14,6 @@ import { KV_USAGE } from './kv-fixtures';
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-});
-
-const NAMES = {
-  'm-qwen': { name: 'qwen3-235b-a22b', kv_store: 'ram+nvme' as const },
-  'm-coder': { name: 'coder-30b', kv_store: 'ram' as const },
-};
-
-describe('models page: KV cache store use', () => {
-  it('shows the tiers since the store started and one row per model, keys on click', () => {
-    render(<KvUsagePanel usage={KV_USAGE} models={NAMES} storeOn isolated={new Set(['tok1'])} />);
-    expect(screen.getByText(/since the store started, 3 d ago/)).toBeInTheDocument();
-    expect(screen.getByText('Running')).toBeInTheDocument();
-    expect(screen.getByText('11.6 GiB')).toBeInTheDocument();
-    expect(screen.getByText('231 GB')).toBeInTheDocument();
-    const table = screen.getByTestId('kv-usage-table');
-    expect(within(table).getByText('qwen3-235b-a22b')).toBeInTheDocument();
-    expect(within(table).getByText('RAM only')).toBeInTheDocument();
-    // The first model opens; the second lists its keys on click.
-    expect(within(table).getByText('dana-laptop')).toBeInTheDocument();
-    expect(within(table).getByText('412 · by nightly-evals')).toBeInTheDocument();
-    expect(within(table).getByText('isolated')).toBeInTheDocument();
-    fireEvent.click(within(table).getByRole('button', { name: /qwen3-235b-a22b/ }));
-    expect(within(table).queryByText('dana-laptop')).toBeNull();
-  });
-
-  it('a store that does not answer, and no model with the store on', () => {
-    render(<KvUsagePanel usage={{ ...KV_USAGE, available: false, tiers: null, models: [] }} models={NAMES} storeOn />);
-    expect(screen.getByText(/Usage is unavailable. Requests keep working/)).toBeInTheDocument();
-    cleanup();
-    render(<KvUsagePanel usage={{ ...KV_USAGE, available: false, tiers: null, models: [] }} models={NAMES} storeOn={false} />);
-    expect(screen.getByText(/No model has the KV cache store on/)).toBeInTheDocument();
-  });
 });
 
 function section(over: Partial<Parameters<typeof KvStoreSection>[0]> = {}) {

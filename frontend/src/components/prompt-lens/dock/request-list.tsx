@@ -25,7 +25,9 @@ import type { LensScope } from "@/lib/prompt-lens/stream";
 import { serverNow } from "@/lib/prompt-lens/server-clock";
 import { LiveNumber } from "@/components/ui/live-number";
 import { cn } from "@/lib/utils";
+import type { ServedRow } from "@/lib/prompt-lens/served";
 import { STATE_CLASS, stateStyle } from "./kvsig-map";
+import { ServedBadge } from "./served-badge";
 
 export const LIST_ROW_PX = 46;
 export const LIST_WIDTH_PX = 360;
@@ -170,11 +172,13 @@ const Row = memo(function Row({
   scope,
   selected,
   onSelect,
+  served,
 }: {
   r: RequestView;
   scope: LensScope;
   selected: boolean;
   onSelect: (reqId: string) => void;
+  served?: ServedRow;
 }) {
   const ended = r.endedTs !== null;
   const bad = ended && r.finish !== null && BAD_FINISH.has(r.finish);
@@ -247,6 +251,7 @@ const Row = memo(function Row({
           </LiveNumber>{" "}
           out
         </span>
+        {scope === "admin" && ended && <ServedBadge row={served} short className="min-w-0 text-[11px]" />}
       </span>
       <span className="justify-self-end whitespace-nowrap text-chat-muted">
         <LiveNumber reserve={ended ? 0 : ROW_RATE_CH} resetKey={r.reqId}>
@@ -267,9 +272,11 @@ export interface RequestListProps {
   selected: string | null;
   onSelect: (reqId: string) => void;
   keyNames?: Record<string, string>;
+  /** Admin: request id (history id) to where its prompt came from. */
+  served?: Record<string, ServedRow>;
 }
 
-export function RequestList({ scope, rows, frozen = null, newCount = 0, onShowNew, selected, onSelect, keyNames = {} }: RequestListProps) {
+export function RequestList({ scope, rows, frozen = null, newCount = 0, onShowNew, selected, onSelect, keyNames = {}, served }: RequestListProps) {
   let shown = rows;
   if (frozen) {
     const byId = new Map(rows.map((r) => [r.reqId, r]));
@@ -318,7 +325,7 @@ export function RequestList({ scope, rows, frozen = null, newCount = 0, onShowNe
               </span>
             </div>
             {g.rows.map((r) => (
-              <Row key={r.reqId} r={r} scope={scope} selected={r.reqId === selected} onSelect={onSelect} />
+              <Row key={r.reqId} r={r} scope={scope} selected={r.reqId === selected} onSelect={onSelect} served={r.requestId ? served?.[r.requestId] : undefined} />
             ))}
           </div>
         );

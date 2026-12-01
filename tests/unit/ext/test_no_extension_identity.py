@@ -66,6 +66,7 @@ STATUS_ONLY = {
     r"^/api/sessions$": "body carries scanned_at / range_start, derived from time.time()",
     r"^/healthz$": "GPU probe timestamps",
     r"^/metrics": "live counters",
+    r"^/api/kv/live$": "body carries now / cursor from time.time()",
 }
 STREAMING = re.compile(r"(/stream|/events|/logs|/sse|/watch)")
 

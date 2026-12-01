@@ -108,11 +108,14 @@ describe('NavBar', () => {
     expect(screen.queryByRole('menuitem', { name: /benchmarks/i })).toBeNull();
     // The weights cache page left the menu (2026-11-23): it is the "Model
     // files" tab of /models now, and /cache only redirects there.
-    expect(screen.queryByRole('menuitem', { name: /cache/i })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: /^(?!KV ).*cache/i })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: /model files/i })).toBeNull();
     for (const el of screen.getAllByRole('menuitem')) {
       expect(el.getAttribute('href') ?? '').not.toMatch(/^\/cache/);
     }
+    // The KV Cache Store page sits right after Prompt Lens / Stats, before Sessions.
+    expect(screen.getByRole('menuitem', { name: 'KV Cache Store' })).toHaveAttribute('href', '/kv-store');
+    expect(screen.getByRole('menuitem', { name: 'KV Cache Store' })).toHaveAttribute('href', '/kv-store');
     expect(screen.getByRole('menuitem', { name: /settings/i })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: /sign out/i })).toBeInTheDocument();
     // Connect a client (plan 2026-10-04-connect-clients §3): right after Router.

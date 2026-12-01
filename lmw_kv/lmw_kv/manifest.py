@@ -8,6 +8,7 @@ import time
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from lmw_kv.format import Location
 
@@ -75,6 +76,11 @@ class PosRow:
     nbytes: int  # summed over groups
     last_used: float  # the oldest group's
     segments: tuple[tuple[int, int], ...]  # (segment, record bytes of this block in it)
+    #: (group, payload bytes) of every record of the block, sorted by group
+    groups: tuple[tuple[str, int], ...] = ()
+    #: where each of those records is: segment, offset, length, flat, in ``groups`` order
+    locs: tuple[int, ...] = ()
+    scope: str = ""  # hex, as stored
 
 
 class Manifest:
@@ -138,6 +144,52 @@ class Manifest:
                 ),
             )  # fmt: skip
 
+    def apply(self, ns_id: bytes, ops: Sequence[tuple[Any, ...]]) -> None:
+        """Apply the store's journalled changes, in order, in one transaction.
+
+        Each op is ``("put", key, parent, rows, scope, when, model, pos, tenant,
+        scope_tag)`` with ``rows`` a list of ``(group, segment, offset, length, payload
+        bytes)``; ``("del", key)``; ``("touch", key, when)``; or ``("tenant", key,
+        tenant)``. One transaction is one WAL commit, whatever the number of rows.
+        """
+        if not ops:
+            return
+        with self._lock:
+            self._db.execute("BEGIN")
+            try:
+                for op in ops:
+                    kind = op[0]
+                    if kind == "put":
+                        _, key, parent, rows, scope, when, model, pos, tenant, tag = op
+                        self._db.executemany(
+                            "INSERT OR REPLACE INTO blocks (ns, key, parent, grp, seg, off, len, "
+                            "nbytes, scope, last_used, model, pos, tenant, scope_tag) "
+                            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                            [
+                                (ns_id, key, parent, g, seg, off, ln, nbytes, scope, when,
+                                 model, pos, tenant, tag)
+                                for g, seg, off, ln, nbytes in rows
+                            ],
+                        )  # fmt: skip
+                    elif kind == "del":
+                        self._db.execute("DELETE FROM blocks WHERE ns=? AND key=?", (ns_id, op[1]))
+                    elif kind == "touch":
+                        self._db.execute(
+                            "UPDATE blocks SET last_used=? WHERE ns=? AND key=?",
+                            (op[2], ns_id, op[1]),
+                        )
+                    elif kind == "tenant":
+                        self._db.execute(
+                            "UPDATE blocks SET tenant=? WHERE ns=? AND key=?",
+                            (op[2], ns_id, op[1]),
+                        )
+                    else:
+                        raise ValueError(f"unknown manifest op {kind!r}")
+            except BaseException:
+                self._db.execute("ROLLBACK")
+                raise
+            self._db.execute("COMMIT")
+
     def get(self, ns_id: bytes, block_key: bytes) -> list[Entry]:
         with self._lock:
             rows = self._db.execute(
@@ -185,8 +237,8 @@ class Manifest:
         """
         with self._lock:
             rows = self._db.execute(
-                "SELECT key, parent, model, pos, tenant, scope_tag, nbytes, last_used, seg, len "
-                "FROM blocks WHERE ns=? ORDER BY key, grp",
+                "SELECT key, parent, model, pos, tenant, scope_tag, nbytes, last_used, seg, len, "
+                "grp, off, scope FROM blocks WHERE ns=? ORDER BY key, grp",
                 (ns_id,),
             ).fetchall()
         i = 0
@@ -196,17 +248,29 @@ class Manifest:
             nbytes = 0
             last_used = first[7]
             segs: dict[int, int] = {}
+            groups: list[tuple[str, int, int, int, int]] = []
             while i < len(rows) and rows[i][0] == key:
                 r = rows[i]
+                groups.append((r[10], r[6], r[8], r[11], r[9]))
                 nbytes += r[6]
                 last_used = min(last_used, r[7])
                 segs[r[8]] = segs.get(r[8], 0) + r[9]
                 i += 1
+            groups.sort()
             yield PosRow(
-                key=key, parent=first[1], model=first[2], pos=first[3], tenant=first[4],
-                scope_tag=first[5], nbytes=nbytes, last_used=last_used,
+                key=key,
+                parent=first[1],
+                model=first[2],
+                pos=first[3],
+                tenant=first[4],
+                scope_tag=first[5],
+                nbytes=nbytes,
+                last_used=last_used,
                 segments=tuple(sorted(segs.items())),
-            )  # fmt: skip
+                groups=tuple((g[0], g[1]) for g in groups),
+                locs=tuple(x for g in groups for x in g[2:]),
+                scope=first[12],
+            )
 
     def longest_prefix(self, ns_id: bytes, keys: Sequence[bytes]) -> int:
         """Number of leading keys that are present."""

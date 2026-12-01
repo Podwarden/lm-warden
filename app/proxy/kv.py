@@ -82,18 +82,36 @@ def _count(v: Any) -> int | None:
     return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
 
 
+def _gpu_share(req: LiveRequest, loaded: int) -> int:
+    """The GPU's share of the prompt: the engine's ``cached_tokens`` less what the store loaded. vLLM omits
+    ``prompt_tokens_details`` when it counts no cached token, and some answers carry none at all: then the
+    warden's own estimate of what the conversation's previous request left on this replica
+    (``cache_est_tokens``, capped at the prompt) stands in, else 0. Never None once the daemon answered."""
+    cached = req.cached_tokens
+    if cached is None:
+        est = req.cache_est_tokens
+        cached = (
+            min(est, req.prompt_tokens)
+            if isinstance(est, int) and est > 0 and req.prompt_tokens > 0
+            else 0
+        )
+    return max(cached - loaded, 0)
+
+
 def apply_hits(req: LiveRequest, hits: dict[str, Any] | None) -> None:
     """Set the four tier fields from ``hits`` (rulings R16a, R23, R24).
 
     Each prefix block is counted once. vLLM's ``cached_tokens`` is local plus external
-    (connector-loaded) tokens, so the GPU share is ``max(cached - ram - nvme, 0)``.
-    ``{}`` (the daemon answered, nothing recorded) is a GPU-only turn: ram = nvme = 0,
-    ``load_s`` None. None (the call failed) or a malformed dict leaves all four None.
+    (connector-loaded) tokens, so the GPU share is ``max(cached - ram - nvme, 0)``; with no
+    ``cached_tokens`` it is estimated (see ``_gpu_share``) so the row never says "unknown" about
+    a turn the daemon did answer for. ``{}`` (the daemon answered, nothing recorded) is a GPU-only
+    turn: ram = nvme = 0, ``load_s`` None. None (the call failed) or a malformed dict leaves all
+    four None.
     """
     if not isinstance(hits, dict):
         return
     if not hits:
-        req.served_gpu_tokens = req.cached_tokens
+        req.served_gpu_tokens = _gpu_share(req, 0)
         req.served_ram_tokens = 0
         req.served_nvme_tokens = 0
         return
@@ -104,8 +122,7 @@ def apply_hits(req: LiveRequest, hits: dict[str, Any] | None) -> None:
     )
     if ram is None or nvme is None or not isinstance(load, int | float) or isinstance(load, bool):
         return
-    cached = req.cached_tokens
-    req.served_gpu_tokens = max(cached - ram - nvme, 0) if cached is not None else None
+    req.served_gpu_tokens = _gpu_share(req, ram + nvme)
     req.served_ram_tokens = ram
     req.served_nvme_tokens = nvme
     req.load_s = round(float(load), 4)
@@ -154,6 +171,37 @@ def apply_iso_cost(req: LiveRequest, star_frac: float | None) -> None:
         req.kv_iso_cost_tokens = None
 
 
+#: A prefill shorter than this says more about fixed overheads than about the GPU.
+MIN_COMPUTE_SAMPLE_TOKENS = 512
+
+
+def compute_sample(req: LiveRequest) -> tuple[int, float] | None:
+    """(tokens computed, seconds) for the store's load-or-recompute calibration, or None.
+
+    A request is a clean prefill sample when it loaded nothing from the store (the daemon
+    answered with ``ram = nvme = 0``), prefilled alone on its replica (no queue behind
+    others) and has a first-token time: its TTFT is then the GPU's cost to compute the
+    prompt tokens the engine's own prefix cache did not already have.
+    """
+    if req.served_ram_tokens != 0 or req.served_nvme_tokens != 0:
+        return None  # nothing recorded, or it loaded: not a pure recompute
+    if req.inflight_same_rank_at_start != 0:
+        return None
+    first, started = req.first_token_monotonic, req.started_monotonic
+    if first is None or started is None or req.prompt_tokens is None or req.cached_tokens is None:
+        return None
+    tokens, seconds = req.prompt_tokens - req.cached_tokens, first - started
+    if tokens < MIN_COMPUTE_SAMPLE_TOKENS or seconds <= 0:
+        return None
+    return tokens, seconds
+
+
+def _record_compute(client: Client, tokens: int, seconds: float) -> None:
+    record = getattr(client, "record_compute", None)  # an older client has none
+    if callable(record):
+        record(tokens, round(seconds, 4))
+
+
 async def _record_with_hits(
     history: Any, req: LiveRequest, client: Client, now: float, star_frac: float | None
 ) -> None:
@@ -166,6 +214,12 @@ async def _record_with_hits(
         history.record(finished_record(req, now=now))
     except Exception:  # noqa: BLE001
         logger.debug("stats: could not record finished request", exc_info=True)
+    sample = compute_sample(req)
+    if sample is not None:
+        try:
+            await asyncio.to_thread(_record_compute, client, *sample)
+        except Exception:  # noqa: BLE001 -- a calibration sample, never the request
+            logger.debug("kv: compute sample failed", exc_info=True)
 
 
 def record_finished(

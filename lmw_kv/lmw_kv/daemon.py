@@ -2,7 +2,9 @@
 
 Every request on one connection is answered in order. ``Store`` calls block and
 may wait (NVMe promotion, flush), so each runs in a worker thread and a slow call
-never stalls another connection. The daemon remembers, per connection, the saves
+never stalls another connection. Lookups (``lookup``, ``lookup_many``) and ``hello`` are
+the exception: they take no lock and read no disk, so they are answered on the event
+loop itself and never queue behind busy worker threads. The daemon remembers, per connection, the saves
 begun but not committed and the load handles not ended; when the connection
 drops it aborts those saves and ends those loads, so a crashed engine leaks
 neither slots nor pins.
@@ -20,9 +22,11 @@ import re
 import signal
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
+from lmw_kv import logsetup
 from lmw_kv import protocol as p
 from lmw_kv.fair import Policy
 from lmw_kv.keys import Namespace
@@ -150,6 +154,10 @@ def _top_args(req: dict[str, Any]) -> tuple[bytes | None, bytes | None, str, int
     return model, tenant, view, n
 
 
+#: Ops answered on the event loop: they take no store lock and read no disk.
+_ON_LOOP = frozenset({"hello", "lookup", "lookup_many"})
+
+
 class _Conn:
     """What one connection has open on the store."""
 
@@ -198,16 +206,29 @@ class Daemon:
         conn = _Conn()
         try:
             while True:
-                try:
-                    line = await reader.readline()
-                except (ValueError, asyncio.LimitOverrunError):
-                    log.warning("request line over %d bytes; closing connection", p.MAX_LINE)
-                    break
-                if not line.endswith(b"\n"):
-                    break  # EOF (possibly mid-line)
-                writer.write(p.encode(await self._reply(conn, line)))
+                first = await reader.read(1)
+                if not first:
+                    break  # EOF
+                if first[0] == p.BIN_MAGIC:  # a binary frame (minor 5)
+                    head = first + await reader.readexactly(p.BIN_HEADER.size - 1)
+                    _, op, rid, length = p.BIN_HEADER.unpack(head)
+                    if length > p.MAX_LINE:
+                        log.warning("binary frame over %d bytes; closing connection", p.MAX_LINE)
+                        break
+                    payload = await reader.readexactly(length)
+                    reply = await self._reply_bin(conn, op, rid, payload)
+                else:
+                    try:
+                        line = first + await reader.readline()
+                    except (ValueError, asyncio.LimitOverrunError):
+                        log.warning("request line over %d bytes; closing connection", p.MAX_LINE)
+                        break
+                    if not line.endswith(b"\n"):
+                        break  # EOF (possibly mid-line)
+                    reply = await self._reply(conn, line)
+                writer.write(p.encode(reply))
                 await writer.drain()
-        except (ConnectionError, asyncio.CancelledError):
+        except (ConnectionError, asyncio.CancelledError, asyncio.IncompleteReadError):
             pass
         finally:
             writer.close()
@@ -240,6 +261,12 @@ class Daemon:
         except Exception:
             log.exception("cleanup after a dropped connection failed")
 
+    def _timed(self, name: str, submitted: float, fn: Any, *args: Any) -> dict[str, Any]:
+        """Run one op in a timing span; ``submitted`` is when it was handed to a thread."""
+        with self.store.timing.span(name, time.perf_counter() - submitted):
+            result: dict[str, Any] = fn(*args)
+            return result
+
     async def _reply(self, conn: _Conn, line: bytes) -> dict[str, Any]:
         rid: Any = None
         try:
@@ -248,16 +275,60 @@ class Daemon:
             op = req.get("op")
             if not isinstance(op, str) or op not in p.OPS:
                 raise p.ProtocolError(p.UNKNOWN_OP, f"unknown op {op!r}")
-            if op == "hello":  # on the loop: liveness must not queue behind busy threads
-                body = self._dispatch(conn, op, req)
+            if op in _ON_LOOP:  # liveness and lookups never queue behind busy threads
+                body = self._timed(op, time.perf_counter(), self._dispatch, conn, op, req)
             else:
-                body = await asyncio.to_thread(self._dispatch, conn, op, req)
+                body = await asyncio.to_thread(
+                    self._timed, op, time.perf_counter(), self._dispatch, conn, op, req
+                )
             return {"id": rid, "ok": True, **body}
         except p.ProtocolError as exc:
             return {"id": rid, "ok": False, "error": str(exc)}
         except Exception as exc:
             log.exception("request failed")
             return {"id": rid, "ok": False, "error": f"{p.INTERNAL}: {exc}"}
+
+    async def _reply_bin(self, conn: _Conn, op: int, rid: int, payload: bytes) -> dict[str, Any]:
+        """Answer one binary frame (always with a JSON line)."""
+        try:
+            name = p.BIN_OPS.get(op)
+            if name is None:
+                raise p.ProtocolError(p.UNKNOWN_OP, f"unknown binary op {op}")
+            if name in _ON_LOOP:
+                body = self._timed(
+                    name, time.perf_counter(), self._dispatch_bin, conn, name, payload
+                )
+            else:
+                body = await asyncio.to_thread(
+                    self._timed, name, time.perf_counter(), self._dispatch_bin, conn, name, payload
+                )
+            return {"id": rid, "ok": True, **body}
+        except p.ProtocolError as exc:
+            return {"id": rid, "ok": False, "error": str(exc)}
+        except Exception as exc:
+            log.exception("request failed")
+            return {"id": rid, "ok": False, "error": f"{p.INTERNAL}: {exc}"}
+
+    def _dispatch_bin(self, conn: _Conn, name: str, payload: bytes) -> dict[str, Any]:
+        s = self.store
+        if name == "lookup_many":
+            rows = s.lookup_many_tiers(p.unpack_lookup_many(payload))
+            return {
+                "counts": [r[0] for r in rows],
+                "tiers": [r[1:] for r in rows],  # minor 6
+                "cost": s.calib.params(),
+            }
+        if name == "begin_saves":
+            blocks = p.unpack_begin_saves(payload)
+            offsets = s.begin_saves(blocks)
+            conn.saves.update(
+                (b["ns"], b["key"]) for b, off in zip(blocks, offsets, strict=True) if off
+            )
+            return {"offsets": offsets}
+        pairs = p.unpack_pairs(payload)  # commit_saves, abort_saves
+        conn.saves.difference_update(pairs)
+        (s.commit_saves if name == "commit_saves" else s.abort_saves)(pairs)
+        return {}
 
     def _dispatch(self, conn: _Conn, op: str, req: dict[str, Any]) -> dict[str, Any]:
         s = self.store
@@ -361,6 +432,21 @@ class Daemon:
                 s.record_hits(*hits, tenant=tenant)
             else:
                 s.record_hits(*hits)
+            return {}
+        if op == "calib_sample":  # minor 6
+            kind = req.get("kind")
+            if not isinstance(kind, str):
+                raise p.ProtocolError(p.BAD_REQUEST, "kind: string required")
+            return {"recorded": s.calib.record(kind, _int(req, "tokens"), _num(req, "seconds"))}
+        if op == "record_decision":  # minor 6
+            why = req.get("why", "")
+            s.calib.record_decision(
+                loaded_ram=_int(req, "loaded_ram"),
+                loaded_nvme=_int(req, "loaded_nvme"),
+                skipped_ram=_int(req, "skipped_ram"),
+                skipped_nvme=_int(req, "skipped_nvme"),
+                why=why if isinstance(why, str) else "",
+            )
             return {}
         if op == "pop_hits":
             tag = req.get("tag")
@@ -818,9 +904,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    die_with_parent(args.parent_pid)
-    asyncio.run(_run(args))
+    log_dir = Path(args.nvme_dir) if getattr(args, "nvme_dir", "") else None
+    if log_dir is not None and (
+        not log_dir.is_dir() or (args.nvme_marker and not (log_dir / MARKER_NAME).exists())
+    ):
+        log_dir = None  # a disk that did not mount leaves a bare folder: write nothing there
+    listener = logsetup.setup(log_dir)
+    try:
+        die_with_parent(args.parent_pid)
+        asyncio.run(_run(args))
+    finally:
+        logsetup.stop(listener)
 
 
 if __name__ == "__main__":

@@ -179,8 +179,13 @@ def test_an_empty_window_after_the_retries_fails_the_job() -> None:
     fc = SlotFake(always_empty=True)
     got, copies, sleeps = _run(fc, job, window=6)
     assert got is None and copies == []
-    assert sleeps == [cl.LOAD_RETRY_S] * cl.LOAD_EMPTY_RETRIES
-    assert len(fc.begins()) == cl.LOAD_EMPTY_RETRIES + 1
+    slow = round(
+        (cl.LOAD_SLOT_WAIT_S - cl.LOAD_EMPTY_RETRIES * cl.LOAD_RETRY_S) / cl.LOAD_SLOW_RETRY_S
+    )
+    assert sleeps[: cl.LOAD_EMPTY_RETRIES] == [cl.LOAD_RETRY_S] * cl.LOAD_EMPTY_RETRIES
+    assert set(sleeps[cl.LOAD_EMPTY_RETRIES :]) == {cl.LOAD_SLOW_RETRY_S}
+    assert sum(sleeps) <= cl.LOAD_SLOT_WAIT_S and len(sleeps) >= cl.LOAD_EMPTY_RETRIES + slow - 1
+    assert len(fc.begins()) == len(sleeps) + 1
     assert len(fc.lookups) == 1  # once per window, not per retry
     assert sorted(c[1] for c in fc.ends()) == sorted(c[1] for c in fc.begins())
     assert all(c[2] is not True for c in fc.ends())
@@ -218,9 +223,19 @@ def test_contention_waits_within_the_budget() -> None:
     assert len(fc.lookups) == 1
 
 
-def test_retry_budget_is_small() -> None:
-    assert cl.LOAD_RETRY_BUDGET_S <= 0.2
-    assert cl.LOAD_RETRY_BUDGET_S == cl.LOAD_EMPTY_RETRIES * cl.LOAD_RETRY_S
+def test_slots_held_for_seconds_by_other_loads_are_waited_for() -> None:
+    """d5: three requests loading at once held the pool for seconds; the old 0.2 s budget
+    failed a load whose blocks were stored and whose slots were about to free."""
+    job = _job(20)
+    fc = SlotFake(free=6, empty_first=40)  # ~4 s of empty replies
+    got, copies, sleeps = _run(fc, job, window=6)
+    assert got == [0] and len(copies) == 20
+    assert 3.0 < sum(sleeps) < cl.LOAD_SLOT_WAIT_S
+    assert len(fc.lookups) == 1
+
+
+def test_retry_budget_is_bounded_by_the_recompute_it_saves() -> None:
+    assert cl.LOAD_RETRY_BUDGET_S == cl.LOAD_SLOT_WAIT_S <= 10.0
 
 
 def test_a_failed_window_fails_the_job_after_releasing() -> None:
@@ -479,6 +494,7 @@ def test_window_blocks() -> None:
 
 def test_constants() -> None:
     assert (cl.LOAD_EMPTY_RETRIES, cl.LOAD_RETRY_S) == (8, 0.025)
+    assert (cl.LOAD_SLOW_RETRY_S, cl.LOAD_SLOT_WAIT_S) == (0.1, 8.0)
     assert cl.TIERS == ("ram", "ram+nvme", "nvme")
     assert cl.STAGING_MIN_MINOR == 2
 

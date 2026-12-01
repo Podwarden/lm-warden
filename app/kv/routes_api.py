@@ -14,7 +14,8 @@ from fastapi import APIRouter, Depends, Request
 from app.auth.deps import require_jwt
 from app.db.database import open_db
 from app.db.repos.tokens import TokenRepo
-from app.kv import usage
+from app.kv import live, usage
+from app.kv.live import KvLive
 from app.kv.schemas import KvUsage
 
 router = APIRouter(prefix="/api/kv", tags=["kv"])
@@ -43,3 +44,14 @@ async def get_kv_usage(request: Request, _user: str = Depends(require_jwt)) -> d
     out = usage.kv_usage(stats, names, top)
     out.update(usage.store_errors(stats, getattr(request.app.state, "kv_store", None)))
     return out
+
+
+@router.get("/live", response_model=KvLive)
+async def get_kv_live(
+    request: Request, after: str | None = None, _user: str = Depends(require_jwt)
+) -> dict[str, Any]:
+    """What the KV Cache Store page draws, polled every 2 s (admin only): the tier sizes
+    and use, the engine's KV pool, the requests in flight, and the requests that finished
+    after the ``after`` cursor (at most 200, oldest first; send back ``cursor``). Unknown
+    figures are null. Never prompt text. See ``app.kv.live``."""
+    return await live.build_live(request.app.state, after)

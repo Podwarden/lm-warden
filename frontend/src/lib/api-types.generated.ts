@@ -983,6 +983,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/kv/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Kv Live
+         * @description What the KV Cache Store page draws, polled every 2 s (admin only): the tier sizes
+         *     and use, the engine's KV pool, the requests in flight, and the requests that finished
+         *     after the ``after`` cursor (at most 200, oldest first; send back ``cursor``). Unknown
+         *     figures are null. Never prompt text. See ``app.kv.live``.
+         */
+        get: operations["get_kv_live_api_kv_live_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/router/settings": {
         parameters: {
             query?: never;
@@ -2278,6 +2301,26 @@ export interface paths {
          * @description The findings on any key's request, as the admin sees them.
          */
         get: operations["admin_request_findings_api_admin_prompt_lens_requests__req_id__findings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/prompt-lens/served": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Served
+         * @description The tier split of the named requests (comma separated ids, at most ``SERVED_MAX_IDS``), for the request list's badge.
+         */
+        get: operations["admin_served_api_admin_prompt_lens_served_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5962,6 +6005,40 @@ export interface components {
             /** Evicted By */
             evicted_by: components["schemas"]["KvEvictedBy"][];
         };
+        /** KvLive */
+        KvLive: {
+            /** Now */
+            now: number;
+            /** Cursor */
+            cursor: string;
+            capacity: components["schemas"]["LiveCapacity"];
+            tiers: components["schemas"]["LiveTiers"];
+            counters: components["schemas"]["LiveCounters"];
+            /** Running */
+            running: components["schemas"]["LiveRunning"][];
+            /** Events */
+            events: components["schemas"]["LiveEvent"][];
+            /**
+             * Recent
+             * @default []
+             */
+            recent: components["schemas"]["LiveRecent"][];
+            /** Engine Started */
+            engine_started?: number | null;
+            /** Calibration */
+            calibration?: {
+                [key: string]: unknown;
+            } | null;
+            /** Daemon */
+            daemon?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Backfill
+             * @default []
+             */
+            backfill: components["schemas"]["LiveBackfill"][];
+        };
         /** KvModelUsage */
         KvModelUsage: {
             /** Model Id */
@@ -6362,6 +6439,185 @@ export interface components {
             }[];
             /** Next Before */
             next_before?: number | null;
+        };
+        /**
+         * LiveBackfill
+         * @description A finished request from before the page opened (a first call only): for the Requests card and the source mix, never replayed.
+         */
+        LiveBackfill: {
+            /** Request Id */
+            request_id: string;
+            /** Session */
+            session: string;
+            /** Key */
+            key: string | null;
+            /** Token Id */
+            token_id: string | null;
+            /** Model */
+            model: string | null;
+            /** Started */
+            started: number;
+            /** First Token */
+            first_token: number | null;
+            /** Ended */
+            ended: number;
+            /** Prompt Tokens */
+            prompt_tokens: number;
+            served: components["schemas"]["LiveServed"];
+            /** Served Known */
+            served_known: boolean;
+            /** Completion Tokens */
+            completion_tokens: number | null;
+            /**
+             * Backfill
+             * @default true
+             */
+            backfill: boolean;
+        };
+        /** LiveCapacity */
+        LiveCapacity: {
+            /** Gpu Kv Tokens */
+            gpu_kv_tokens: number | null;
+            /** Gpu Kv Bytes */
+            gpu_kv_bytes: number | null;
+            /** Gpus */
+            gpus: number;
+            /** Max Running */
+            max_running: number | null;
+            /** Ram Bytes */
+            ram_bytes: number;
+            /** Disk Bytes */
+            disk_bytes: number;
+            /** Bytes Per Token */
+            bytes_per_token: number | null;
+            /** Store Bytes Per Token */
+            store_bytes_per_token?: number | null;
+            /** Model */
+            model: string | null;
+            /** Store */
+            store: string;
+        };
+        /** LiveCounters */
+        LiveCounters: {
+            /** Saved Positions */
+            saved_positions: number | null;
+            /** Ram Evictions */
+            ram_evictions: number | null;
+            /** Disk Bytes Written */
+            disk_bytes_written: number | null;
+            /** Disk Bytes Read */
+            disk_bytes_read: number | null;
+            /** Reloads */
+            reloads: number | null;
+            /** Ram Reloads */
+            ram_reloads: number | null;
+            /** Disk Reloads */
+            disk_reloads: number | null;
+        };
+        /** LiveEvent */
+        LiveEvent: {
+            /** Request Id */
+            request_id: string;
+            /** Session */
+            session: string;
+            /** Key */
+            key: string | null;
+            /** Token Id */
+            token_id: string | null;
+            /** Model */
+            model: string | null;
+            /** Started */
+            started: number;
+            /** First Token */
+            first_token: number | null;
+            /** Ended */
+            ended: number;
+            /** Prompt Tokens */
+            prompt_tokens: number;
+            served: components["schemas"]["LiveServed"];
+            /** Served Known */
+            served_known: boolean;
+            /** Completion Tokens */
+            completion_tokens: number | null;
+        };
+        /** LiveKey */
+        LiveKey: {
+            /** Token Id */
+            token_id: string;
+            /** Name */
+            name: string;
+            /** Ram */
+            ram: number;
+            /** Disk */
+            disk: number;
+        };
+        /**
+         * LiveRecent
+         * @description One session's last finished request, for the page's first picture: sessions the engine
+         *     probably still holds idle in its prefix cache, which no event after the page opened tells.
+         */
+        LiveRecent: {
+            /** Session */
+            session: string;
+            /** Key */
+            key: string | null;
+            /** Token Id */
+            token_id: string | null;
+            /** Ended */
+            ended: number;
+            /** Context */
+            context: number;
+            /** Prompt Tokens */
+            prompt_tokens: number;
+            /** Completion Tokens */
+            completion_tokens: number | null;
+            served: components["schemas"]["LiveServed"];
+            /** Served Known */
+            served_known: boolean;
+        };
+        /** LiveRunning */
+        LiveRunning: {
+            /** Request Id */
+            request_id: string;
+            /** Session */
+            session: string;
+            /** Key */
+            key: string | null;
+            /** Token Id */
+            token_id: string | null;
+            /** Phase */
+            phase: string;
+            /** Prompt Tokens */
+            prompt_tokens: number;
+            /** Started */
+            started: number;
+        };
+        /** LiveServed */
+        LiveServed: {
+            /** Gpu */
+            gpu: number;
+            /** Ram */
+            ram: number;
+            /** Disk */
+            disk: number;
+            /** Computed */
+            computed: number;
+        };
+        /** LiveTier */
+        LiveTier: {
+            /** Used */
+            used: number | null;
+            /** Dead */
+            dead: number | null;
+        };
+        /** LiveTiers */
+        LiveTiers: {
+            /** Gpu Used Tokens */
+            gpu_used_tokens: number | null;
+            ram: components["schemas"]["LiveTier"];
+            disk: components["schemas"]["LiveTier"];
+            /** By Key */
+            by_key: components["schemas"]["LiveKey"][];
         };
         /**
          * LoadProgressOut
@@ -7303,6 +7559,32 @@ export interface components {
              * @default false
              */
             kept: boolean;
+        };
+        /** ServedOut */
+        ServedOut: {
+            /** Served */
+            served: {
+                [key: string]: components["schemas"]["ServedRow"];
+            };
+        };
+        /**
+         * ServedRow
+         * @description One finished request's prompt sources, as recorded: tokens served from the GPU's own cache, from the store's RAM and from
+         *     its disk (null = not recorded), and how long the store took to load (null when it loaded nothing).
+         */
+        ServedRow: {
+            /** Prompt Tokens */
+            prompt_tokens: number;
+            /** Cached Tokens */
+            cached_tokens?: number | null;
+            /** Served Gpu Tokens */
+            served_gpu_tokens?: number | null;
+            /** Served Ram Tokens */
+            served_ram_tokens?: number | null;
+            /** Served Nvme Tokens */
+            served_nvme_tokens?: number | null;
+            /** Load S */
+            load_s?: number | null;
         };
         /** SessionCost */
         SessionCost: {
@@ -9583,6 +9865,37 @@ export interface operations {
             };
         };
     };
+    get_kv_live_api_kv_live_get: {
+        parameters: {
+            query?: {
+                after?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KvLive"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_settings_api_router_settings_get: {
         parameters: {
             query?: never;
@@ -11397,6 +11710,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RequestFindings"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_served_api_admin_prompt_lens_served_get: {
+        parameters: {
+            query: {
+                ids: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServedOut"];
                 };
             };
             /** @description Validation Error */

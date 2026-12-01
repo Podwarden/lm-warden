@@ -7,6 +7,98 @@ date-versioned: `vYYYY.MM.DD.N`, where `N` counts the releases made that day.
 
 ## [Unreleased]
 
+## [v2026.12.01.1] — 2026-12-01
+
+### Changed
+
+- The KV Cache Store page draws the GPU pool, the store's RAM and its disk as one ring wheel (outer ring GPU, middle ring RAM, centre disc disk, one arc per session) from the live `/api/kv/live` data: prefill is a dashed outline that fills at the real pace, decode grows the arc, and tokens moving between tiers (loads, saves, spills) travel as pieces one at a time while the destination ring dials to line up.
+
+### Fixed
+
+- The KV Cache Store page now models the GPU KV cache the way vLLM keeps it: one pool shared by every
+  running request (drawn in tokens, one square per 1,024 tokens for a 315,645-token pool, ordered
+  least recently used to running requests), with the running requests as lanes that show prefill and
+  decode progress. A request's blocks are reserved when it starts, filled at the real prefill pace,
+  grow while it decodes, and stay in the pool as idle, reusable blocks after it ends; they leave only
+  when new requests need room, least recently used first. The pool is no longer cut back to
+  `gpu_used_tokens`, which counts only running requests' blocks. Every session has its own colour.
+
+### Added
+
+- `GET /api/kv/live` (admin only), the data for a live KV Cache Store page, built to be polled
+  every 2 s. One call returns the loaded model's engine KV pool in tokens (and bytes, when the
+  engine log says how much memory it took), the store's RAM and disk tiers with each key's use,
+  the store's eviction and disk read/write counters, the requests the engine holds now, and the
+  requests that finished after an `?after=` cursor (at most 200, oldest first, from an indexed
+  read of the request history). Each finished request has its session, key, prompt tokens, how
+  many came from the GPU cache, the RAM tier and the disk tier, and the time to first token.
+  What is not known is null, never guessed: a request recorded without its tiers is counted as
+  computed and marked `served_known: false`. Works with the store off and with no model
+  loaded. No prompt text is sent.
+- A **KV Cache Store** page (`/kv-store`, in the menu next to Prompt Lens): the GPU KV cache, the
+  store's RAM tier and its disk tier drawn to scale (one square is 1 GiB, or a power-of-two GiB
+  when the disk tier would need more than 400 squares), with the GPUs as rows, the running
+  request slots, and chunks flying between tiers as requests load, compute, save and spill. It
+  reads `GET /api/kv/live` every 2 s and plays requests back 5, 10 or 15 s late (your choice,
+  default 10). Tier totals and where each request's prompt tokens came from are exact; which
+  squares belong to which session is estimated.
+
+### Changed
+
+- The KV cache store panel moved off the Models page to the new KV Cache Store page. The
+  per-model KV store settings stay on the model.
+
+### Fixed
+
+- **The KV Cache Store page sizes the GPU tier from the engine's own pool.** `GET /api/kv/live` read
+  vLLM's `num_gpu_blocks x block_size`, which undercounts a model whose cache groups use different
+  block sizes (Inkling-2-Mini on the vLLM 0.34 nightly: 51,328 against the engine's 315,645 tokens),
+  so bytes per token came out ten times too high. It now takes "GPU KV cache size: N tokens" from the
+  engine log when the log has it.
+
+- **The KV cache store works with Inkling-2-Mini on the vLLM 0.34 nightly engine.** Turning the store on used to
+  stop the engine at start (`cannot import name 'UniformTypeKVCacheSpecs'`). The connector now reads the new
+  per-layer cache groups, packs groups with smaller blocks (Inkling: 4-token sliding-window groups next to
+  64-token ones) into the store's 64-token blocks, keeps only the blocks a sliding-window group's window needs,
+  saves them once at a prompt's end, and reloads every group it saved. On d5 (4x RTX A4000), a 44.6k-token
+  conversation pushed off the GPU comes back from RAM in 4.9 s instead of 12.7 s, with correct answers; an
+  8-conversation replay computed 32% fewer prompt tokens and finished 16% sooner.
+- **Saving to the store no longer stalls the GPU.** Each step's blocks are copied to pinned staging buffers on a
+  side stream and committed by a background thread (`LMW_KV_STAGING_BUFS`, `LMW_KV_STAGING_MB`,
+  `LMW_KV_STAGING_WAIT_S`; `LMW_KV_SAVE_SYNC=1` restores the old synchronous path). A step waits for a free
+  buffer instead of dropping its saves, since a dropped step left the rest of that prompt unsaved.
+- **The KV cache store daemon keeps up under load, and a long conversation pushed off the GPU comes back from
+  the store.** Profiled on d5 (4x RTX A4000, Inkling-2-Mini, both tiers full) under an 8-conversation replay, the
+  daemon spent its time waiting for its own lock: the thread that writes blocks to disk held it for 20% of the
+  run (up to 4.2 s at a time) while SQLite wrote one row per transaction, every block of every engine step cost
+  two socket round trips that queued behind it (163,000 `begin_save` calls in 8 minutes, 1.7 ms of lock wait
+  each), lookups waited up to 4 s, and a block that found the 1024-block write queue full stayed RAM-only until
+  it was evicted. JSON and hex encoding were 1% of the time. Now:
+  - an engine step is saved with one `begin_saves` and one `commit_saves` call (binary frames with raw keys,
+    protocol 1 minor 5), and a request's lookups take one or two `lookup_many` calls instead of one per group;
+  - lookups take no lock and read no disk: they are answered from the in-memory indexes on the daemon's event
+    loop, so they no longer wait behind saves, evictions or disk writes;
+  - no disk call runs under the store lock: loads, leaf tests and reclaim plans read the in-memory index, and
+    manifest rows, deletes and segment file removals are journalled and applied by their own thread, one
+    transaction per batch; a finished segment is no longer flushed to the device when the writer moves on;
+  - the write queue holds up to half the RAM pool (was 1024 blocks) and a block that found it full is written
+    when there is room, so a whole long conversation reaches the disk;
+  - `stats` holds the lock for less than half as long; `end_load` and `record_hits` no longer drop the loading
+    thread's connection when the reply takes over 50 ms (that failed the next window of the same load).
+  On d5 the same replay finished in 273 s instead of 467 s, computed 36% fewer prompt tokens (cache hits 77.8%
+  against 65.1%, 583k tokens loaded from the store against 335k) with a median time to first token of 3.9 s
+  against 6.6 s (p90 11.7 s against 24.9 s); a 700-key lookup took 11 ms at p99 against 429 ms, and 0.17% of them
+  took over 50 ms against 9.1% (0.13% over 300 ms); no connection was dropped mid-save (12 before). The reproducer that failed three times
+  out of three (a 44.6k-token conversation, then twelve others, then its next turn) passed three times out of
+  three: 44.5k tokens from the store, first token in about 5 s instead of 12.7 s, correct answer.
+  A connector and a daemon of different versions fail open: the connector stays off with an older daemon (it
+  never sends it a binary frame), and an older connector keeps working against the new daemon.
+- **A restarted KV store daemon is no longer killed by the api's liveness check.** The check calls `hello` from a
+  pool of threads, each with its own connection; after a restart each thread's first call failed on its dead
+  connection, and three in a row restarted the new daemon, up to three times over (each time with a smaller
+  pool, and with every loaded model's store off until its reload). A call that finds its connection closed by
+  the daemon is now made once more on a new one.
+
 ## [v2026.11.29.1] — 2026-11-29
 
 ### Added

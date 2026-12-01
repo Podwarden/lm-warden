@@ -264,15 +264,17 @@ def _half_life(stats: Mapping[str, Any]) -> float | None:
 
 
 def _block_tokens(stats: Mapping[str, Any]) -> dict[str, int]:
-    """Model (hex) to tokens per block, from the ``by_namespace`` rows that carry a
-    ``block_size``; a model whose namespaces disagree is left out (unknown)."""
+    """Model (hex) to tokens per block (= per position), from the ``by_namespace`` rows that carry a
+    ``block_size``. A hybrid model's group namespaces can carry different sizes (window groups 4,
+    full attention 64): the chain, and so a position, is cut at the largest, which the smaller ones
+    pack into; a model whose sizes do not divide into the largest is left out (unknown)."""
     seen: dict[str, set[int]] = {}
     for raw in _map(stats.get("by_namespace")).values():
         ns = _map(raw)
         model, bs = ns.get("model"), ns.get("block_size")
         if isinstance(model, str) and isinstance(bs, int) and not isinstance(bs, bool) and bs > 0:
             seen.setdefault(model, set()).add(bs)
-    return {m: next(iter(v)) for m, v in seen.items() if len(v) == 1}
+    return {m: max(v) for m, v in seen.items() if all(max(v) % x == 0 for x in v)}
 
 
 def _depth_tokens(depth: Any, block: int | None) -> int | None:

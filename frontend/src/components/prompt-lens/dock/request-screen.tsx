@@ -35,6 +35,8 @@
 // The pop-up (⤢) fetches the whole section itself and does not write it back
 // to the store (see the Task 13 report: the boxes keep the dock's tail).
 
+import { ServedBadge } from "./served-badge";
+import type { ServedRow } from "@/lib/prompt-lens/served";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { PromptMsg } from "@/lib/prompt-lens/events";
@@ -67,6 +69,8 @@ export interface RequestScreenProps {
   /** Key scope: an admin set this key to keep captures (GET /api/me/key
    *  `keep_captures`), so the privacy line says they are on disk (G-R14). */
   keepsCaptures?: boolean;
+  /** Admin: where this request's prompt came from (the KV store's tiers), once its history row exists. */
+  served?: ServedRow;
 }
 
 /** Lines of a tool result shown in the box (the pop-up shows it whole). */
@@ -162,7 +166,7 @@ const CARET =
 
 // ---------------------------------------------------------------------------
 
-export function RequestScreen({ request: r, scope, phone, collapse, onBack, keepsCaptures = false }: RequestScreenProps) {
+export function RequestScreen({ request: r, scope, phone, collapse, onBack, keepsCaptures = false, served }: RequestScreenProps) {
   const [isCollapsed, setCollapsed] = collapse;
   const isKey = scope === "key";
   const ended = r.endedTs !== null;
@@ -412,7 +416,7 @@ export function RequestScreen({ request: r, scope, phone, collapse, onBack, keep
           })}
         </div>
       )}
-      <Usage r={r} isKey={isKey} phone={phone} />
+      <Usage r={r} isKey={isKey} phone={phone} served={isKey ? undefined : served} />
     </>
   );
 
@@ -643,7 +647,7 @@ function rowKey(r: RequestView, msg: string): string | null {
 // ---------------------------------------------------------------------------
 // Usage
 
-function Usage({ r, isKey, phone }: { r: RequestView; isKey: boolean; phone: boolean }) {
+function Usage({ r, isKey, phone, served }: { r: RequestView; isKey: boolean; phone: boolean; served?: ServedRow }) {
   const e = r.end;
   const items: [string, string][] = [];
   if (e) {
@@ -698,6 +702,12 @@ function Usage({ r, isKey, phone }: { r: RequestView; isKey: boolean; phone: boo
           <p className="m-0 text-[12px] italic text-chat-dim">Filled in when the stream ends (the engine&apos;s own usage frame).</p>
         )}
       </div>
+      {e && served && (
+        <div data-testid="usage-served" className="mt-2 flex min-w-0 items-center gap-2 text-[12px]">
+          <span className="flex-none text-[10px] uppercase tracking-[.06em] text-chat-dim">prompt came from</span>
+          <ServedBadge row={served} className="min-w-0 text-chat-fg" />
+        </div>
+      )}
     </section>
   );
 }

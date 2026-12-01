@@ -804,18 +804,18 @@ def test_hello_answers_while_every_worker_thread_is_busy(running: Running) -> No
     import concurrent.futures
 
     gate = threading.Event()
-    real = running.store.lookup
+    real = running.store.pop_hits
 
-    def stuck(ns_id: bytes, keys: list[bytes]) -> int:
+    def stuck(tag: str) -> Any:
         gate.wait(10)
-        return real(ns_id, keys)
+        return real(tag)
 
-    running.store.lookup = stuck  # type: ignore[method-assign]
+    running.store.pop_hits = stuck  # type: ignore[method-assign]
     pool = concurrent.futures.ThreadPoolExecutor(64)
     try:
         c = Client(running.sock, timeout_s=15.0)
-        busy = [pool.submit(c.lookup, b"\x00" * 32, [_k("a")]) for _ in range(48)]
-        time.sleep(0.3)  # the daemon's default executor is now full of stuck lookups
+        busy = [pool.submit(c.pop_hits, "t") for _ in range(48)]
+        time.sleep(0.3)  # the daemon's default executor is now full of stuck calls
         t0 = time.monotonic()
         assert Client(running.sock, timeout_s=2.0).hello() is not None
         assert time.monotonic() - t0 < 1.0

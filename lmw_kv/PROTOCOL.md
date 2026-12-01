@@ -1,4 +1,4 @@
-# LM Warden KV store protocol, version 1, minor 2
+# LM Warden KV store protocol, version 1, minor 6
 
 The KV store daemon (`python -m lmw_kv.daemon`) keeps KV-cache blocks in a RAM tier
 (a shared-memory file) and an encrypted NVMe tier. Any inference engine can talk to
@@ -17,6 +17,25 @@ backward compatible:
   still works against this daemon, and its extra fields change nothing.
 - An op a daemon does not know is answered `unknown_op`. An adapter that needs a minor 1
   op checks `minor >= 1` first, or treats `unknown_op` like any failed call (fail open).
+
+Minor 5 adds **binary request frames** (see "Binary frames") with four ops, `lookup_many`,
+`begin_saves`, `commit_saves` and `abort_saves`: all the saves of one engine step in one
+call, and all the lookups of one request in one call, with keys as raw bytes instead of hex
+in JSON. Every JSON op of the earlier minors still works, on the same connection. An
+adapter that wants the frames checks `minor >= 5` first and **never sends a frame to a
+daemon that did not announce it**: an older daemon reads lines, and would read a frame as
+several lines of garbage. The reference client asks `hello` on each new connection before
+its first frame and answers "failed" (no cache) when the daemon is older. LM Warden's vLLM
+connector needs the frames: with an older daemon it logs once and stays off. An older
+adapter needs nothing: it keeps speaking JSON lines to a minor 5 daemon.
+
+Minor 6 adds the **load-or-recompute cost model**: `lookup_many` replies also carry the
+tier of each stored prefix (`tiers`) and the daemon's learned cost model (`cost`), and two
+ops feed and report it, `calib_sample` and `record_decision`. Loading a prefix from RAM or
+NVMe is not always faster than recomputing it on the GPU; the connector uses the reply to
+load only what wins. Backward compatible both ways: an older daemon sends neither field
+(tier unknown: the connector loads the whole stored prefix, as before), and an older
+connector ignores them.
 
 Minor 3 adds the op `reclaim_nvme` (and the reply fields `freed` and `nvme_used`). An
 adapter that needs it checks `minor >= 3`, or treats `unknown_op` like any failed call.
@@ -52,6 +71,8 @@ ops `release_owner`, `retire_scopes` and `set_policy`; and the accounting maps i
   turns NVMe on when it gets it.
 - One JSON object per line, UTF-8, terminated by `\n`, in each direction. A line is
   at most 8 MiB (the daemon closes the connection on a longer one).
+- From minor 5 a request may instead be a binary frame (see "Binary frames"); its reply
+  is a JSON line like any other.
 - A connection is a strictly ordered conversation: send a request, read its reply.
   The daemon answers the requests of one connection in order and may serve many
   connections at once. Do not pipeline more than you can match by `id`.
@@ -300,6 +321,11 @@ registers again.
 Request: `ns`, `keys` (list of hex). Reply: `n`, the number of leading keys stored
 (RAM or NVMe). Blocks still being saved do not count. An unknown namespace gives 0.
 
+`lookup` takes no lock in the daemon and reads no disk: it is answered from the in-memory
+indexes on the daemon's event loop, so it does not wait behind saves, evictions or NVMe
+writes. Its answer is a snapshot (a block may land or leave while the keys are walked);
+`begin_load` decides and may return fewer blocks.
+
 ### `begin_save`
 Request: `ns`, `key`, `parent` (the previous block's key, or the root key), `scope`,
 and optionally (minor 1) `tenant` (16 bytes, default empty), `scope_tag` (16 bytes,
@@ -362,6 +388,22 @@ optionally (minor 1) `tenant` (16 bytes, default empty).
 Reply: `{}`. Adds to the running totals kept for `tag`. The daemon keeps the most
 recent 10 000 tags. The tokens are also added to the tenant's totals in `stats`.
 
+### `calib_sample` (minor 6)
+Request: `kind` (`"compute"`, `"ram"` or `"nvme"`), `tokens` (int), `seconds` (number).
+Reply: `recorded` (bool; false for a sample that is too small, too slow or of an unknown
+kind). One data point for the cost model: `compute` is a GPU prefill of `tokens` that took
+`seconds`. The daemon also learns the load lines itself, from `record_hits`: a load of one
+tier is a sample of it, and a mixed load gives NVMe what the RAM line leaves of its time.
+Each line is a Theil-Sen fit over its latest 96 samples, from 8 samples on; before that it
+is a default (the d5 measurements on the latency-fixed daemon, RAM a guess). Only loads that completed are samples. The window is kept in `calib.json` in the
+NVMe directory (`LMW_KV_CALIB_PATH` overrides; with no NVMe tier and no override it is in
+memory only), written at most every 30 s.
+
+### `record_decision` (minor 6)
+Request: `loaded_ram`, `loaded_nvme`, `skipped_ram`, `skipped_nvme` (tokens), `why`
+(string, optional). Reply: `{}`. Counts what the connector decided for one request (it
+sends it when something was skipped); `stats.calibration` shows the totals and the last 50.
+
 ### `pop_hits`
 Request: `tag`. Reply: `hits`: `{"ram_tokens", "nvme_tokens", "load_s"}`, or `{}` (an
 empty object) when nothing was recorded for `tag`. The tag is forgotten. A client tells
@@ -370,7 +412,10 @@ revision replied `null` for nothing recorded, which a client reads as `{}`.
 
 ### `stats`
 Reply: `stats`: `ram_bytes`, `ram_used`, `nvme_used`, `nvme_enabled`, `blocks`,
-`evictions`, `nvme_evictions`. `nvme_used` is the bytes of the segment files on disk
+`evictions`, `nvme_evictions`, and (minor 6) `calibration`: `tiers.{ram,nvme,compute}` each
+`{a, b, samples, samples_total, fitted, break_even_tokens}` (`break_even_tokens`, for a
+load tier: the fewest tokens above which loading beats recomputing, null when never),
+`skipped.{ram,nvme}` `{decisions, tokens}`, `loaded`, and `recent` decisions. `nvme_used` is the bytes of the segment files on disk
 (what the NVMe cap limits), not the live payload.
 
 Minor 1 adds (byte counts are RAM slot bytes and NVMe record bytes on disk; tenants,
@@ -437,7 +482,9 @@ models and namespaces are hex):
   keeps every count.
 - `by_namespace`: namespace id to `model`, `role`, `rank`, `owners` (owner to its
   `nvme` flag), `live` (false once the last owner is released), `ram_bytes`,
-  `nvme_bytes`, and (minor 2) `staging` (boolean: the namespace is staging now).
+  `nvme_bytes`, and (minor 2) `staging` (boolean: the namespace is staging now) and
+  `block_size` (int: tokens per block of the namespace, so tokens per position; absent from
+  daemons before this field, 0 when unknown).
 - `reuse` (minor 2), store-wide: `reuse_persist_degraded` (boolean), `half_life_s`
   (21600, the decay half-life), `order` (`"lru"`: the victim order inside one pair) and,
   since `started_at`, `nvme_bytes_written` (record bytes that landed on NVMe) and
@@ -581,6 +628,65 @@ else 32 random bytes made when the daemon starts. A label is not a block key or 
 position key and cannot be matched to either. Rows carry no key, scope or scope tag,
 and labels are never logged.
 
+## Binary frames (minor 5)
+
+A binary request frame is, little-endian:
+
+| bytes | field |
+|---|---|
+| 1 | magic `0xB5` (a JSON line starts with `{`, so the first byte tells them apart) |
+| 1 | op code |
+| 4 | `id` (unsigned; echoed in the reply) |
+| 4 | payload length in bytes, at most 8 MiB (a longer one closes the connection) |
+| n | payload |
+
+The reply is a JSON line: `{"id": <id>, "ok": true, ...}` or `{"id": <id>, "ok": false,
+"error": "<code>: <message>"}`. An op code the daemon does not know is `unknown_op`; a
+payload that is too short, too long for its counts, or has a bad field is `bad_request`.
+Neither closes the connection. `lmw_kv/protocol.py` has the reference `pack_*` and
+`unpack_*` functions.
+
+### `lookup_many` (op code 1)
+Payload: `u16` number of queries, then per query: `ns` (32 bytes), `u32` number of keys,
+the keys (32 bytes each). A key count of `0xFFFFFFFF` means "the same keys as the query
+before" and is followed by no keys (the first query cannot use it): an engine that asks
+several namespaces about one prefix sends the prefix once.
+Reply: `counts`, a list with one int per query: what `lookup` answers for it. Like
+`lookup`, it takes no lock and reads no disk.
+
+Minor 6 adds to the reply: `tiers`, one list per query of five ints `[ram_lead,
+ram_blocks, nvme_blocks, ram_bytes, nvme_bytes]` for that query's stored prefix
+(`counts[i]` blocks): `ram_lead` is the leading run of blocks held in RAM, `ram_blocks`
+the blocks in RAM (a block on both tiers counts as RAM), `nvme_blocks` those only on NVMe,
+and the bytes are the namespace's payload per block times the blocks. And `cost`, the
+cost model: `{"ram": [a, b, fitted], "nvme": [a, b, fitted], "compute": [c, d, fitted]}`,
+seconds = `a + b * tokens` to load that tier's tokens, or to prefill them; `fitted` is 1 once
+the line has enough real samples and 0 while it is the built-in default (a reader may also
+get a flagless `[a, b]` pair: a fitted line). A connector skips a load on an unfitted line
+only when the load is tiny. A reader treats a missing,
+short or malformed `tiers` as "tier unknown" and a missing `cost` as the built-in defaults.
+
+### `begin_saves` (op code 2)
+Payload: `u16` number of blocks, then per block: `ns`, `key`, `parent`, `pos` (32 bytes
+each), `tenant`, `scope_tag` (16 bytes each), `depth` (`i32`; -1: not given), flags (`u8`:
+1 `tenant` given, 2 `scope_tag` given, 4 `pos` given; a field not given is sent as zero
+bytes and means what a missing field means in `begin_save`), the scope's length (`u8`)
+and the scope (0 to 255 bytes).
+Reply: `offsets`, a list with one entry per block, in order: what `begin_save` answers
+for it (an object group to byte offset, or `null`). The blocks are begun in order under
+one lock hold, so send a block after its parent: the parent check (`depth` above 0) sees
+the blocks begun earlier in the same frame. In a staging namespace the whole frame waits
+for room no longer than one `begin_save` would.
+
+### `commit_saves` (op code 3) and `abort_saves` (op code 4)
+Payload: `u16` number of blocks, then per block `ns` and `key` (32 bytes each).
+Reply: `{}`. `commit_save` or `abort_save` for each, in one lock hold.
+
+A step is: one `begin_saves`, write each granted block's payloads at its offsets, one
+`commit_saves` for the blocks written (and one `abort_saves` for any granted block that
+will not be written). The reference client sends at most 2048 blocks per frame and splits
+a larger step.
+
 ## Eviction
 
 Under `lru` (the default) the daemon evicts exactly as minor 0: the oldest evictable
@@ -630,7 +736,8 @@ The daemon is an optimisation. A client must treat a missing socket, a connectio
 error, a reply that does not arrive within its deadline, and `ok: false` as "no
 cache": lookups return 0, saves are dropped, the request proceeds as if the daemon
 did not exist. Keep the deadline short (tens of milliseconds for `lookup` and
-`begin_save`). `begin_load` may read every key from NVMe, so give it a deadline that
+`begin_save`). The same holds for a daemon of an older minor than the adapter needs: no
+cache, never an error and never a frame it cannot read. `begin_load` may read every key from NVMe, so give it a deadline that
 grows with the number of keys (the reference client allows 2 s plus 50 ms per key, at
 most 30 s). `register_ns` runs once per namespace when an engine starts; the
 reference client gives it 30 s and, after a timeout or connection error (not after

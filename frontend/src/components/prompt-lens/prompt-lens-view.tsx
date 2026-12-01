@@ -47,6 +47,7 @@ import { cn } from "@/lib/utils";
 import { FilterLine, type FilterOption, type FilterOptions } from "./dock/filter-line";
 import { RequestList, LIST_WIDTH_PX, listOrder } from "./dock/request-list";
 import { RequestScreen } from "./dock/request-screen";
+import { useServed } from "@/lib/prompt-lens/served";
 import { writeLensParams } from "./prompt-lens-page";
 import { SessionsView } from "./sessions/sessions-view";
 import { TrendsView } from "./trends/trends-view";
@@ -503,6 +504,12 @@ export function PromptLensView({
 
   // --- a kept capture opened: fetch it and its sections ----------------------
   const current = selected ? state.byId[selected] ?? null : null;
+  // Where each finished request's prompt came from (admin): the visible rows' history ids, newest first.
+  const servedIds = useMemo(
+    () => (scope === "admin" ? filtered.filter((r) => r.endedTs !== null && r.requestId).sort((a, b) => b.startedTs - a.startedTs).slice(0, 100).map((r) => r.requestId as string) : []),
+    [filtered, scope],
+  );
+  const served = useServed(scope === "admin", servedIds);
   const needsKept = current !== null && current.kept && !current.hasStart ? current.reqId : null;
   useEffect(() => {
     if (needsKept === null || fetched.current.has(needsKept)) return;
@@ -633,6 +640,7 @@ export function PromptLensView({
           phone={phone}
           collapse={collapse}
           keepsCaptures={keepsCaptures}
+          served={current.requestId ? served[current.requestId] : undefined}
           onBack={phone ? backToList : undefined}
         />
       </>
@@ -755,6 +763,7 @@ export function PromptLensView({
                 selected={selected}
                 onSelect={pick}
                 keyNames={scope === "admin" ? keyNames : undefined}
+                served={served}
               />
             </div>
           )}

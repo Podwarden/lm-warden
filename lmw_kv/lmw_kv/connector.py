@@ -56,9 +56,17 @@ from vllm.logger import init_logger
 from vllm.v1.kv_cache_interface import (
     AttentionSpec,
     MambaSpec,
-    UniformTypeKVCacheSpecs,
     group_kernel_blocks,
 )
+
+try:  # vLLM <= 0.33: one spec per group, per-layer specs inside a uniform wrapper
+    from vllm.v1.kv_cache_interface import UniformTypeKVCacheSpecs
+except ImportError:  # 0.34 nightlies (extensible KV cache): KVCacheGroup.kv_cache_specs per layer
+    UniformTypeKVCacheSpecs = None  # type: ignore[assignment,misc]
+try:
+    from vllm.v1.metrics.cache_hit_source import CacheHitSource
+except ImportError:
+    CacheHitSource = None  # type: ignore[assignment,misc]
 
 from lmw_kv import connector_logic as cl
 from lmw_kv.client import Client
@@ -78,6 +86,25 @@ if TYPE_CHECKING:
 # check after a load) never reached the engine log.
 logger = init_logger("vllm.lmw_kv.connector")
 
+# Async saves: pinned staging buffers per worker; a step whose saves do not fit one is
+# dropped (fail open: only a future cache miss). LMW_KV_SAVE_SYNC=1 restores the old
+# synchronous path.
+_STAGING_BUFS = int(os.environ.get("LMW_KV_STAGING_BUFS", "4"))
+# How long a step waits for a free staging buffer before dropping its saves. A dropped
+# step breaks the prefix chain (the daemon refuses a block whose parent is missing), so
+# every later block of that prompt is lost too: wait rather than drop.
+_STAGING_WAIT_S = float(os.environ.get("LMW_KV_STAGING_WAIT_S", "5"))
+_STAGING_MB = int(os.environ.get("LMW_KV_STAGING_MB", "256"))
+_SAVE_SYNC = os.environ.get("LMW_KV_SAVE_SYNC", "") == "1"
+# Lookups run inline on the scheduler thread with this deadline (was the client's 50 ms:
+# under load on d5, 7% of lookups took longer while the daemon was busy with saves, and
+# each was a silent miss; p99 was 323 ms). LMW_KV_LOOKUP_ASYNC=1 runs them on a thread
+# instead (answer "ask again" until done); it loaded nothing on the vLLM 0.34 nightly
+# in the d5 test, so it stays off by default.
+_LOOKUP_TIMEOUT_S = float(os.environ.get("LMW_KV_LOOKUP_TIMEOUT_S", "0.3"))
+_LOOKUP_ASYNC_S = float(os.environ.get("LMW_KV_LOOKUP_ASYNC_S", "1.0"))
+_LOOKUP_INLINE = os.environ.get("LMW_KV_LOOKUP_ASYNC", "") != "1"
+
 # Env vars that change the bytes of a KV block without changing the config we read.
 _LAYOUT_ENV = ("VLLM_KV_CACHE_LAYOUT", "VLLM_ATTENTION_BACKEND")
 
@@ -91,9 +118,48 @@ class LmwKVMeta(KVConnectorMetadata):
     plan: cl.StepPlan = field(default_factory=cl.StepPlan)
 
 
-def _block_lists(blocks: KVCacheBlocks) -> list[list[int | None]]:
-    """vLLM ``KVCacheBlocks`` -> per group, per position: block id, None for null."""
-    return [[None if b.is_null else b.block_id for b in gb] for gb in blocks.blocks]
+def _block_lists(
+    blocks: KVCacheBlocks, ratios: list[int] | None = None, keep: list[int] | None = None
+) -> list[list[Any]]:
+    """vLLM ``KVCacheBlocks`` -> per group, per position: block id, None for null.
+
+    A group whose own block is ``r`` times smaller than the connector's block (Inkling on
+    vLLM 0.34: 4-token sliding-window groups next to 64-token ones) gets one entry per
+    connector block: a tuple of its ``r`` physical ids (None where null), or None when
+    all ``r`` are null."""
+    out: list[list[Any]] = []
+    for gid, gb in enumerate(blocks.blocks):
+        ids = [None if b.is_null else b.block_id for b in gb]
+        r = ratios[gid] if ratios and gid < len(ratios) else 1
+        if r == 1:
+            out.append(ids)
+            continue
+        chunks = []
+        for i in range(0, len(ids), r):
+            c = tuple(ids[i : i + r]) + (None,) * max(0, i + r - len(ids))
+            k = keep[gid] if keep and gid < len(keep) else r
+            c = c[-k:]  # a windowed group needs only the last sub-blocks of each chunk
+            chunks.append(None if all(x is None for x in c) else c)
+        out.append(chunks)
+    return out
+
+
+def _group_specs(g: Any) -> dict[str, Any]:
+    """Layer name -> spec of one KV cache group, on either vLLM API."""
+    per = getattr(g, "kv_cache_specs", None)
+    if isinstance(per, dict):  # 0.34 nightly
+        return per
+    spec = g.kv_cache_spec
+    if UniformTypeKVCacheSpecs is not None and isinstance(spec, UniformTypeKVCacheSpecs):
+        return dict(spec.kv_cache_specs)
+    return {ln: spec for ln in g.layer_names}
+
+
+def _group_block_size(g: Any) -> int | None:
+    bs = getattr(g, "block_size", None)  # 0.34 nightly: the group's block table granularity
+    if bs is None:
+        bs = getattr(getattr(g, "kv_cache_spec", None), "block_size", None)
+    return None if bs is None else int(bs)
 
 
 def _page_round(n: int) -> int:
@@ -106,6 +172,9 @@ def _cuda_ok(rc: Any) -> bool:
 
 
 class LmwKVConnector(KVConnectorBase_V1, SupportsHMA):
+    if CacheHitSource is not None:
+        _cache_hit_source = getattr(CacheHitSource, "HOST", CacheHitSource.EXTERNAL_UNSPECIFIED)
+
     def __init__(
         self,
         vllm_config: VllmConfig,
@@ -119,6 +188,8 @@ class LmwKVConnector(KVConnectorBase_V1, SupportsHMA):
         self._model_ns: Namespace | None = None
         self._model = b""  # model tag: owner and resolved revision
         self._groups: list[cl.GroupDesc] = []
+        self._ratios: list[int] = []
+        self._keep: list[int] = []
         self._block_size = 0
         self._sched: cl.SchedulerLogic | None = None
         # worker side
@@ -143,6 +214,15 @@ class LmwKVConnector(KVConnectorBase_V1, SupportsHMA):
         # The next load window's begin_load runs here, on its own daemon connection,
         # while the loader thread copies the current one.
         self._prefetch: ThreadPoolExecutor | None = None
+        # async saves (worker side)
+        self._save_stream: torch.cuda.Stream | None = None
+        self._save_done: torch.cuda.Event | None = (
+            None  # the last staged copy; the next step waits on it
+        )
+        self._staging_free: queue.Queue[torch.Tensor] = queue.Queue()
+        self._save_jobs: queue.Queue[Any] = queue.Queue()
+        self._saver: threading.Thread | None = None
+        self._saves_dropped = 0
         try:
             self._setup(vllm_config, kv_cache_config)
         except _Off as exc:
@@ -170,6 +250,19 @@ class LmwKVConnector(KVConnectorBase_V1, SupportsHMA):
         self._block_size, self._groups, self._model_ns = self._namespace(
             vllm_config, kv_cache_config, cfg
         )
+        self._ratios = [
+            max(1, self._block_size // (_group_block_size(g) or self._block_size))
+            for g in kv_cache_config.kv_cache_groups
+        ]
+        # Sub-blocks kept per connector block: all of them, except for a windowed group,
+        # which needs only enough trailing ones to cover its window (plus one).
+        self._keep = []
+        for g, d, r in zip(
+            kv_cache_config.kv_cache_groups, self._groups, self._ratios, strict=True
+        ):
+            gbs = _group_block_size(g) or self._block_size
+            k = r if d.window_tokens <= 0 else min(r, -(-d.window_tokens // gbs) + 1)
+            self._keep.append(k)
         try:
             self._model = model_tag(cfg.owner, self._model_ns.revision_sha)
         except ValueError as exc:
@@ -180,20 +273,27 @@ class LmwKVConnector(KVConnectorBase_V1, SupportsHMA):
             store_ids = {
                 g.gid: namespace_id(cl.store_namespace(self._model_ns, g, 0)) for g in self._groups
             }
+            # Lookups run off the scheduler thread with a generous deadline (1 s): a
+            # daemon busy with saves answered 7% of lookups past the inline 50 ms
+            # deadline on d5, and each of those was a silent miss.
+            slow = Client(cfg.socket, timeout_s=_LOOKUP_ASYNC_S) if not _LOOKUP_INLINE else None
             self._sched = cl.SchedulerLogic(
-                self._client,
+                Client(cfg.socket, timeout_s=_LOOKUP_TIMEOUT_S),
                 secret,
                 cfg,
                 namespace_id(self._model_ns),
                 self._groups,
                 store_ids,
                 self._block_size,
+                async_lookup=None if slow is None else slow.lookup,
+                async_max_s=_LOOKUP_ASYNC_S,
             )
             logger.info(
-                "LM Warden KV store on: block size %d, %d groups, tiers %s",
+                "LM Warden KV store on: block size %d, %d groups, tiers %s, windows %s",
                 self._block_size,
                 len(self._groups),
                 cfg.tiers,
+                [(g.gid, g.window_tokens) for g in self._groups if g.window_tokens],
             )
 
     @staticmethod
@@ -203,21 +303,40 @@ class LmwKVConnector(KVConnectorBase_V1, SupportsHMA):
         mc = vllm_config.model_config
         cc = vllm_config.cache_config
         pc = vllm_config.parallel_config
-        bs = int(cc.block_size)
+        # The block size requests are allocated in: every group's own block size on
+        # 0.34 nightlies (cache_config.block_size can be a smaller kernel block, e.g.
+        # Inkling: 4 against 64), else cache_config.block_size.
+        sizes = {_group_block_size(g) for g in kv_cache_config.kv_cache_groups} - {None}
+        if sizes and all(max(sizes) % s == 0 for s in sizes):
+            sizes = {max(sizes)}  # smaller groups are packed: see _block_lists
+        if len(sizes) > 1:
+            raise _Off(f"KV cache groups have different block sizes {sorted(sizes)}")
+        bs = sizes.pop() if sizes else int(cc.block_size)
         groups = []
         for gid, g in enumerate(kv_cache_config.kv_cache_groups):
-            spec = g.kv_cache_spec
-            sbs = getattr(spec, "block_size", None)
-            if sbs is not None and int(sbs) != bs:
-                raise _Off(f"group {gid} block size {sbs} != cache_config.block_size {bs}")
+            specs = list(_group_specs(g).values())
+            if not specs:
+                raise _Off(f"group {gid} has no layers")
+            kinds = sorted({type(sp).__name__ for sp in specs})
+            is_win = "SlidingWindow" in str(getattr(g, "manager_config", ""))
+            wtok = int(getattr(g, "sliding_window_reach", 0) or 0) + 1 if is_win else 0
+            gbs = _group_block_size(g) or bs
+            r = max(1, bs // gbs)
+            keep = r if not is_win else min(r, -(-wtok // gbs) + 1)
             groups.append(
                 cl.GroupDesc(
                     gid=gid,
-                    kind=type(spec).__name__,
+                    kind="+".join(kinds) + (f"/w{wtok}k{keep}of{r}" if is_win else ""),
                     n_layers=len(g.layer_names),
-                    page_bytes=int(getattr(spec, "page_size_bytes", 0) or 0),
-                    is_state=isinstance(spec, MambaSpec),
+                    page_bytes=sum(int(getattr(sp, "page_size_bytes", 0) or 0) for sp in specs),
+                    is_state=all(isinstance(sp, MambaSpec) for sp in specs),
                     eagle=bool(getattr(g, "is_eagle_group", False)),
+                    window="SlidingWindow" in str(getattr(g, "manager_config", "")),
+                    window_tokens=(
+                        int(getattr(g, "sliding_window_reach", 0) or 0) + 1
+                        if "SlidingWindow" in str(getattr(g, "manager_config", ""))
+                        else 0
+                    ),
                 )
             )
         if not groups:
@@ -253,7 +372,7 @@ class LmwKVConnector(KVConnectorBase_V1, SupportsHMA):
     # ------------------------------------------------------- scheduler side
     def get_num_new_matched_tokens(
         self, request: Request, num_computed_tokens: int
-    ) -> tuple[int, bool]:
+    ) -> tuple[int | None, bool]:
         if self._sched is None:
             return 0, False
         try:
@@ -277,7 +396,7 @@ class LmwKVConnector(KVConnectorBase_V1, SupportsHMA):
         if self._sched is None or num_external_tokens == 0:
             return
         try:
-            lists = _block_lists(blocks)
+            lists = _block_lists(blocks, self._ratios, self._keep)
         except Exception as exc:
             logger.error("LM Warden KV: cannot read allocated blocks: %r", exc)
             lists = []  # the job is doomed: every planned block is missing
@@ -308,7 +427,14 @@ class LmwKVConnector(KVConnectorBase_V1, SupportsHMA):
         mgr = getattr(self, "_kv_cache_manager", None)
         if mgr is None:
             return None
-        return _block_lists(mgr.get_blocks(req_id))
+        return _block_lists(mgr.get_blocks(req_id), self._ratios, self._keep)
+
+    def get_loaded_kv_cache_group_ids(self, request: Request) -> tuple[int, ...]:
+        # A load restores every group the store saved (attention and state), not only
+        # the prefix-cacheable ones vLLM 0.34 assumes by default.
+        cfg = self._kv_cache_config
+        ids = getattr(cfg, "transfer_group_ids", None)
+        return tuple(ids) if ids is not None else tuple(range(len(cfg.kv_cache_groups)))
 
     def request_finished(
         self, request: Request, block_ids: list[int]
@@ -345,14 +471,13 @@ class LmwKVConnector(KVConnectorBase_V1, SupportsHMA):
             self._rank = 0
         nb = self._kv_cache_config.num_blocks
         for g, vg in zip(self._groups, self._kv_cache_config.kv_cache_groups, strict=True):
-            spec = vg.kv_cache_spec
-            per_layer = spec.kv_cache_specs if isinstance(spec, UniformTypeKVCacheSpecs) else {}
+            per_layer = _group_specs(vg)
             views = []
             for ln in vg.layer_names:
                 t = kv_caches[ln]
                 if isinstance(t, list | tuple):
                     t = t[0]
-                lspec = per_layer.get(ln, spec)
+                lspec = per_layer[ln]
                 page = lspec.page_size_bytes
                 ref = group_kernel_blocks(t, nb)
                 es = ref.element_size()
@@ -364,7 +489,8 @@ class LmwKVConnector(KVConnectorBase_V1, SupportsHMA):
             if not views:
                 raise _Off(f"group {g.gid} has no layers")
             self._views[g.gid] = views
-            self._sizes[g.gid] = sum(int(v.shape[1]) for v in views)
+            k = self._keep[g.gid] if g.gid < len(self._keep) else 1
+            self._sizes[g.gid] = k * sum(int(v.shape[1]) for v in views)
             self._names[g.gid] = cl.store_group_name(g, self._rank)
             self._device = views[0].device
         namespaces = [
@@ -391,6 +517,11 @@ class LmwKVConnector(KVConnectorBase_V1, SupportsHMA):
             )
         except cl.SetupError as exc:
             raise _Off(str(exc)) from None
+        if not cl.store_speaks(self._hello):
+            raise _Off(
+                "the KV store daemon is older than this connector (it needs protocol 1 "
+                f"minor {cl.BATCH_MIN_MINOR}, the daemon has minor {self._hello.get('minor', 0)})"
+            )
         if not cl.store_supports(self._cfg.tiers, self._hello):
             raise _Off("the daemon is too old for disk-only")
         block_bytes = max(_page_round(s) for s in self._sizes.values())
@@ -398,6 +529,22 @@ class LmwKVConnector(KVConnectorBase_V1, SupportsHMA):
             self._limit, block_bytes, self._model_ns.tp * self._model_ns.pp
         )
         self._prefetch = ThreadPoolExecutor(1, thread_name_prefix="lmw-kv-prefetch")
+        if not _SAVE_SYNC:
+            try:
+                self._save_stream = torch.cuda.Stream(device=self._device)
+                for _ in range(max(1, _STAGING_BUFS)):
+                    self._staging_free.put(
+                        torch.empty(_STAGING_MB << 20, dtype=torch.int8, pin_memory=True)
+                    )
+                self._saver = threading.Thread(
+                    target=self._save_loop, name="lmw-kv-save", daemon=True
+                )
+                self._saver.start()
+            except Exception as exc:  # fall back to synchronous saves
+                logger.warning(
+                    "LM Warden KV: async saves unavailable (%r); saving synchronously", exc
+                )
+                self._save_stream = None
         self._loader = threading.Thread(target=self._load_loop, name="lmw-kv-load", daemon=True)
         self._loader.start()
         self._ready = True
@@ -448,19 +595,23 @@ class LmwKVConnector(KVConnectorBase_V1, SupportsHMA):
             return False
         return (st.st_dev, st.st_ino) == self._ram_id
 
-    def _copy_in(self, gid: int, block_id: int, off: int) -> None:
+    def _copy_in(self, gid: int, block_id: Any, off: int) -> None:
         assert self._host is not None
-        for v in self._views[gid]:
-            n = v.shape[1]
-            v[block_id].copy_(self._host[off : off + n], non_blocking=True)
-            off += n
+        for bid in block_id if isinstance(block_id, tuple) else (block_id,):
+            for v in self._views[gid]:
+                n = v.shape[1]
+                if bid is not None:
+                    v[bid].copy_(self._host[off : off + n], non_blocking=True)
+                off += n
 
-    def _copy_out(self, gid: int, block_id: int, off: int) -> None:
+    def _copy_out(self, gid: int, block_id: Any, off: int) -> None:
         assert self._host is not None
-        for v in self._views[gid]:
-            n = v.shape[1]
-            self._host[off : off + n].copy_(v[block_id], non_blocking=True)
-            off += n
+        for bid in block_id if isinstance(block_id, tuple) else (block_id,):
+            for v in self._views[gid]:
+                n = v.shape[1]
+                if bid is not None:
+                    self._host[off : off + n].copy_(v[bid], non_blocking=True)
+                off += n
 
     def _load_loop(self) -> None:
         cl.serve_loads(
@@ -470,6 +621,7 @@ class LmwKVConnector(KVConnectorBase_V1, SupportsHMA):
             self._run_load,
             self._record_hits,
             lambda exc: self._off(f"the loader thread cannot start: {exc!r}"),
+            self._record_failed,
         )
 
     def _loader_setup(self) -> torch.cuda.Stream:
@@ -504,7 +656,13 @@ class LmwKVConnector(KVConnectorBase_V1, SupportsHMA):
         if self._client is not None:
             cl.record_load_hits(self._client, job, nvme, elapsed, self._block_size, self._rank)
 
+    def _record_failed(self, job: cl.LoadJob, elapsed: float) -> None:
+        """Rank 0 records a failed load, so the turn's tiers are known (nothing loaded)."""
+        if self._client is not None:
+            cl.record_failed_load(self._client, job, elapsed, self._rank)
+
     def start_load_kv(self, forward_context: ForwardContext, **kwargs: Any) -> None:
+        self._wait_staged()
         if not self.has_connector_metadata():
             return
         meta = self._get_connector_metadata()
@@ -534,6 +692,94 @@ class LmwKVConnector(KVConnectorBase_V1, SupportsHMA):
     ) -> None:
         return
 
+    def _wait_staged(self) -> None:
+        """GPU-side wait: this step's kernels run after the last staged save copy, so a
+        block freed and reused by vLLM is never overwritten while it is being copied."""
+        ev = self._save_done
+        if ev is not None:
+            try:
+                torch.cuda.current_stream().wait_event(ev)
+            except Exception:
+                pass
+
+    def _stage_saves(self, saves: list[Any]) -> bool:
+        """Copy this step's blocks GPU -> a pinned staging buffer on the save stream
+        (after this step's forward, without stopping the CPU) and hand the commit to the
+        save thread. False when the async path is off; True when handled or dropped."""
+        if self._save_stream is None or self._saver is None or not self._saver.is_alive():
+            return False
+        need = sum(self._sizes[sv.gid] for sv in saves)
+        if need > (_STAGING_MB << 20):
+            return False  # too big for a staging buffer: the synchronous path takes it
+        try:
+            buf = self._staging_free.get(timeout=_STAGING_WAIT_S)
+        except queue.Empty:
+            self._saves_dropped += 1
+            if self._saves_dropped in (1, 10, 100) or self._saves_dropped % 1000 == 0:
+                logger.warning(
+                    "LM Warden KV: saves dropped, staging busy (%d so far)", self._saves_dropped
+                )
+            return True
+        fwd = torch.cuda.Event()
+        fwd.record()  # after this step's forward on the compute stream
+        offsets: dict[tuple[int, Any], int] = {}
+        off = 0
+        with torch.cuda.stream(self._save_stream):
+            self._save_stream.wait_event(fwd)
+            for sv in saves:
+                key = (sv.gid, sv.block_id)
+                if key in offsets:
+                    continue
+                offsets[key] = off
+                for bid in sv.block_id if isinstance(sv.block_id, tuple) else (sv.block_id,):
+                    for v in self._views[sv.gid]:
+                        n = v.shape[1]
+                        if bid is not None:
+                            buf[off : off + n].copy_(v[bid], non_blocking=True)
+                        off += n
+            done = torch.cuda.Event()
+            done.record(self._save_stream)
+        self._save_done = done
+        self._save_jobs.put((saves, buf, offsets, done))
+        return True
+
+    def _save_loop(self) -> None:
+        while True:
+            job = self._save_jobs.get()
+            if job is None:
+                return
+            saves, buf, offsets, done = job
+            try:
+                done.synchronize()  # the staged bytes are in host memory
+                assert self._host is not None and self._client is not None
+
+                def copy(
+                    gid: int, block_id: Any, off: int, _b: torch.Tensor = buf, _o: dict = offsets
+                ) -> None:
+                    src = _o.get((gid, block_id))
+                    if src is None:
+                        return
+                    n = self._sizes[gid]
+                    self._host[off : off + n].copy_(_b[src : src + n])
+
+                cl.run_saves(
+                    self._client,
+                    saves,
+                    self._ns_ids,
+                    self._names,
+                    self._sizes,
+                    self._limit,
+                    copy,
+                    lambda: None,
+                    self._same_file,
+                )
+            except Exception as exc:  # fail open
+                logger.warning("LM Warden KV async save failed: %r", exc)
+            finally:
+                self._staging_free.put(buf)
+            if not self._same_file():
+                self._off("the daemon restarted; restart the engine to use the KV store again")
+
     def wait_for_save(self) -> None:
         if not self._ready or not self.has_connector_metadata():
             return
@@ -541,6 +787,11 @@ class LmwKVConnector(KVConnectorBase_V1, SupportsHMA):
         if not isinstance(meta, LmwKVMeta) or not meta.plan.saves:
             return
         assert self._client is not None
+        try:
+            if self._stage_saves(list(meta.plan.saves)):
+                return
+        except Exception as exc:  # fail open: try the synchronous path
+            logger.warning("LM Warden KV: staging failed (%r); saving synchronously", exc)
         try:
             torch.cuda.synchronize()  # this step's forward has written the blocks
             cl.run_saves(
@@ -561,6 +812,10 @@ class LmwKVConnector(KVConnectorBase_V1, SupportsHMA):
 
     def shutdown(self) -> None:
         self._ready = False
+        if self._saver is not None:
+            self._save_jobs.put(None)
+            self._saver.join(timeout=5)
+            self._saver = None
         if self._loader is not None:
             self._jobs.put(None)
             self._loader.join(timeout=5)

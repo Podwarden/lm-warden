@@ -217,6 +217,8 @@ def test_a_ram_block_whose_child_is_on_nvme_is_not_a_leaf(
     monkeypatch.setattr(s._queue, "put_nowait", full_once)
     p, c = _k("p"), _k("c")
     assert _save(s, ns_id, p, X)
+    with s._cond:
+        s._late.clear()  # and it is not written later either (as if the queue stayed full)
     s.flush()
     assert _save(s, ns_id, c, X, parent=p)
     s.flush()

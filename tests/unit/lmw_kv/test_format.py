@@ -111,6 +111,22 @@ def test_segment_rolls_over(tmp_path: Path) -> None:
         assert read_record(tmp_path, loc, KEY, _k(i), "full") == bytes([i]) * 100
 
 
+def test_rolling_to_a_new_segment_does_not_flush_the_device(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A flush per segment stalled every other write to the disk; only ``close`` flushes."""
+    synced: list[int] = []
+    real = os.fsync
+    monkeypatch.setattr(os, "fsync", lambda fd: (synced.append(fd), real(fd))[1])
+    w = SegmentWriter(tmp_path, NS_A, KEY, segment_bytes=300)
+    locs = [w.append(_k(i), "full", bytes([i]) * 100) for i in range(1, 6)]
+    assert len({loc.segment for loc in locs}) > 2 and synced == []
+    for i, loc in enumerate(locs, start=1):  # every record of the rolled segments reads back
+        assert read_record(tmp_path, loc, KEY, _k(i), "full") == bytes([i]) * 100
+    w.close()
+    assert len(synced) == 1
+
+
 def test_reopen_continues_with_new_segment(tmp_path: Path) -> None:
     w = SegmentWriter(tmp_path, NS_A, KEY)
     loc1 = w.append(_k(1), "full", b"one")

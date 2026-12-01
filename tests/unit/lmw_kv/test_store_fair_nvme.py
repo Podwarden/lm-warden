@@ -279,6 +279,7 @@ def test_position_drop_spans_namespaces(
     assert s2.lookup(na, a_keys) == 0
     assert s2.lookup(ns_state, s_keys) == 0
     assert _on_nvme(s2, ns_state, s_keys) == 0
+    s2.flush()  # the manifests follow the index (the journal)
     m = s2._manifests[ns_state]
     assert all(m.get(ns_state, key) == [] for key in s_keys)
 
@@ -391,11 +392,11 @@ def test_no_leaf_or_table_scan_under_lock(
         _w(s, na, key, (X, Y)[i % 2], parent=parent)  # short chains: descendants to follow
         parent = ROOT if i % 3 == 2 else key
         i += 1
-    assert calls["reclaim"] >= 100
+    assert calls["reclaim"] >= 100 and calls["plan"] >= 100
     assert calls["iter_blocks"] == 0
     assert outside == []
-    assert calls["keys_in_segment"] <= calls["plan"]
-    assert calls["children"] > 0  # the prefix-closure walk did run, inside _plan_reclaim
+    # The plan and its prefix-closure walk read the in-memory index: no SQLite at all.
+    assert calls["keys_in_segment"] == 0 and calls["children"] == 0
 
 
 def test_nvme_child_count_matches_the_manifest(
@@ -655,3 +656,103 @@ def test_capped_scan_moves_on_to_the_next_slice(
     assert _on_nvme(s, ns_id, [_k("c-new2")]) == 1  # segment 3 went
     assert _on_nvme(s, ns_id, [k for k, _ in keys[2]]) == 0
     assert _on_nvme(s, ns_id, [k for si in (0, 1, 3) for k, _ in keys[si]]) == 12
+
+
+# ---- the d5 office run: a few dead records must not outrank older live data --------------
+
+
+def test_a_few_dropped_records_do_not_put_a_segment_ahead_of_an_older_live_one(
+    tmp_path: Path,
+    opened: list[Store | Conn],  # noqa: F811
+) -> None:
+    """Dropping one record of a newer segment (a peer or descendant left) used to make it
+    the best victim: the lexicographic score put any dead byte ahead of age. Under a flood
+    that eats the newest data, position by position through the peers, while days-old
+    segments (no dead bytes) stay forever (office run on d5: 94 % of the NVMe was older than
+    the run, 94 % of the run's own data was gone)."""
+    cfg = _cfg(tmp_path, segs=6)
+    s = _store(opened, cfg)
+    ns_id = _reg(s)
+    old = [_k(f"o{i}") for i in range(4)]  # segment 1: the oldest, all live
+    new = [_k(f"n{i}") for i in range(4)]  # segment 2: newer
+    for key in old:
+        _w(s, ns_id, key, X)
+    for key in new:
+        _w(s, ns_id, key, X)
+    for i in range(2):  # segment 3 is the writer's current one
+        _w(s, ns_id, _k(f"x{i}"), X)
+    with s._cond:
+        s._drop_nvme(ns_id, new[1])  # one record of segment 2 is garbage now
+        scores = {seg: s._segment_score(ns_id, seg) for (_, seg) in s._segs}
+        assert scores[2][0] == 0  # one garbage record in four is not "dead": not first in line
+        got = s._choose_segment(b"", 0)
+    assert got is not None and got[1] == 1  # the oldest, as plain age says
+
+
+def test_a_mostly_garbage_segment_is_still_reclaimed_first(
+    tmp_path: Path,
+    opened: list[Store | Conn],  # noqa: F811
+) -> None:
+    cfg = _cfg(tmp_path, segs=6)
+    s = _store(opened, cfg)
+    ns_id = _reg(s)
+    old = [_k(f"o{i}") for i in range(4)]
+    new = [_k(f"n{i}") for i in range(4)]
+    for key in old:
+        _w(s, ns_id, key, X)
+    for key in new:
+        _w(s, ns_id, key, X)
+    for i in range(2):
+        _w(s, ns_id, _k(f"x{i}"), X)
+    with s._cond:
+        for key in new[:3]:  # three of four records dropped: mostly garbage
+            s._drop_nvme(ns_id, key)
+        got = s._choose_segment(b"", 0)
+    assert got is not None and got[1] == 2
+
+
+def test_a_segment_is_as_young_as_its_newest_use(
+    tmp_path: Path,
+    opened: list[Store | Conn],  # noqa: F811
+) -> None:
+    """The old segments of a chain still being loaded are not the first to go."""
+    clock = _Clock()
+    cfg = _cfg(tmp_path, segs=6, clock=clock)
+    s = _store(opened, cfg)
+    ns_id = _reg(s)
+    old = [_k(f"o{i}") for i in range(4)]
+    new = [_k(f"n{i}") for i in range(4)]
+    for key in old:
+        clock.now += 1
+        _w(s, ns_id, key, X)
+    clock.now += 100
+    for key in new:
+        clock.now += 1
+        _w(s, ns_id, key, X)
+    for i in range(2):
+        _w(s, ns_id, _k(f"x{i}"), X)
+    with s._cond:
+        before = s._choose_segment(b"", 0)
+    assert before is not None and before[1] == 1
+    clock.now += 500
+    with s._cond:
+        for key in old:  # a load touches the old segment's records
+            s._nv_touch((ns_id, key), clock.now)
+        s._rank_dirty.update(s._segs)
+        after = s._choose_segment(b"", 0)
+    assert after is not None and after[1] == 2
+
+
+def test_reclaims_are_counted_with_their_reason_and_age(
+    tmp_path: Path,
+    opened: list[Store | Conn],  # noqa: F811
+) -> None:
+    cfg = _cfg(tmp_path, segs=3)
+    s = _store(opened, cfg)
+    ns_id = _reg(s)
+    for i in range(24):
+        _w(s, ns_id, _k(f"k{i}"), X)
+    got = s.stats()["reclaim"]
+    assert got["reclaims"] >= 3 and got["records_dropped"] >= 12
+    assert got["by_oldest"] + got.get("by_dead", 0) == got["reclaims"]
+    assert got.get("younger_by_over_10min", 0) == 0  # the oldest went each time

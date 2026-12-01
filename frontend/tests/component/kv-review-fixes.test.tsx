@@ -10,7 +10,6 @@ import { Mark, ModelIsolationList } from '@/components/kv/parts';
 import { KvWeightCard } from '@/components/kv/kv-store-section';
 import { TokenPromptCacheCard } from '@/components/kv/token-prompt-cache-card';
 import { CacheUseCard } from '@/components/kv/cache-use-card';
-import { KvUsagePanel } from '@/components/kv/kv-usage-panel';
 import { modelsForKey } from '@/lib/kv';
 import { KV_USAGE, WINDOWS } from './kv-fixtures';
 
@@ -86,15 +85,6 @@ describe('cache use table', () => {
     const { container } = render(<CacheUseCard windows={WINDOWS} />);
     expect(container.querySelector('tr[aria-selected]')).toBeNull();
     expect(screen.getByRole('button', { name: '24h' })).toHaveAttribute('aria-pressed', 'true');
-  });
-});
-
-describe('use against share bar', () => {
-  it('says the use, the share and whether it is over', () => {
-    render(<KvUsagePanel usage={KV_USAGE} models={{ 'm-qwen': { name: 'qwen3-235b-a22b' } }} storeOn />);
-    const bars = screen.getAllByRole('img', { name: /share/ });
-    expect(bars.length).toBeGreaterThan(0);
-    expect(bars.some((b) => /over its share/.test(b.getAttribute('aria-label') ?? ''))).toBe(true);
   });
 });
 

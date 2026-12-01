@@ -20,11 +20,13 @@ import socket
 import threading
 import time
 import weakref
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from typing import Any
 
+from lmw_kv import calib
 from lmw_kv import protocol as p
+from lmw_kv.calib import TieredCounts
 from lmw_kv.keys import Namespace
 
 log = logging.getLogger("lmw_kv.client")
@@ -52,7 +54,12 @@ SAVE_TIMEOUT_S = 2.0
 #: long (instead of ``RETRY_AFTER_S``): a hung daemon then costs the engine one save
 #: deadline every few seconds, not one per step.
 SAVE_RETRY_AFTER_S = 5.0
-_SAVE_OPS = frozenset({"begin_save", "commit_save", "abort_save"})
+_SAVE_OPS = frozenset(
+    {"begin_save", "commit_save", "abort_save", "begin_saves", "commit_saves", "abort_saves"}
+)
+#: Most blocks in one ``begin_saves``, ``commit_saves`` or ``abort_saves`` frame; a larger
+#: step is sent as several frames (each is one lock hold in the daemon).
+SAVE_BATCH = 2048
 
 #: ``reclaim_nvme``: the socket outlasts the daemon's own deadline (``deadline_s``) by this much.
 RECLAIM_MARGIN_S = 2.0
@@ -81,6 +88,9 @@ class _Conn:
         self._finalizer = weakref.finalize(self, _close_box, self._box)
         self.buf = b""
         self.retry_at = 0.0
+        #: the daemon's protocol minor as its ``hello`` on this connection said; None
+        #: until asked (binary frames are sent only to a daemon that announced them)
+        self.minor: int | None = None
 
     @property
     def sock(self) -> socket.socket | None:
@@ -92,6 +102,7 @@ class _Conn:
 
     def close(self) -> None:
         _close_box(self._box)
+        self.minor = None
 
 
 class Client:
@@ -193,6 +204,80 @@ class Client:
         n = r.get("n") if r else None
         return n if isinstance(n, int) and not isinstance(n, bool) else 0
 
+    def lookup_many(self, queries: Sequence[tuple[bytes, Sequence[bytes]]]) -> list[int] | None:
+        """``lookup`` for every (namespace id, keys) query in one call (minor 5, a binary
+        frame): the stored-prefix length of each, or None when the call failed or the
+        daemon is older. Queries that share one key list object send it once."""
+        if not queries:
+            return []
+        r = self._call_bin(p.BIN_LOOKUP_MANY, lambda: p.pack_lookup_many(queries))
+        counts = r.get("counts") if r else None
+        if (
+            not isinstance(counts, list)
+            or len(counts) != len(queries)
+            or not all(isinstance(n, int) and not isinstance(n, bool) for n in counts)
+        ):
+            return None
+        # minor 6 adds the tiers of each prefix and the daemon's cost model; an older
+        # daemon, or a malformed report, leaves them unknown (the plain list of counts)
+        out = TieredCounts(counts)
+        tiers = r.get("tiers") if r else None
+        if (
+            isinstance(tiers, list)
+            and len(tiers) == len(counts)
+            and all(
+                isinstance(t, list)
+                and len(t) == 5
+                and all(isinstance(x, int) and not isinstance(x, bool) and x >= 0 for x in t)
+                for t in tiers
+            )
+        ):
+            out.tiers = tiers
+            out.lines = calib.lines_from_params(r.get("cost") if r else None)
+        return out
+
+    def begin_saves(self, blocks: Sequence[dict[str, Any]]) -> list[dict[str, int] | None] | None:
+        """``begin_save`` for all the blocks of one engine step in one call (minor 5, a
+        binary frame). Each block is a dict of ``begin_save``'s arguments as bytes, with
+        ``ns`` for the namespace id (``depth`` an int or None). The reply has one entry
+        per block, in order: its offsets, or None (already stored, no slot, parent
+        missing). None for the whole call: it failed, the daemon is older, or a later
+        frame of a large step failed (the frames that had begun are aborted)."""
+        out: list[dict[str, int] | None] = []
+        for i in range(0, len(blocks), SAVE_BATCH):
+            part = blocks[i : i + SAVE_BATCH]
+            r = self._call_bin(
+                p.BIN_BEGIN_SAVES, lambda part=part: p.pack_begin_saves(part), self.save_timeout_s
+            )
+            offs = r.get("offsets") if r else None
+            if not isinstance(offs, list) or len(offs) != len(part):
+                begun = [(b["ns"], b["key"]) for b, o in zip(blocks, out, strict=False) if o]
+                if begun:
+                    self.abort_saves(begun)
+                return None
+            out.extend(o if isinstance(o, dict) else None for o in offs)
+        return out
+
+    def commit_saves(self, pairs: Sequence[tuple[bytes, bytes]]) -> bool | None:
+        """``commit_save`` for every (namespace id, key) in one call (minor 5); True when
+        the daemon took them all."""
+        return self._pairs(p.BIN_COMMIT_SAVES, pairs)
+
+    def abort_saves(self, pairs: Sequence[tuple[bytes, bytes]]) -> bool | None:
+        """``abort_save`` for every (namespace id, key) in one call (minor 5)."""
+        return self._pairs(p.BIN_ABORT_SAVES, pairs)
+
+    def _pairs(self, op: int, pairs: Sequence[tuple[bytes, bytes]]) -> bool | None:
+        ok: bool | None = True
+        for i in range(0, len(pairs), SAVE_BATCH):
+            part = pairs[i : i + SAVE_BATCH]
+            if (
+                self._call_bin(op, lambda part=part: p.pack_pairs(part), self.save_timeout_s)
+                is None
+            ):
+                ok = None  # the rest is still sent: each frame stands alone
+        return ok
+
     def begin_save(
         self,
         ns_id: bytes,
@@ -275,7 +360,10 @@ class Client:
         req: dict[str, Any] = {"op": "end_load", "handle": handle}
         if used is not None:
             req["used"] = used
-        r = self._call(req)
+        # The slow deadline: it runs on the loading thread and waits for the store lock.
+        # A timeout drops that thread's connection and holds its next load back for
+        # ``RETRY_AFTER_S``, which turns a slow reply into a failed load.
+        r = self._call(req, self.slow_timeout_s)
         return True if r is not None else None
 
     def record_hits(
@@ -295,6 +383,32 @@ class Client:
                 "nvme_tokens": nvme_tokens,
                 "load_s": load_s,
                 "tenant": tenant.hex(),
+            },
+            self.slow_timeout_s,  # as ``end_load``: the loading thread, behind the store lock
+        )
+        return True if r is not None else None
+
+    # ---- minor 6 (an older daemon answers unknown_op: None) ------------------------
+
+    def record_compute(self, tokens: int, seconds: float) -> bool | None:
+        """One prefill sample for the cost model: ``tokens`` computed in ``seconds``."""
+        r = self._call(
+            {"op": "calib_sample", "kind": "compute", "tokens": tokens, "seconds": seconds}
+        )
+        return bool(r.get("recorded")) if r else None
+
+    def record_decision(
+        self, loaded_ram: int, loaded_nvme: int, skipped_ram: int, skipped_nvme: int, why: str = ""
+    ) -> bool | None:
+        """Tell the daemon what the scheduler loaded and skipped (tokens) for one request."""
+        r = self._call(
+            {
+                "op": "record_decision",
+                "loaded_ram": loaded_ram,
+                "loaded_nvme": loaded_nvme,
+                "skipped_ram": skipped_ram,
+                "skipped_nvme": skipped_nvme,
+                "why": why,
             }
         )
         return True if r is not None else None
@@ -302,7 +416,10 @@ class Client:
     def pop_hits(self, tag: str) -> dict[str, Any] | None:
         """The hits recorded for ``tag`` (forgotten once read); ``{}`` when the daemon
         answered and nothing was recorded; None only when the call failed."""
-        r = self._call({"op": "pop_hits", "tag": tag})
+        # Read by LM Warden in a worker thread after the turn ends, so it may wait like the
+        # other calls on the loading threads. With the 50 ms hot-path deadline a daemon busy
+        # with saves made it time out, and the request's served tiers were recorded NULL.
+        r = self._call({"op": "pop_hits", "tag": tag}, self.slow_timeout_s)
         if r is None:
             return None
         hits = r.get("hits")
@@ -391,21 +508,73 @@ class Client:
         self, req: dict[str, Any], timeout_s: float | None = None
     ) -> tuple[dict[str, Any] | None, bool]:
         """(reply or None, whether a None came from the transport rather than a refusal)."""
+        return self._exchange(
+            req["op"], lambda rid: p.encode({**req, "id": rid}), timeout_s, retry_stale=True
+        )
+
+    def _call_bin(
+        self, op: int, payload: Callable[[], bytes], timeout_s: float | None = None
+    ) -> dict[str, Any] | None:
+        """One binary frame (minor 5); None when it failed, or when the daemon on this
+        connection did not announce minor 5: a frame is never sent to a daemon that could
+        not read it, so a mismatched pair only loses the cache (fail open)."""
+        name = p.BIN_OPS[op]
+        conn = self._conn()
+        if conn.minor is None or conn.sock is None:
+            if time.monotonic() < conn.retry_at:
+                return None
+            # on this thread's connection, with the deadline of the call it precedes
+            hello = self._call({"op": "hello"}, timeout_s)
+            if hello is None or conn.sock is None:
+                return None
+            minor = hello.get("minor", 0)
+            ok = hello.get("protocol") == p.VERSION and isinstance(minor, int)
+            conn.minor = minor if ok and not isinstance(minor, bool) else -1
+        if conn.minor < p.BIN_MINOR:
+            self._note(f"{name}: the daemon is older than this client (no binary frames)")
+            return None
+        try:
+            body = payload()
+        except (ValueError, KeyError, TypeError) as exc:
+            self._note(f"{name}: {exc}")
+            return None
+        return self._exchange(name, lambda rid: p.frame(op, rid, body), timeout_s)[0]
+
+    def _exchange(
+        self,
+        name: str,
+        make: Callable[[int], bytes],
+        timeout_s: float | None,
+        *,
+        retry_stale: bool = False,
+    ) -> tuple[dict[str, Any] | None, bool]:
+        """``retry_stale``: a call that finds its thread's connection closed by the daemon
+        since the thread's last call (the daemon restarted) is made once more on a new
+        connection, inside the same deadline. Without it every thread of a pool failed
+        its first call after a restart, and three such threads in a row looked like a
+        dead daemon to a liveness check. Never for a binary frame: a new connection may
+        be a daemon of another minor, so the frame waits for its ``hello``."""
         deadline = time.monotonic() + (self.timeout_s if timeout_s is None else timeout_s)
         conn = self._conn()
         if time.monotonic() < conn.retry_at:
             return None, True
-        try:
-            reply = self._roundtrip(conn, req, deadline)
-        except (OSError, ValueError, p.ProtocolError) as exc:
-            conn.close()
-            conn.buf = b""
-            back_off = SAVE_RETRY_AFTER_S if req["op"] in _SAVE_OPS else RETRY_AFTER_S
-            conn.retry_at = time.monotonic() + back_off
-            self._note(f"{req['op']}: {exc or type(exc).__name__}")
-            return None, True
+        for last in (not retry_stale, True):
+            reused = conn.sock is not None
+            try:
+                reply = self._roundtrip(conn, make, deadline)
+                break
+            except (OSError, ValueError, p.ProtocolError) as exc:
+                conn.close()
+                conn.buf = b""
+                conn.minor = None
+                if not last and reused and isinstance(exc, ConnectionError):
+                    continue  # the old connection was dead: once more on a new one
+                back_off = SAVE_RETRY_AFTER_S if name in _SAVE_OPS else RETRY_AFTER_S
+                conn.retry_at = time.monotonic() + back_off
+                self._note(f"{name}: {exc or type(exc).__name__}")
+                return None, True
         if reply.get("ok") is not True:  # the connection is fine; this request was not
-            self._note(f"{req['op']} refused: {reply.get('error')}")
+            self._note(f"{name} refused: {reply.get('error')}")
             return None, False
         return reply, False
 
@@ -417,11 +586,13 @@ class Client:
                 self._all.add(c)
         return c
 
-    def _roundtrip(self, conn: _Conn, req: dict[str, Any], deadline: float) -> dict[str, Any]:
+    def _roundtrip(
+        self, conn: _Conn, make: Callable[[int], bytes], deadline: float
+    ) -> dict[str, Any]:
         sock = conn.sock or self._connect(conn, deadline)
-        rid = next(self._ids)
+        rid = next(self._ids) & 0xFFFFFFFF  # a binary frame carries 32 bits of it
         sock.settimeout(_left(deadline))
-        sock.sendall(p.encode({**req, "id": rid}))
+        sock.sendall(make(rid))
         while b"\n" not in conn.buf:
             sock.settimeout(_left(deadline))
             chunk = sock.recv(65536)
@@ -446,6 +617,7 @@ class Client:
             raise
         conn.sock = s
         conn.buf = b""
+        conn.minor = None
         return s
 
     def _note(self, msg: str) -> None:

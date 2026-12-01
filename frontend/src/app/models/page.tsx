@@ -9,7 +9,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ModelCard, type ModelRow } from "@/components/models/model-card";
 import { AddModelModal } from "@/components/models/add-model-modal";
 import { useActiveLoadProgress } from "@/lib/load-progress";
-import { KvUsagePanel, type KvModelInfo } from "@/components/kv/kv-usage-panel";
 import type { KvUsage } from "@/lib/kv";
 import { Tabs } from "@/components/ui/tabs";
 import { ModelFilesPanel } from "@/components/models/model-files-panel";
@@ -101,21 +100,11 @@ function FleetTab() {
 
   const hasModels = !isLoading && !error && models.length > 0;
 
-  // Plan 2: the cache store's use (admin only), and which keys are isolated to mark them.
-  const storeOn = models.some((m) => m.kv_store !== undefined && m.kv_store !== "off");
+  // The store's errors mark the cards of the models it fails for; its use lives on /kv-store.
   const { data: kvUsage } = useSWR<KvUsage>(hasModels ? "/api/kv/usage" : null, authFetchJSON, {
     refreshInterval: 15_000,
     shouldRetryOnError: false,
   });
-  const { data: tokenPage } = useSWR<{ items: { id: string; kv_isolation?: string }[] }>(
-    hasModels && storeOn ? "/api/tokens?limit=500" : null,
-    authFetchJSON,
-    { revalidateOnFocus: false, shouldRetryOnError: false },
-  );
-  const isolated = new Set((tokenPage?.items ?? []).filter((t) => t.kv_isolation === "isolated").map((t) => t.id));
-  const kvModels: Record<string, KvModelInfo> = Object.fromEntries(
-    models.map((m) => [m.id, { name: m.served_model_name, kv_store: m.kv_store }]),
-  );
   const isEmpty = !isLoading && !error && models.length === 0;
 
   return (
@@ -166,8 +155,6 @@ function FleetTab() {
           ))}
         </div>
       )}
-
-      {hasModels && <KvUsagePanel usage={kvUsage} models={kvModels} storeOn={storeOn} isolated={isolated} />}
 
       <AddModelModal open={open} onClose={() => setOpen(false)} />
     </div>

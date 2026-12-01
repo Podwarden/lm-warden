@@ -1,0 +1,106 @@
+/* KV Cache Store page (/kv-store). The wheel is the page: one canvas filling the content area under the app's top nav, with
+   translucent cards floating over its corners, as in the approved mockup. On a phone the wheel sits on top and the cards stack under it.
+   Colour roles come from the mockup (computed = GPU amber, saved = violet, spilled = teal, loaded back = green, dropped = red)
+   mapped onto the app's own tokens, so the retro and retro-dark themes both apply. */
+.kvl {
+  --kvl-panel: rgb(var(--chat-surface) / .82);
+  --kvl-panel-solid: rgb(var(--chat-surface));
+  --kvl-panel-2: rgb(var(--chat-surface-2));
+  --kvl-rule: rgb(var(--chat-rule));
+  --kvl-fg: rgb(var(--chat-fg));
+  --kvl-muted: rgb(var(--chat-muted));
+  --kvl-dim: rgb(var(--chat-dim));
+  --kvl-accent: rgb(var(--chat-accent));
+  --kvl-on-accent: rgb(var(--chat-on-accent));
+  --kvl-ok: rgb(var(--chat-positive));
+  --kvl-bad: rgb(var(--vw-danger));
+  --kvl-gpu: rgb(var(--vw-requests));
+  --kvl-ram: rgb(var(--vw-prompt));
+  --kvl-ssd: rgb(var(--vw-model-6));
+  --kvl-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --kvl-display: Archivo, Arial, sans-serif;
+  position: fixed; inset: var(--kvl-top, 56px) 0 0 0; z-index: 10;
+  background: rgb(var(--chat-page)); color: var(--kvl-fg);
+  font: 13px/1.45 var(--kvl-mono); overflow: hidden;
+}
+.kvl *, .kvl *::before, .kvl *::after { box-sizing: border-box }
+.kvl.kvl-plain { padding: 24px; overflow: auto }
+.kvl h1 { font: 700 20px/1.1 var(--kvl-display); margin: 0 0 4px; letter-spacing: 0 }
+.kvl .kvl-tag { font: 500 10px/1 var(--kvl-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--kvl-accent); border: 1px solid var(--kvl-accent); border-radius: 4px; padding: 3px 5px; vertical-align: 3px; margin-left: 8px }
+.kvl .kvl-stage { position: absolute; inset: 0 }
+.kvl .kvl-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: default }
+.kvl .kvl-nomodel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) }
+.kvl .kvl-card { position: absolute; z-index: 2; background: var(--kvl-panel); border: 1px solid var(--kvl-rule); border-radius: 10px; padding: 10px 12px; backdrop-filter: blur(4px); max-width: 300px; min-width: 0 }
+.kvl .kvl-tl { top: 12px; left: 12px }
+.kvl .kvl-tr { top: 12px; right: 12px }
+.kvl .kvl-bl { bottom: 12px; left: 12px; width: 320px; max-width: 320px }
+.kvl .kvl-br { bottom: 12px; right: 12px; width: 300px }
+.kvl .kvl-runs-card { display: none }
+.kvl .kvl-dim2 { color: var(--kvl-dim); display: block }
+.kvl .kvl-gap { margin-top: 6px }
+.kvl .kvl-btns { display: flex; flex-wrap: wrap; align-items: center }
+.kvl button { font: 500 12px var(--kvl-mono); color: var(--kvl-fg); background: var(--kvl-panel-2); border: 1px solid var(--kvl-rule); border-radius: 6px; padding: 6px 9px; cursor: pointer; margin: 6px 4px 0 0; line-height: normal }
+.kvl button:hover { border-color: var(--kvl-accent) }
+.kvl button:focus-visible { outline: 2px solid var(--kvl-accent); outline-offset: 2px }
+.kvl button[aria-pressed="true"] { color: var(--kvl-accent); border-color: var(--kvl-accent) }
+.kvl .kvl-lab { color: var(--kvl-muted); margin: 6px 6px 0 6px }
+.kvl .kvl-clock { margin-top: 6px; color: var(--kvl-muted); font-size: 12px }
+.kvl .kvl-use { display: block; color: var(--kvl-fg) }
+.kvl .kvl-use b { font-weight: 600 }
+.kvl .kvl-legend span { display: block }
+.kvl .kvl-legend { margin-top: 6px }
+.kvl .kvl-legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 7px; vertical-align: -1px; background: var(--c) }
+.kvl .kvl-runs { display: grid; gap: 4px; font-size: 11.5px; margin: 4px 0 0; padding: 0; list-style: none }
+.kvl .kvl-runs li { border-left: 3px solid var(--c, var(--kvl-rule)); padding: 2px 0 2px 7px; overflow-wrap: anywhere }
+.kvl .kvl-feed { max-height: min(318px, calc(100svh - var(--kvl-top, 56px) - 230px)); min-height: 60px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--kvl-rule) transparent }
+.kvl .kvl-ev { border-left: 3px solid var(--c, var(--kvl-rule)); padding: 2px 0 2px 7px; margin-top: 4px; font-size: 11.5px; min-width: 0; overflow-wrap: anywhere }
+.kvl .kvl-ev .src, .kvl .kvl-ev .t { color: var(--kvl-dim) }
+.kvl .kvl-ev b { font-weight: 600 }
+.kvl .kvl-srcbar { display: flex; height: 3px; margin-top: 4px; border-radius: 2px; overflow: hidden; background: var(--kvl-rule) }
+.kvl .kvl-srcbar i { display: block; height: 100% }
+.kvl .kvl-mix { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--kvl-rule); margin: 6px 0 6px }
+.kvl .kvl-mix i { display: block; height: 100% }
+.kvl .kvl-sessions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; max-height: 46px; overflow-y: auto; scrollbar-width: thin }
+.kvl .kvl-chip { display: inline-flex; align-items: center; gap: 5px; font: 500 10.5px var(--kvl-mono); padding: 3px 7px; border-radius: 999px; margin: 0 }
+.kvl .kvl-chip i { width: 8px; height: 8px; border-radius: 2px; display: inline-block }
+.kvl .kvl-chip[aria-pressed="true"] { border-color: var(--kvl-fg); color: var(--kvl-fg) }
+.kvl .kvl-warn { color: var(--kvl-muted); font-size: 13px; margin: 0 }
+.kvl .kvl-tip { position: absolute; z-index: 20; pointer-events: none; background: var(--kvl-panel-solid); border: 1px solid var(--kvl-rule); border-radius: 8px; padding: 7px 9px; font-size: 12px; max-width: 280px; box-shadow: 0 6px 24px rgba(0,0,0,.35) }
+.kvl .kvl-tip .kvl-risk { color: var(--kvl-bad) }
+/* Phone: the wheel (square) on top, the cards stacked below it, no horizontal scroll. */
+@media (max-width: 760px) {
+  .kvl:not(.kvl-plain) { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; overflow-x: hidden; padding: 0 12px 16px }
+  .kvl .kvl-stage { position: relative; inset: auto; width: calc(100% + 24px); margin: 0 -12px; aspect-ratio: 1 / 1; flex: none }
+  .kvl .kvl-card { position: static; width: auto; max-width: none; backdrop-filter: none }
+  .kvl .kvl-tl { order: 1 } .kvl .kvl-runs-card { display: block; order: 2 } .kvl .kvl-br { order: 3 } .kvl .kvl-bl { order: 4 } .kvl .kvl-tr { order: 5 }
+  .kvl .kvl-feed { max-height: 330px }
+}
+/* On a short desktop viewport the secondary figures (disk traffic, bytes per token) give way so the corner cards never touch. */
+@media (min-width: 761px) and (max-height: 900px) { .kvl .kvl-lowprio { display: none } }
+
+/* Collapsed corner cards: the legend and the Requests card go, the totals card is only its bar; one click on the bar, the "i" or the legend toggles. */
+.kvl .kvl-card { transition: opacity .2s ease, transform .2s ease, visibility .2s, padding .2s ease }
+.kvl .kvl-tr { cursor: pointer }
+.kvl .kvl-fold, .kvl .kvl-expand { position: absolute; z-index: 3; width: 22px; height: 22px; padding: 0; margin: 0; border-radius: 50%; line-height: 20px; text-align: center; font: 600 12px var(--kvl-mono); color: var(--kvl-muted); background: var(--kvl-panel); border: 1px solid var(--kvl-rule); cursor: pointer }
+.kvl .kvl-fold { top: 6px; right: 6px }
+.kvl .kvl-expand { top: 12px; right: 12px; opacity: 0; visibility: hidden; transition: opacity .2s ease, visibility .2s }
+.kvl .kvl-tr { padding-right: 34px }
+.kvl .kvl-fade { max-height: 600px; overflow: hidden; transition: max-height .2s ease, opacity .2s ease }
+.kvl .kvl-sessions { transition: max-height .2s ease, opacity .2s ease }
+.kvl[data-collapsed="true"] .kvl-sessions { max-height: 0; opacity: 0; margin: 0 }
+.kvl .kvl-barbtn { display: block; width: 100%; padding: 0; margin: 0; border: 0; background: none; cursor: pointer }
+.kvl[data-collapsed="true"] .kvl-tr { opacity: 0; transform: translateY(-6px); visibility: hidden; pointer-events: none }
+.kvl[data-collapsed="true"] .kvl-bl { opacity: 0; transform: translateX(-6px); visibility: hidden; pointer-events: none }
+.kvl[data-collapsed="true"] .kvl-fade { max-height: 0; opacity: 0 }
+.kvl[data-collapsed="true"] .kvl-br { padding: 7px 12px }
+.kvl[data-collapsed="true"] .kvl-br .kvl-mix { margin: 0 }
+.kvl[data-collapsed="true"] .kvl-expand { opacity: 1; visibility: visible }
+@media (prefers-reduced-motion: reduce) {
+  .kvl .kvl-card, .kvl .kvl-fade, .kvl .kvl-sessions, .kvl .kvl-expand { transition: none }
+}
+@media (max-width: 760px) {
+  .kvl .kvl-fold { position: static; float: right; margin: 0 0 0 8px }
+  .kvl .kvl-tr { padding-right: 12px }
+  .kvl .kvl-expand { top: 8px; right: 20px }
+  .kvl[data-collapsed="true"] .kvl-tr, .kvl[data-collapsed="true"] .kvl-bl, .kvl[data-collapsed="true"] .kvl-runs-card { display: none }
+}

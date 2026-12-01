@@ -167,6 +167,7 @@ def test_full_write_queue_aborts_instead_of_keeping_ram(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(store_mod, "WRITE_QUEUE_MAX", 1)
+    monkeypatch.setattr(store_mod, "WRITE_QUEUE_SHARE", 0.0)  # one block, whatever the pool
     s, ns_id, c, p = _staging_store(opened, _cfg(tmp_path), pause=True)
     assert p is not None
     first, queued, full = _k("first"), _k("queued"), _k("full")

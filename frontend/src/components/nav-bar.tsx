@@ -23,6 +23,7 @@ import {
   Box,
   ExternalLink,
   Eye,
+  Database,
   GitBranch,
   KeyRound,
   Layers,
@@ -115,6 +116,7 @@ const MENU_ITEMS: readonly MenuItem[] = [
   { href: '/connect', label: 'Connect', Icon: Plug },
   { href: '/stats', label: 'Stats', Icon: Activity },
   { href: '/prompt-lens', label: 'Prompt Lens', Icon: Eye, lens: true },
+  { href: '/kv-store', label: 'KV Cache Store', Icon: Database },
   { href: '/sessions', label: 'Sessions', Icon: GitBranch },
   { href: '/settings', label: 'Settings', Icon: Settings },
 ];

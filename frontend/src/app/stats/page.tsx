@@ -38,7 +38,6 @@ import { AdminRequestsTable } from "@/components/stats/redesign/requests-table";
 import { NoticeLine, ScopeBar, type ScopeTab } from "@/components/stats/redesign/scope-bar";
 import { LatencyScatter, SpeedTiles } from "@/components/stats/redesign/speed-tiles";
 import { ConnectionStatus, LastUpdated, metricsUnsupportedNote } from "@/components/stats/live-panels";
-import { RequestsPanel } from "@/components/stats/requests-panel";
 import { SystemConfigSection } from "@/components/stats/system-config-section";
 import { PowerChart, TokensChart, UtilChart } from "@/components/stats/v2-charts";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -60,7 +59,6 @@ import {
   liveFramesOf,
 } from "@/lib/live-stats";
 import { useLiveStats } from "@/lib/live-stats-stream";
-import type { RequestHistoryResponse } from "@/lib/request-history";
 import {
   STATS_RANGES,
   type StatsRange,
@@ -83,7 +81,6 @@ const RANGE_KEY = "vw.stats.range";
 const MODEL_KEY = "vw.stats.scope-model";
 const REFRESH_MS = 30_000;
 const REQ_REFRESH_MS = 1_500;
-const HISTORY_REFRESH_MS = 15_000;
 const SPARK_LEN = 150; // 5 min at the 2 s SSE cadence
 
 const swr = { refreshInterval: REFRESH_MS, keepPreviousData: true };
@@ -164,11 +161,6 @@ export default function StatsPage() {
     refreshInterval: 60_000,
     keepPreviousData: true,
   });
-  const history = useSWR<RequestHistoryResponse>(
-    model ? `/api/stats/v2/requests?range=${range}${mq}` : null,
-    authFetchJSON,
-    { refreshInterval: HISTORY_REFRESH_MS, keepPreviousData: true },
-  );
   const bookkeeping = useSWR<StatsV2Bookkeeping>("/api/stats/v2/bookkeeping", authFetchJSON, {
     refreshInterval: 60_000,
     keepPreviousData: true,
@@ -359,18 +351,9 @@ export default function StatsPage() {
         <EngineDetails frame={block} />
       </Section>
 
-      {/* Bottom: the only lists of requests and the only place for breakdowns ---- */}
-      <Section title="Requests" scope={`${scopeLabel}`} note="breakdowns by key, model and client IP live only here" testid="requests">
+      {/* Bottom: the list of requests ---- */}
+      <Section title="Requests" scope={`${scopeLabel}`} testid="requests">
         <div ref={reqChartRef}>
-          <RequestsPanel
-            data={history.data}
-            range={range}
-            human={meta.human}
-            isLoading={history.isLoading && !history.data}
-            error={history.error}
-          />
-        </div>
-        <div className="mt-4">
           <AdminRequestsTable
             rows={liveRows}
             scopeModel={block?.model ?? null}
