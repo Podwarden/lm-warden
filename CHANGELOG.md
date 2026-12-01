@@ -7,6 +7,12 @@ date-versioned: `vYYYY.MM.DD.N`, where `N` counts the releases made that day.
 
 ## [Unreleased]
 
+## [v2026.12.01.2] — 2026-12-01
+
+### Changed
+
+- Vendor website (lmwarden.com) only: no change to the Community product.
+
 ## [v2026.12.01.1] — 2026-12-01
 
 ### Changed
