@@ -175,3 +175,37 @@ def test_the_fitted_flag_travels_with_the_params() -> None:
     assert lines is not None and lines["ram"].fitted and not lines["compute"].fitted
     old = calib.lines_from_params({"ram": [0.1, 1e-4], "nvme": [0.1, 1e-4], "compute": [0.1, 1e-4]})
     assert old is not None and old["ram"].fitted  # a flagless pair is a plain fitted line
+
+
+def test_each_owner_keeps_its_own_file_and_the_shared_one_keeps_calib_json(tmp_path: Path) -> None:
+    path = tmp_path / "calib.json"
+    ms = calib.CostModels(path)
+    for i in range(calib.MIN_SAMPLES):
+        assert ms.record("compute", 1000 + 500 * i, 0.1 + 3e-4 * (1000 + 500 * i), owner="ink")
+    assert ms.record("compute", 4000, 1.0)  # the shared model
+    ms.maybe_save(force=True)
+    assert path.exists() and (tmp_path / "calib-ink.json").exists()
+    again = calib.CostModels(path)
+    assert (
+        again.line("compute", "ink").fitted and again.line("compute", "ink").n == calib.MIN_SAMPLES
+    )
+    assert again.line("compute").n == 1
+    assert not again.line("compute", "qwen").fitted  # a new model starts from the defaults
+
+
+def test_an_odd_owner_name_makes_a_safe_file_name(tmp_path: Path) -> None:
+    ms = calib.CostModels(tmp_path / "calib.json")
+    ms.record("compute", 4000, 1.0, owner="../x y")
+    ms.maybe_save(force=True)
+    names = sorted(p.name for p in tmp_path.iterdir())
+    assert names[1] == "calib.json" and names[0].startswith("calib-___x_y-")
+    assert "/" not in names[0] and names[0] != calib._owner_file(tmp_path / "c.json", "___x_y").name
+
+
+def test_past_max_models_a_new_owner_shares_the_shared_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(calib, "MAX_MODELS", 2)
+    ms = calib.CostModels()
+    assert ms.get("a") is not ms.get("")
+    assert ms.get("b") is ms.get("")

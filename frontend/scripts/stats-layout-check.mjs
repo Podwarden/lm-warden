@@ -20,7 +20,7 @@
 //      reached its cap never grows (a box under the cap may grow up to it),
 //   4. no dock container (dock, bar, filter line, list, request screen, section
 //      boxes) reaches past the viewport sideways,
-//   5. the page text never contains "cobs2" (an internal name),
+//   5. the page text never contains "kvsig" (an internal name),
 //   6. below 768 px the open dock covers the whole viewport (a sheet).
 // It first waits (up to 90 s) for a request to appear in the dock; on a phone
 // the list fills the sheet, so the script taps the newest row to reach the
@@ -112,7 +112,7 @@ async function measureDock(page) {
         lineScrollH: line ? line.scrollHeight : null,
         boxes: {},
         wide: [],
-        cobs2: /cobs2/i.test(document.body.innerText),
+        kvsig: /kvsig/i.test(document.body.innerText),
         dock: dock ? (({ top, bottom, left, right }) => ({ top, bottom, left, right }))(dock.getBoundingClientRect()) : null,
         vw: window.innerWidth,
         vh: window.innerHeight,
@@ -237,7 +237,7 @@ async function watchDock(page, before) {
       if (was != null && was >= BOX_MAX && hgt > was) fail.push(`3 ${id} grew ${was} -> ${hgt}px at its cap`);
     }
     for (const w of d.wide) fail.push(`4 ${w}`);
-    if (d.cobs2) fail.push("5 the page text says cobs2");
+    if (d.kvsig) fail.push("5 the page text says kvsig");
     if (PHONE && d.dock && (d.dock.top > 1 || d.dock.bottom < d.vh - 1 || d.dock.left > 1 || d.dock.right < d.vw - 1))
       fail.push(`6 the open dock does not cover the viewport (${JSON.stringify(d.dock)})`);
     prev = d;

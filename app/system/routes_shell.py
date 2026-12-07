@@ -65,7 +65,7 @@ async def shell_status(request: Request) -> JSONResponse:
     pressure_level: int | None = None
     from app import platform_profile
     from app.system import gpu
-    from app.system.apple.memory import read_memory_pressure
+    from app.system.apple import memory as apple_memory
 
     if platform_profile.PROFILE == "apple":
         try:
@@ -74,7 +74,7 @@ async def shell_status(request: Request) -> JSONResponse:
         except Exception:
             usable_bytes = None
         try:
-            pressure_level = (await asyncio.to_thread(read_memory_pressure, _run)).pressure_level
+            pressure_level = (await asyncio.to_thread(apple_memory.memory_pressure)).pressure_level
         except Exception:
             pressure_level = None
 

@@ -9,13 +9,15 @@ from app.chat2.budget import BudgetDecision
 from app.chat2.context import derive_context
 from app.chat2.contract import CONTRACT_VERSION
 from app.chat2.errors import api_error
-from app.chat2.identity import current_user_id
+from app.chat2.identity import chat_token_id, current_user_id
 from app.chat2.limits import ALLOWED_IMAGE_MIMES
 from app.chat2.repo import DEFAULT_SETTINGS, Chat2Repo, ChatRow, MessageRow
 from app.chat2.routes_attachments import _serialize as serialize_attachment
 from app.chat2.schemas import ChatCreate, ChatPatch, DefaultsPut, ForkBody
 from app.chat2.storage import file_path, unlink_quiet
 from app.db.database import open_db
+from app.db.repos.tokens import TokenRepo
+from app.proxy.auth import token_allows
 
 router = APIRouter(prefix="/api/chat2", tags=["chat2"])
 
@@ -256,7 +258,13 @@ async def put_defaults(
 
 @router.get("/models")
 async def list_models(request: Request, _uid: int = Depends(current_user_id)) -> dict[str, Any]:
-    return {"models": [m.as_dict() for m in await catalog.list_catalog(request.app.state.settings)]}
+    models = await catalog.list_catalog(request.app.state.settings)
+    key_id = chat_token_id(request)
+    if key_id is not None:  # a key holder sees only the models their key may use
+        async with open_db(request.app.state.settings.db_path) as db:
+            row = await TokenRepo(db).get(key_id)
+        models = [m for m in models if row is not None and token_allows(row, m.id)]
+    return {"models": [m.as_dict() for m in models]}
 
 
 def serialize_budget(d: BudgetDecision) -> dict[str, Any] | None:

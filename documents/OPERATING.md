@@ -27,9 +27,17 @@ first model is loaded are [HAZARDS.md](HAZARDS.md).
 | `make help` | list every target |
 
 **Upgrading:** set `VERSION` in `.env` to the new release (or
-`./install.sh --version vX`) and `make pull`. When the stack files themselves
-changed, `git pull && ./install.sh` refreshes `docker-compose.yml` and the
-override and re-pins `VERSION`; `.env` is kept.
+`./install.sh --version vX`) and `make pull`. `make pull` does not refresh the
+stack files (`docker-compose.yml`, `deploy/caddy/Caddyfile` and the override
+`install.sh` wrote). When a release changes them, as the one after
+v2026.12.06.2 did by removing the `ui` container, re-run the new release's
+installer with `--start` and `--version` set to it:
+`git pull && ./install.sh --start --version vX` in a git checkout, or the new
+`install.sh --start` with your `--dir` for an install directory (run it from
+outside that directory). Pass the same `--gpus` you installed with (and
+`GPU_REQUEST`, if you set it): the installer does not remember them, and
+without `--gpus` it passes every GPU to the engine. `.env` is kept. See
+[INSTALL.md](INSTALL.md#what-it-wrote).
 
 **Upgrading across the rename to `lm-warden`.** The product is now called
 LM Warden (formerly LLM Warden and, before that, vLLM Warden). The repository
@@ -106,8 +114,8 @@ website's paths answer 404.
 ## Models that need the bundled vLLM (Inkling-2-Mini)
 
 The image carries a second vLLM build next to the stock one, under
-`/opt/lmw-engines/0.34.0rc1.dev1202-pr69165`: a vLLM nightly with one upstream
-pull request applied, for models the stock vLLM cannot load yet. Inkling-2-Mini
+`/opt/lmw-engines/0.34.1rc1.dev248-g8c102bebd`: an unpatched upstream vLLM
+nightly wheel, for models the stock vLLM cannot load yet. Inkling-2-Mini
 is the first; the build also runs its official checkpoint on Ampere cards
 (RTX 30xx, A-series), which stock vLLM rejects.
 
@@ -118,7 +126,7 @@ and `AUTH` as in [API.md](API.md)):
 ```bash
 curl -s -X PATCH $W/api/models/$M/settings "${AUTH[@]}" \
   -H 'Content-Type: application/json' \
-  -d '{"engine_vllm_version": "0.34.0rc1.dev1202-pr69165"}'
+  -d '{"engine_vllm_version": "0.34.1rc1.dev248-g8c102bebd"}'
 ```
 
 Every other model keeps the stock vLLM. `GET /api/system/engine` lists the
@@ -397,7 +405,7 @@ the content log is off by default; with Prompt Lens switched off as well, the
 proxy's forward path is the code it would be in a build that never had them.
 
 **Prompt Lens** (on by default since v2026.11.27; turn it off with the switch in
-Settings, General, Privacy, or `VW_PROMPT_LENS_ENABLED=false`) streams prompts,
+Settings, Privacy & data, or `VW_PROMPT_LENS_ENABLED=false`) streams prompts,
 replies, reasoning, tool calls and any inline images to the admin session —
 the way to settle "the model said X" when the client is somebody else's code,
 and to see which parts of a prompt matched earlier requests. The env

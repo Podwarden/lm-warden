@@ -7,8 +7,8 @@ from typing import Any
 
 from app.cache_obs.canonical import _SEP, CHUNK_BYTES, Chain
 from app.cache_obs.index import Match
-from app.cobs2.ids import HeadPartIds, Ids
-from app.cobs2.lineage import Observation
+from app.kvsig_layer.ids import HeadPartIds, Ids
+from app.kvsig_layer.lineage import Observation
 from app.proxy.prompt_lens_kvsig import MAX_KVSIG_PARTS, build_kvsig
 
 
@@ -19,12 +19,14 @@ def _hex(tag: str, i: int) -> str:
 def _ids(n: int) -> Ids:
     nodes = tuple("01" + f"{i:02x}"[-2:] * 16 for i in range(n))
     return Ids(
+        epoch=1,
         head=_hex("aa", 0),
         msgs=tuple(_hex("bb", i) for i in range(n)),
         nodes=nodes,
         loose_head=_hex("cc", 0),
         loose_msgs=tuple(_hex("dd", i) for i in range(n)),
         loose_nodes=tuple(_hex("ee", i) for i in range(n)),
+        conv=None,
     )
 
 
@@ -358,3 +360,151 @@ def test_event_loose_depth_is_never_below_exact_depth():
     ev = _kv(obs=Observation("continue", "n", False, "s", None, exact_depth=2, loose_depth=-1))
     assert (ev["exact_depth"], ev["loose_depth"]) == (2, 2)
     assert [p["state"] for p in ev["parts"]] == ["exact", "exact", "exact", "new"]
+
+
+# --- #363: a shaped request's kvsig carries no cache marks ---------------------
+
+
+def test_lens_event_drops_chain_when_shaped(tmp_data_dir, client):
+    # Lens maps parts with the client body's layout; a shaped engine body's
+    # chain would land on the wrong parts. Key 2's diet strips the tool, so its
+    # event says shaped and marks nothing "other", although key 1 sent the
+    # same client body first.
+    import sqlite3
+
+    from tests.unit.proxy.test_prompt_lens_forward import (
+        _KV_BODY,
+        _kvsigs,
+        _ready_gm,
+        _second_key,
+        _stream_once,
+    )
+
+    plaintext = _ready_gm(client, tmp_data_dir)
+    other = _second_key(tmp_data_dir)
+    with sqlite3.connect(tmp_data_dir / "vllm-warden.db") as db:
+        db.execute(
+            "UPDATE api_tokens SET prompt_diet = ? WHERE id = 'tok2'",
+            (json.dumps({"strip_tools": ["read_file"]}),),
+        )
+        db.commit()
+    _stream_once(client, plaintext, _KV_BODY)
+    _stream_once(client, other, _KV_BODY)
+    _q, snap = client.app.state.prompt_lens_hub.subscribe()
+    first, ev = _kvsigs(snap)[-2:]
+    assert "shaped" not in first  # key 1: nothing shaped, unchanged
+    assert ev["token_id"] == "tok2" and ev["shaped"] is True
+    assert ev["available"] is True
+    assert all(p["state"] != "other" for p in ev["parts"])
+    assert ev["reusable_any"] is None and ev["reusable_own"] is None
+
+
+def _policy_rule_case(tmp_data_dir, client, sql, params, model="qwen"):
+    """tok1 sends _KV_BODY; tok2 (configured by ``sql``) sends it too. Returns
+    tok2's kvsig event and whether the stage changed tok2's body."""
+    import sqlite3
+    from unittest.mock import patch
+
+    import app.proxy.routes as routes
+    from tests.unit.proxy.test_prompt_lens_forward import (
+        _KV_BODY,
+        _kvsigs,
+        _ready_gm,
+        _second_key,
+        _stream_once,
+    )
+
+    plaintext = _ready_gm(client, tmp_data_dir)
+    other = _second_key(tmp_data_dir)
+    with sqlite3.connect(tmp_data_dir / "vllm-warden.db") as db:
+        db.execute(sql, params)
+        db.commit()
+    changed: list[bool] = []
+    real = routes.shape
+
+    def spy(body, body_json, ctx, *a, **k):
+        res = real(body, body_json, ctx, *a, **k)
+        changed.append(res.body is not body)
+        return res
+
+    with patch.object(routes, "shape", side_effect=spy):
+        _stream_once(client, plaintext, _KV_BODY)
+        _stream_once(client, other, {**_KV_BODY, "model": model})
+    _q, snap = client.app.state.prompt_lens_hub.subscribe()
+    return _kvsigs(snap)[-1], changed[-1]
+
+
+def test_thinking_off_keeps_lens_chain(tmp_data_dir, client):
+    # Thinking off rewrites chat_template_kwargs only, which the chain never
+    # reads: the client layout still lines up, so the marks stay.
+    ev, changed = _policy_rule_case(
+        tmp_data_dir, client, "UPDATE api_tokens SET thinking_policy = 'off' WHERE id = 'tok2'", ()
+    )
+    assert changed  # the stage did rewrite the body
+    assert ev["token_id"] == "tok2" and "shaped" not in ev
+    assert [p["state"] for p in ev["parts"]] == ["other", "new", "other", "other", "other"]
+    assert ev["reusable_any"] > 0
+
+
+def test_alias_params_keep_lens_chain(tmp_data_dir, client):
+    ev, changed = _policy_rule_case(
+        tmp_data_dir,
+        client,
+        "INSERT INTO model_aliases(id, name, targets, enabled, guard, thinking_policy, params) "
+        "VALUES ('a1','smart',?,1,'inherit','inherit',?)",
+        (json.dumps(["qwen"]), json.dumps({"temperature": 0.2})),
+        model="smart",
+    )
+    assert changed
+    assert ev["token_id"] == "tok2" and "shaped" not in ev
+    assert [p["state"] for p in ev["parts"]] == ["other", "new", "other", "other", "other"]
+    assert ev["reusable_any"] > 0
+
+
+def test_thinking_off_builds_one_chain(tmp_data_dir, client):
+    # thinking/1 does not touch the chain, so the request costs one chain_of,
+    # the same as an unshaped one: no second, pre-stage chain.
+    from unittest.mock import patch
+
+    import app.cache_obs.canonical as canonical
+
+    real = canonical.chain_of
+    calls: list[int] = []
+
+    def counting(*a, **k):
+        calls.append(1)
+        return real(*a, **k)
+
+    with patch.object(canonical, "chain_of", side_effect=counting):
+        ev, changed = _policy_rule_case(
+            tmp_data_dir,
+            client,
+            "UPDATE api_tokens SET thinking_policy = 'off' WHERE id = 'tok2'",
+            (),
+        )
+    assert changed and "shaped" not in ev
+    assert len(calls) == 2  # one per request: tok1 unshaped, tok2 thinking off
+
+
+def test_thinking_off_without_cache_index_is_not_shaped(tmp_data_dir, client):
+    # No cache index, so no chain: shaped follows the applied rules'
+    # touches_chain, and thinking/1 declares none.
+    client.app.state.cache_index = None
+    ev, changed = _policy_rule_case(
+        tmp_data_dir, client, "UPDATE api_tokens SET thinking_policy = 'off' WHERE id = 'tok2'", ()
+    )
+    assert changed
+    assert ev["token_id"] == "tok2" and "shaped" not in ev
+
+
+def test_diet_without_cache_index_is_shaped(tmp_data_dir, client):
+    # diet/1 declares touches_chain; with no chain to compare, that stands.
+    client.app.state.cache_index = None
+    ev, changed = _policy_rule_case(
+        tmp_data_dir,
+        client,
+        "UPDATE api_tokens SET prompt_diet = ? WHERE id = 'tok2'",
+        (json.dumps({"strip_tools": ["read_file"]}),),
+    )
+    assert changed
+    assert ev["token_id"] == "tok2" and ev["shaped"] is True

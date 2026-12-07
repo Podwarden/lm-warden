@@ -263,7 +263,6 @@ describe('Prompt Lens on a phone', () => {
     const text = screen.getByTestId('request-screen').textContent ?? '';
     expect(text).not.toMatch(/exact id|loose id/);
     expect(text).not.toContain('aaaa');
-    expect(text).not.toMatch(/cobs2/i);
     // Section header buttons are touch-sized.
     expect(screen.getByRole('button', { name: 'Open Thinking in a large view' })).toHaveClass('min-h-11', 'min-w-11');
   });

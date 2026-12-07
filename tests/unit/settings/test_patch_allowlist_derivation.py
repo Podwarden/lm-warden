@@ -151,6 +151,7 @@ _EXPECTED_OPERATOR_WRITABLE = {
     "cache_tier",
     "cache_min_tokens",
     "cache_max_gb",
+    "prompt_shaping",
     "parallelism_strategy",
     "max_batch_size",
     "max_model_len",
@@ -258,6 +259,8 @@ def test_tristate_and_loaded_editable_are_the_capability_flags():
         # 0069: proxy-side slot disk tier knobs (the switch itself is reload-only).
         "cache_min_tokens",
         "cache_max_gb",
+        # 0071 (#363): the model's prompt shaping switch, read per request.
+        "prompt_shaping",
     }
     assert TRISTATE_FIELDS == capability_flags
 
@@ -319,6 +322,7 @@ def test_patchable_surface_pins_the_pre_policy_frozenset():
             "cache_tier",
             "cache_min_tokens",
             "cache_max_gb",
+            "prompt_shaping",
             "backend",
             "dtype",
             "engine_channel",
@@ -346,7 +350,7 @@ def test_patchable_surface_pins_the_pre_policy_frozenset():
             "trust_remote_code",
         }
     )
-    assert len(_PATCHABLE_MODEL_FIELDS) == 37
+    assert len(_PATCHABLE_MODEL_FIELDS) == 38
 
 
 @pytest.mark.parametrize(

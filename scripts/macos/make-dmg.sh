@@ -19,9 +19,10 @@
 #   2. Its CFBundleShortVersionString must equal <version>, so the DMG name
 #      and the app inside it never disagree.
 #   3. It is copied with `ditto` (keeps the signature, xattrs, symlinks) into a
-#      staging dir as "LM Warden.app", and verify-bundle.sh checks THAT copy --
-#      the bytes the DMG is made from. A bundle that no longer verifies never
-#      reaches the image.
+#      staging dir as "LM Warden.app", and verify-bundle.sh --require-lmw checks
+#      THAT copy -- the bytes the DMG is made from, the front door
+#      Contents/Resources/bin/lmw (the process the app launches) included. A
+#      bundle that no longer verifies never reaches the image.
 #   4. `hdiutil create` makes a read-write (UDRW) image with volume name
 #      "LM Warden" in a scratch dir, and `hdiutil convert` turns it into the
 #      shipped ULMO (LZMA) DMG, which is moved into place only once complete.
@@ -76,7 +77,7 @@ ditto "$app_abs" "$app_root"
 
 # Verify what ships. Under set -e a non-zero exit stops the script here, so no
 # DMG is produced.
-"$verify_bundle" "$app_root"
+"$verify_bundle" "$app_root" --require-lmw
 
 # ULMO = LZMA-compressed, read-only, single partition: ~60% smaller than the old
 # UDZO (zlib), and it opens on macOS 14, the app's minimum. It is made in two

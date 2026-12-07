@@ -104,6 +104,8 @@ final class ShellCoordinatorTests: XCTestCase {
         })
         let environment = AppEnvironment(
             pythonPath: "/usr/bin/python3",
+            lmwPath: "/opt/lmw/bin/lmw",
+            sqlDir: "/opt/app/db/sql",
             applicationSupport: "/tmp/warden-coord/support",
             parentPID: 77,
             baseEnvironment: [:],
@@ -180,9 +182,9 @@ final class ShellCoordinatorTests: XCTestCase {
     }
 
     private var lastHost: String? {
-        guard let args = recording.launcher.specs.last?.arguments,
-              let index = args.firstIndex(of: "--host") else { return nil }
-        return args[index + 1]
+        guard let listen = recording.launcher.specs.last?.environment["VW_LISTEN"],
+              let colon = listen.lastIndex(of: ":") else { return nil }
+        return String(listen[..<colon])
     }
 
     // MARK: - launch

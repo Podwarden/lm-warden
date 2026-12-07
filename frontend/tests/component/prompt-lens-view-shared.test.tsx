@@ -513,7 +513,7 @@ describe('kept captures', () => {
 });
 
 describe('scope isolation in the rendered text', () => {
-  it('the key dock shows nothing about other keys and never says cobs2', async () => {
+  it('the key dock shows nothing about other keys', async () => {
     render(<Harness scope="key" initialOpen />);
     await flush();
     emit({ ...start('i1'), token_label: 'SECRET-OTHER-LABEL', client_ip: '10.9.9.9' });
@@ -525,7 +525,7 @@ describe('scope isolation in the rendered text', () => {
       session_id: 'sess0001aaaa',
       turn: 1,
       available: true,
-      profile: 'cobs2',
+      profile: 'kvsig',
       conv8: 'abcd1234',
       parts: [
         { p: 'sys', from: -1, to: -1, chars: 100, roles: {}, exact8: 'aaaaaaaa', loose8: 'bbbbbbbb', state: 'other' },
@@ -533,7 +533,6 @@ describe('scope isolation in the rendered text', () => {
       ],
     });
     const text = dock().textContent ?? '';
-    expect(text).not.toMatch(/cobs2/i);
     expect(text).not.toContain('SECRET-OTHER-LABEL');
     expect(text).not.toContain('10.9.9.9');
     expect(text).not.toMatch(/another key/i);

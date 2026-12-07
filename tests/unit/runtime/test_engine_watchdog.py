@@ -864,3 +864,20 @@ async def test_restart_recheck_uses_the_callers_wants_restart_predicate(monkeypa
     assert out == "skipped: row changed"
     assert not sup.unloads
     assert not writes
+
+
+async def test_gpu_holder_reads_run_off_the_event_loop(monkeypatch):
+    """The holder list is a blocking read (NVML, lmw's internal API, nvidia-smi):
+    wait_for_gpu_release must not run it on the loop thread."""
+    import threading
+
+    loop_thread = threading.get_ident()
+    threads: list[int] = []
+
+    def fake_classify(owned):
+        threads.append(threading.get_ident())
+        return [], []
+
+    monkeypatch.setattr(wd, "_classify_gpu_holders", fake_classify)
+    assert await wd.wait_for_gpu_release(EngineOwnership(), timeout_s=1, interval_s=0.01)
+    assert threads and all(t != loop_thread for t in threads)

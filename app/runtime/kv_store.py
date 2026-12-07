@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from app.db.database import open_db
 from app.db.repos.settings import SettingsRepo
+from app.settings.env_overrides import connector_defaults
 
 if TYPE_CHECKING:
     from lmw_kv.client import Client
@@ -226,6 +227,40 @@ def _has_snapshot(cache: Any, repo: str, sha: str | None) -> bool:
     return any((base / slug / "snapshots" / sha).is_dir() for base in (root, root / "hub"))
 
 
+def _tokenizer_snapshot_commit(extra_args: list[str], cache: Any, repo: str) -> str | None:
+    """The commit of ``repo``'s cache snapshot that ``--tokenizer`` points into, else None.
+
+    Only the exact spellings ``--tokenizer PATH`` and ``--tokenizer=PATH`` count, and PATH
+    must be absolute and lie under ``<cache>[/hub]/models--org--name/snapshots/<40 hex>/``.
+    Anything else (a repo id, another repo's snapshot, an abbreviation) returns None.
+    """
+    if not cache:
+        return None
+    value: str | None = None
+    for i, tok in enumerate(extra_args):
+        if tok == "--tokenizer" and i + 1 < len(extra_args):
+            value = extra_args[i + 1]
+            break
+        if tok.startswith("--tokenizer="):
+            value = tok.partition("=")[2]
+            break
+    if not value or not value.startswith("/"):
+        return None
+    path = Path(value)
+    slug = f"models--{repo.replace('/', '--')}"
+    for base in (Path(cache), Path(cache) / "hub"):
+        snaps = base / slug / "snapshots"
+        try:
+            rel = path.relative_to(snaps)
+        except ValueError:
+            continue
+        if not rel.parts or ".." in rel.parts:
+            return None
+        sha = rel.parts[0]
+        return sha if _COMMIT.fullmatch(sha) and (snaps / sha).is_dir() else None
+    return None
+
+
 def resolve_kv_revisions(settings: Any, model: Any) -> dict[str, str]:
     """The commits (40 hex) the engine loads, for the KV namespace. Blocking (reads the cache).
 
@@ -243,19 +278,35 @@ def resolve_kv_revisions(settings: Any, model: Any) -> dict[str, str]:
     def is_commit(rev: str | None) -> bool:
         return isinstance(rev, str) and _COMMIT.fullmatch(rev) is not None
 
-    flag = long_flag_in("vllm", list(getattr(model, "extra_args", []) or []), _REVISION_FLAGS)
-    if flag is not None:
-        raise KvRevisionUnresolved(
-            f"extra_args set {flag}, so the commit the engine loads is not known"
-        )
     cache = getattr(settings, "hf_cache_dir", None)
-    revision = getattr(model, "hf_revision", None) or "main"
     repo = model.hf_repo
+    extra = [str(a) for a in (getattr(model, "extra_args", []) or [])]
+    flag = long_flag_in("vllm", extra, _REVISION_FLAGS)
+    tok_snapshot: str | None = None
+    if flag is not None:
+        # One exception: ``--tokenizer`` naming a directory inside this repo's own cache
+        # snapshot (a tokenizer kept next to the weights, e.g. a no-remote-code copy).
+        # The snapshot directory's name is the commit, so it is known after all.
+        others = {k: v for k, v in _REVISION_FLAGS.items() if k != "--tokenizer"}
+        if long_flag_in("vllm", extra, others) is None:
+            tok_snapshot = _tokenizer_snapshot_commit(extra, cache, repo)
+        if tok_snapshot is None:
+            raise KvRevisionUnresolved(
+                f"extra_args set {flag}, so the commit the engine loads is not known"
+            )
+    revision = getattr(model, "hf_revision", None) or "main"
     sha = resolve_hf_commit(cache, repo, revision)
     if not is_commit(sha):
         raise KvRevisionUnresolved(
             f"revision {revision!r} of {repo} is not in the model cache as a commit"
         )
+    if tok_snapshot is not None and sha is not None:
+        if tok_snapshot != sha:
+            raise KvRevisionUnresolved(
+                f"--tokenizer is in snapshot {tok_snapshot[:8]} of {repo}, but the engine "
+                f"loads {sha[:8]}"
+            )
+        return {"revision": sha, "tokenizer_revision": sha}
     tok_repo = getattr(model, "tokenizer_repo", None) or repo
     if tok_repo == repo:
         tok_sha: str | None = sha
@@ -276,7 +327,7 @@ def resolve_kv_revisions(settings: Any, model: Any) -> dict[str, str]:
 def kv_launch_kwargs(settings: Any, model: Any) -> dict[str, Any]:
     """``Backend.plan`` kwargs wiring a model's KV tier in; empty while ``kv_store`` is off.
 
-    ``kv_key_file`` is the PATH of the cobs2 network key file, never the key. Blocking
+    ``kv_key_file`` is the PATH of the kvsig network key file, never the key. Blocking
     (reads the HF cache). Raises ``KvTierUnsupported`` when the engine driver cannot run
     the connector, and ``KvRevisionUnresolved`` when this load must run with the tier
     off (plan it with :func:`without_kv`).
@@ -284,12 +335,14 @@ def kv_launch_kwargs(settings: Any, model: Any) -> dict[str, Any]:
     if not kv_enabled(model):
         return {}
     check_kv_driver(model, getattr(settings, "engine_driver", KV_ENGINE_DRIVER))
-    from app.cobs2.keys import network_key_path
+    from app.kvsig_layer.keys import network_key_path
 
     return {
         "kv_socket": socket_path(settings),
         "kv_key_file": str(network_key_path(settings.db_path)),
         "kv_revisions": resolve_kv_revisions(settings, model),
+        # the global LMW_KV_* settings (Settings > Prompt cache > Advanced tuning); a model's extra_env wins
+        "kv_tuning_env": connector_defaults(settings.db_path),
     }
 
 
@@ -310,10 +363,21 @@ def _num(raw: str | None, default: float) -> float:
     return v if v >= 0 else default
 
 
+def _compress(raw: str | None) -> str:
+    """``kv_store_compress``, a setting only an edition with a block codec can write: the
+    codec's name for the daemon, or ``off``. The daemon checks the name against its codecs."""
+    v = (raw or "off").strip().lower()
+    return v if re.fullmatch(r"[a-z0-9_]{1,16}", v) else "off"
+
+
 def _true(raw: str | None) -> bool:
     """A boolean runtime setting as the DB stores it (``"true"``/``"false"``)."""
     return (raw or "").strip().lower() == "true"
 
+
+#: After a daemon restart the api asks the new daemon who has registered again for this
+#: long (seconds): an engine that has not by then did not reattach (``Supervisor.kv_tier``).
+REATTACH_WINDOW_S = 180.0
 
 #: A daemon commits its whole RAM pool before it answers, so its start timeout grows
 #: with the pool (``KvStoreSupervisor.start_timeout_for``): ``start_timeout_s`` covers a
@@ -328,8 +392,10 @@ class KvStoreSupervisor:
     The daemon runs while at least one model row has ``kv_store != "off"``. A
     background loop (never awaited by api startup) polls for that every
     ``poll_s``, starts the daemon, health-checks it with ``hello`` and restarts
-    it with back-off when it exits. Once started it keeps running until
-    ``stop()``, even if the last model turns ``kv_store`` off.
+    it with back-off when it exits. When the last model turns ``kv_store`` off and no
+    running engine is attached to it (``set_attached_probe``) for ``unwanted_polls``
+    polls in a row, the daemon is stopped (SIGTERM, SIGKILL after ``stop_grace_s``) and
+    its RAM pool file in shared memory is unlinked; turning a model on again starts it.
 
     Liveness: after the first healthy reply it keeps sending ``hello`` every
     ``live_s`` (deadline ``live_timeout_s``). After ``live_misses`` misses in a
@@ -337,9 +403,11 @@ class KvStoreSupervisor:
     never answers within ``start_timeout_s`` of starting is restarted too.
 
     Generations: each daemon that turns healthy gets the next ``generation()``
-    (1, 2, ...). A restarted daemon has a new RAM pool file, and an engine's
-    connector turns itself off for good once it sees that, so an engine loaded
-    under an older generation runs without its tier until it is reloaded.
+    (1, 2, ...). A restarted daemon has a new RAM pool file. An engine's connector sees
+    that, skips loads and saves meanwhile and attaches to the new pool by itself (back-off,
+    no engine restart). The api shows such an engine as ``reattaching``
+    (``Supervisor.kv_tier``) until it registers with the new daemon (``owners()``), and as
+    ``off_until_reload`` when it has not within ``REATTACH_WINDOW_S``.
     ``on_restart`` callbacks hear about every generation after the first; ``on_healthy``
     callbacks hear about every generation, the first included (the api syncs the
     policy and the retired scopes from there). After ``sync_before_loads()``,
@@ -361,8 +429,19 @@ class KvStoreSupervisor:
         live_misses: int = 3,
         start_timeout_s: float = 60.0,
         sync_wait_s: float = 10.0,
+        unwanted_polls: int = 2,
+        reattach_window_s: float = REATTACH_WINDOW_S,
     ) -> None:
         self._settings = settings
+        self._unwanted_polls = max(1, unwanted_polls)
+        self._reattach_window_s = reattach_window_s
+        self._healthy_at = 0.0  # monotonic time the current daemon turned healthy
+        self._owners: set[str] | None = None  # owners with a namespace, once asked
+        self._daemon_pool: tuple[bool, str | None] | None = None  # (has a RAM pool, why not)
+        self._owner_polls = 0
+        self._attached: Callable[[], bool] | None = None
+        self._running_probe: Callable[[], int] | None = None
+        self._unwanted_stop = False  # the running daemon was stopped because nobody wants it
         if shm_path is None:
             # Late: app.runtime.backends imports this module at load time.
             from app.runtime.backends.vllm.env import ENGINE_SHM_PATH
@@ -514,6 +593,76 @@ class KvStoreSupervisor:
         failing callback is logged and stops nothing."""
         self._healthy_cbs.append(cb)
 
+    def healthy_since(self) -> float:
+        """Monotonic time the current daemon turned healthy (0.0 before the first)."""
+        return self._healthy_at
+
+    def owners(self) -> set[str] | None:
+        """Who has registered with the current daemon (model row ids), read from its ``stats``
+        after a restart; None when not asked (yet), when the daemon did not say, or when the
+        daemon has no RAM pool (``daemon_pool``): an engine registers only once it found a
+        pool to map, so with none there is nobody attached, whatever an old registration
+        says. An engine of this build that finds a new daemon registers its namespaces
+        again, which is how the api sees it is back."""
+        pool = self._daemon_pool
+        if pool is not None and not pool[0]:
+            return None
+        return self._owners
+
+    def daemon_pool(self) -> tuple[bool, str | None] | None:
+        """``(the daemon has a RAM pool, the reason it has none)`` from its last ``stats``
+        after a restart; None until asked. ``(False, "RAM pool 24 GiB does not fit ...")``
+        is a daemon that waits for ``/dev/shm`` room an engine still holds."""
+        return self._daemon_pool
+
+    def _refresh_owners(self) -> None:
+        client = self._stats_client
+        try:
+            st = client.stats() if client is not None else None
+            if isinstance(st, dict):
+                rb, pe = st.get("ram_bytes"), st.get("pool_error")
+                self._daemon_pool = (
+                    isinstance(rb, int) and not isinstance(rb, bool) and rb > 0,
+                    pe if isinstance(pe, str) and pe else None,
+                )
+            by_model = st.get("by_model") if isinstance(st, dict) else None
+            if not isinstance(by_model, dict):
+                return
+            owners: set[str] = set()
+            for row in by_model.values():
+                if isinstance(row, dict) and isinstance(row.get("owners"), list):
+                    owners.update(o for o in row["owners"] if isinstance(o, str))
+            self._owners = owners
+        except Exception:  # noqa: BLE001 -- a refresh is only a hint
+            log.debug("kv store: reading the owners failed", exc_info=True)
+
+    def set_attached_probe(self, probe: Callable[[], bool]) -> None:
+        """``probe()`` says whether a running engine still uses the daemon. While it does,
+        the daemon is kept even when no model row has ``kv_store`` on any more: stopping
+        it would cut that engine's tier."""
+        self._attached = probe
+
+    def set_running_workers_probe(self, probe: Callable[[], int]) -> None:
+        """``probe()``: how many engine workers of models with the tier on already run."""
+        self._running_probe = probe
+
+    def _running_workers(self) -> int:
+        if self._running_probe is None:
+            return 0
+        try:
+            return max(0, int(self._running_probe()))
+        except Exception:  # noqa: BLE001 -- unsure: reserve for everyone, as a cold start
+            return 0
+
+    def _engine_attached(self) -> bool:
+        if self._attached is None:
+            return False
+        try:
+            return bool(self._attached())
+        except Exception:  # noqa: BLE001 -- when unsure, keep the daemon
+            log.debug("kv store: attached probe failed", exc_info=True)
+            return True
+
     def sync_before_loads(self) -> None:
         """From now on ``ensure_running`` waits for ``mark_synced`` of the current
         generation (at most ``sync_wait_s``) before it reports a healthy daemon."""
@@ -554,6 +703,7 @@ class KvStoreSupervisor:
                     "kv_store_nvme_cap_gb",
                     "kv_store_nvme_marker",
                     "kv_store_nvme_allow_root_disk",
+                    "kv_store_compress",
                 ]
             )
         # One engine worker per GPU at most runs beside the pool (a model's TP/DP workers
@@ -568,6 +718,7 @@ class KvStoreSupervisor:
             "staging_only": bool(on) and all(t == "nvme" for t in on),
             "nvme_marker": _true(kv.get("kv_store_nvme_marker")),
             "nvme_allow_root_disk": _true(kv.get("kv_store_nvme_allow_root_disk")),
+            "compress": _compress(kv.get("kv_store_compress")),
         }
 
     def _argv(self, cfg: dict[str, float | str | bool]) -> list[str] | None:
@@ -584,7 +735,10 @@ class KvStoreSupervisor:
         if cfg.get("staging_only"):
             ram_gib = min(ram_gib, STAGING_POOL_GIB)  # spec 4.2: RAM is only in-flight space
         wanted = int(ram_gib * (1 << 30))
-        workers = int(cfg.get("engine_workers", 0) or 0)
+        # Workers still to start. A worker that already runs has its memory out of the available
+        # figure; reserving it again for the pool's sizing would count it twice (a restart of
+        # the daemon beside running engines would then never find the room it needs).
+        workers = max(0, int(cfg.get("engine_workers", 0) or 0) - self._running_workers())
         pool = Path(self._shm_path) / "lmw-kv.pool"
         reason: str | None = None
         try:
@@ -634,6 +788,8 @@ class KvStoreSupervisor:
                 argv.append("--nvme-marker")
             if cfg.get("nvme_allow_root_disk"):
                 argv.append("--nvme-allow-root-disk")
+            if cfg.get("compress") not in (None, "off"):
+                argv += ["--compress", str(cfg["compress"])]
         return argv
 
     def _notify(self) -> None:
@@ -673,6 +829,7 @@ class KvStoreSupervisor:
                         await self._wake.wait()
                 self._wake.clear()
                 continue
+            self._unwanted_stop = False
             try:
                 was_healthy = await self._run_once(argv)
             except asyncio.CancelledError:
@@ -680,6 +837,13 @@ class KvStoreSupervisor:
             except Exception:  # noqa: BLE001
                 log.warning("kv store: daemon failed to run", exc_info=True)
                 was_healthy = False
+            if self._unwanted_stop:
+                # Stopped on purpose: no back-off, no "restarting" line; the next poll
+                # decides whether it is wanted again.
+                self._unwanted_stop = False
+                delay = self._backoff[0]
+                await asyncio.to_thread(self._release_pool)
+                continue
             delay = self._backoff[0] if was_healthy else min(delay * 2, self._backoff[1])
             log.warning("kv store: daemon exited; restarting in %.1fs", delay)
             await asyncio.sleep(delay)
@@ -715,11 +879,13 @@ class KvStoreSupervisor:
         client = self._client
         became_healthy = False
         probe = asyncio.create_task(self._probe(client, proc))
+        watch = asyncio.create_task(self._watch_wanted(proc))
         try:
             await proc.wait()
         finally:
             probe.cancel()
-            await asyncio.gather(probe, return_exceptions=True)
+            watch.cancel()
+            await asyncio.gather(probe, watch, return_exceptions=True)
             # the pipe closes when the daemon (and any child holding it) exits; give the
             # reader a moment to take what is left
             with contextlib.suppress(Exception):
@@ -730,6 +896,48 @@ class KvStoreSupervisor:
             self._healthy = False
             await self._terminate()
         return became_healthy
+
+    async def _watch_wanted(self, proc: asyncio.subprocess.Process) -> None:
+        """Stop the daemon once no model row wants it and no engine is attached to it.
+
+        Checked every ``poll_s``; ``unwanted_polls`` unwanted checks in a row are needed, so
+        a settings change that flips back at once does not cost the pool. A config read
+        that fails counts as "wanted"."""
+        misses = 0
+        while proc.returncode is None:
+            await asyncio.sleep(self._poll_s)
+            try:
+                wanted, _cfg = await self._read_config()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                log.warning("kv store: reading config failed", exc_info=True)
+                misses = 0
+                continue
+            if wanted or self._engine_attached():
+                misses = 0
+                continue
+            misses += 1
+            if misses < self._unwanted_polls:
+                continue
+            log.info("kv store: no model uses the KV store any more; stopping the daemon")
+            self._unwanted_stop = True
+            self._healthy = False
+            self._notify()
+            await self._kill(proc)
+            return
+
+    def _release_pool(self) -> None:
+        """Unlink the RAM pool file, the socket and the pidfile of a daemon that was stopped.
+
+        The daemon unlinks the pool on a clean exit; after a SIGKILL it would stay, and a
+        ``/dev/shm`` file holds its RAM until it is unlinked (an engine that still maps it
+        keeps its own pages until it lets go)."""
+        for path in (Path(self._shm_path) / "lmw-kv.pool", Path(self._socket), self._pidfile):
+            with contextlib.suppress(OSError):
+                path.unlink()
+        self._ram_requested = None
+        self._ram_granted = None
 
     async def _probe(self, client: Client, proc: asyncio.subprocess.Process) -> None:
         """Wait for the first healthy reply, then keep checking that the daemon answers."""
@@ -753,7 +961,19 @@ class KvStoreSupervisor:
                 await self._kill(proc)
                 return
             await asyncio.sleep(0.1)
+        # The hellos above that failed (no socket yet), and calls against the daemon
+        # before this one, left their worker threads in the client's back-off: a call on
+        # such a thread is dropped unsent. The policy sync that runs now (the retired
+        # scopes a model load waits for) and the first turns must reach this daemon.
+        for c in (self._client, self._live_client, self._stats_client):
+            reset = getattr(c, "reset_backoff", None)
+            if callable(reset):
+                reset()
         self._generation += 1
+        self._healthy_at = time.monotonic()
+        self._owners = None
+        self._daemon_pool = None
+        self._owner_polls = 0
         self._healthy = True
         for cb in self._healthy_cbs:
             try:
@@ -764,8 +984,8 @@ class KvStoreSupervisor:
         log.info("kv store: daemon healthy on %s (generation %d)", self._socket, self._generation)
         if self._generation > 1:
             log.warning(
-                "kv store: the daemon restarted (generation %d); engines loaded before keep "
-                "running with their KV tier off until they are reloaded",
+                "kv store: the daemon restarted (generation %d); engines loaded before run "
+                "without their KV tier until they reattach by themselves (or are reloaded)",
                 self._generation,
             )
             for cb in self._restart_cbs:
@@ -781,6 +1001,13 @@ class KvStoreSupervisor:
                 return
             if await asyncio.to_thread(live.hello) is not None:
                 misses = 0
+                if self._generation > 1:
+                    # Often while engines are expected back, then every ~30 s: an engine
+                    # that was slow still flips from "off until reload" to "on" by itself.
+                    self._owner_polls += 1
+                    young = time.monotonic() - self._healthy_at < self._reattach_window_s
+                    if young or self._owner_polls % max(1, round(30 / self._live_s)) == 0:
+                        await asyncio.to_thread(self._refresh_owners)
                 continue
             misses += 1
             if misses >= self._live_misses:

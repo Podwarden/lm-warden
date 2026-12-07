@@ -85,7 +85,7 @@ _CAPABILITY_FIELDS = frozenset(
 )
 
 # Plain stored booleans (0/1 in SQLite) published as real JSON booleans.
-_BOOL_FIELDS = frozenset({"dp_affinity_enabled"})
+_BOOL_FIELDS = frozenset({"dp_affinity_enabled", "prompt_shaping"})
 
 
 def _tristate(value: int | None) -> bool | None:

@@ -62,7 +62,7 @@ def test_own_lens_reuse_is_capped_by_own_reusable():
 
 def test_gap_is_per_lane():
     rows = seeded_rows("clean", turns=3)
-    rows[1] = replace(rows[1], cobs2_conv="conv-fake-other")
+    rows[1] = replace(rows[1], kvsig_conv="conv-fake-other")
     ts = turns_of(rows, own=True)
     assert ts[0].gap_s is None and ts[1].gap_s is None
     assert ts[2].gap_s == pytest.approx(60.0 - 2.0)
@@ -203,9 +203,9 @@ def test_e04_history_rewritten_needs_two_turns_and_ignores_forks():
     f = _one(_f(two), "E-04")
     assert f.counts["message"] == 3 and f.cause == "history_rewritten"
     # an explicit user edit: the lineage reads a fork, never counted
-    forks = _with_cause(rows, {5, 9}, "history_rewritten", lens_break="node:3", cobs2_edge="fork")
+    forks = _with_cause(rows, {5, 9}, "history_rewritten", lens_break="node:3", kvsig_edge="fork")
     assert _f(forks) == []
-    assert _f(_with_cause(rows, {5, 9}, "fork", cobs2_edge="fork")) == []
+    assert _f(_with_cause(rows, {5, 9}, "fork", kvsig_edge="fork")) == []
 
 
 def test_e05_reasoning_switches():
@@ -246,13 +246,13 @@ def test_e06_rechecks_the_minimum():
 
 def test_e07_compaction_with_a_changed_head():
     rows = seeded_rows("clean", turns=12)
-    rows = _with_cause(rows, {8}, "compacted", lens_break="sys", cobs2_edge="compacted_from")
+    rows = _with_cause(rows, {8}, "compacted", lens_break="sys", kvsig_edge="compacted_from")
     f = _one(_f(rows), "E-07")
     assert f.turns == (8,)
     head = rows[7].lens_cf_tokens or 0
     assert f.saving.tokens == head * 5  # the compaction turn and the 4 after it
     kept = seeded_rows("clean", turns=12)
-    kept = _with_cause(kept, {8}, "compacted", lens_break="node:0", cobs2_edge="compacted_from")
+    kept = _with_cause(kept, {8}, "compacted", lens_break="node:0", kvsig_edge="compacted_from")
     assert _f(kept) == []
 
 

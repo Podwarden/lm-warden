@@ -50,7 +50,7 @@ describe("CachePanel", () => {
     expect(lg).toHaveTextContent("lost 30");
     expect(lg).not.toHaveTextContent("partial");
   });
-  it("labels the cobs2 miss causes in plain English", () => {
+  it("labels the kvsig miss causes in plain English", () => {
     const d = data();
     d.models[0].outcomes = { ...d.models[0].outcomes, compacted: 4, harness_rewrite: 2 };
     render(<CachePanel data={d} />);
@@ -64,7 +64,7 @@ describe("CachePanel", () => {
     for (const c of mine) for (const u of used) expect(c).not.toMatch(new RegExp(`bg-${u}-`));
     expect(mine[0]).not.toBe(mine[1]);
   });
-  it("tolerates a summary without the cobs2 outcome keys", () => {
+  it("tolerates a summary without the kvsig outcome keys", () => {
     const d = data();
     const { compacted: _c, harness_rewrite: _h, ...older } = d.models[0].outcomes;
     d.models[0].outcomes = older as CacheSummary["outcomes"];

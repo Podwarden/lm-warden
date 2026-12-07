@@ -1,0 +1,35 @@
+{
+  "spec": {
+    "model_id": "m1",
+    "model_arg": "unsloth/Qwen3-0.6B-GGUF:Q4_K_M",
+    "argv": [
+      "/app/llama-server",
+      "-hf",
+      "unsloth/Qwen3-0.6B-GGUF:Q4_K_M",
+      "--host",
+      "0.0.0.0",
+      "--port",
+      "8002"
+    ],
+    "env": {
+      "HF_HUB_CACHE": "/root/.cache/huggingface/hub",
+      "CUDA_VISIBLE_DEVICES": "0",
+      "VLLM_USE_V1": "1"
+    },
+    "port": 8002,
+    "image": "ghcr.io/ggml-org/llama.cpp:server-cuda",
+    "gpu_indices": [
+      0
+    ],
+    "backend": "llamacpp"
+  },
+  "driver_env": {},
+  "daemon": {
+    "images": [
+      "ghcr.io/ggml-org/llama.cpp:server-cuda"
+    ]
+  },
+  "steps": [
+    "spawn"
+  ]
+}

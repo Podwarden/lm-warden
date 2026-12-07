@@ -203,6 +203,7 @@ class MlxBackend:
         kv_socket: str | None = None,
         kv_key_file: str | None = None,
         kv_revisions: dict[str, str] | None = None,
+        kv_tuning_env: dict[str, str] | None = None,  # vLLM's connector only; unused here
     ) -> LaunchPlan:
         # mlx_lm.server wants a DIRECTORY of MLX weights, not a file.
         model_dir = _model_dir(resolved)

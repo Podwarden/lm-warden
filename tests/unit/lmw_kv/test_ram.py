@@ -285,3 +285,30 @@ def test_a_cgroup_v1_memory_limit_is_honoured(tmp_path: Path) -> None:
     # an unlimited v1 group writes a huge number
     (d / "memory.limit_in_bytes").write_text("9223372036854771712\n")
     assert ram.fit_memory(16 * GIB, meminfo=mi, cgroup=root, proc_cgroup=proc) == 16 * GIB
+
+
+def test_a_cold_start_reserves_for_every_worker_and_a_restart_beside_running_engines_for_none(
+    tmp_path: Path,
+) -> None:
+    """d5: MemAvailable 34 GiB without the pool, 24 GiB wanted, margin 6.4 GiB, 4 workers.
+    Cold: 4 x 4 GiB are kept for engines that will start, so only 11.6 GiB fits. Restarted
+    beside engines that already run, their memory is out of MemAvailable: nothing is
+    reserved a second time and the whole 24 GiB fits."""
+    mi = _meminfo(tmp_path, total_gib=64, avail_gib=34)
+    nowhere = tmp_path / "no-cgroup"
+    margin = int(64 * GIB * 0.10)
+    cold: dict[str, int] = {}
+    got = ram.fit_memory(24 * GIB, engine_workers=4, meminfo=mi, cgroup=nowhere, report=cold)
+    assert got == 34 * GIB - margin - 4 * ram.ENGINE_WORKER_RESERVE_BYTES
+    assert cold["workers"] == 4 and cold["reserve"] == 4 * ram.ENGINE_WORKER_RESERVE_BYTES
+    assert cold["available"] == 34 * GIB and cold["margin"] == margin and cold["fit"] == got
+    warm: dict[str, int] = {}
+    got = ram.fit_memory(24 * GIB, engine_workers=0, meminfo=mi, cgroup=nowhere, report=warm)
+    assert got == 24 * GIB  # 34 - 6.4 = 27.6 GiB is more than 24: the whole pool fits
+    assert warm["reserve"] == 0 and warm["workers"] == 0
+    # the margin is kept either way
+    assert (
+        ram.fit_memory(40 * GIB, engine_workers=0, meminfo=mi, cgroup=nowhere) == 34 * GIB - margin
+    )
+    assert "0 worker(s) not running yet" in ram.fmt_sizing(warm)
+    assert "4 worker(s)" in ram.fmt_sizing(cold) and "margin" in ram.fmt_sizing(cold)

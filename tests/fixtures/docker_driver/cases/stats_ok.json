@@ -1,0 +1,67 @@
+{
+  "spec": {
+    "model_id": "m1",
+    "model_arg": "Qwen/Qwen3-0.6B",
+    "argv": [
+      "vllm",
+      "serve",
+      "Qwen/Qwen3-0.6B",
+      "--host",
+      "0.0.0.0",
+      "--port",
+      "8001",
+      "--served-model-name",
+      "m1"
+    ],
+    "env": {
+      "HF_HUB_CACHE": "/root/.cache/huggingface/hub",
+      "CUDA_VISIBLE_DEVICES": "0",
+      "VLLM_USE_V1": "1"
+    },
+    "port": 8001,
+    "image": null,
+    "gpu_indices": [
+      0
+    ],
+    "backend": "vllm"
+  },
+  "driver_env": {},
+  "daemon": {
+    "images": [
+      "vllm/vllm-openai:v0.20.0"
+    ],
+    "stats": {
+      "read": "2026-12-07T10:00:00.000000000Z",
+      "cpu_stats": {
+        "cpu_usage": {
+          "total_usage": 123456789
+        },
+        "system_cpu_usage": 987654321000,
+        "online_cpus": 8
+      },
+      "memory_stats": {
+        "usage": 1048576
+      },
+      "blkio_stats": {
+        "io_service_bytes_recursive": [
+          {
+            "major": 8,
+            "minor": 0,
+            "op": "read",
+            "value": 4096
+          },
+          {
+            "major": 8,
+            "minor": 0,
+            "op": "write",
+            "value": 0
+          }
+        ]
+      }
+    }
+  },
+  "steps": [
+    "spawn",
+    "stats"
+  ]
+}

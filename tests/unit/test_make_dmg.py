@@ -47,13 +47,19 @@ def _run(*args: str, **kw) -> subprocess.CompletedProcess:
 def _tiny_app(tmp_path: Path, version: str = "0.0.0-test", *, python: bool = True) -> Path:
     """A signed stand-in for the bundled-Python app: real Info.plist, a Mach-O
     executable and (by default) a Mach-O at the renamed interpreter's path,
-    Contents/Resources/python/bin/LM Warden Server,
-    ad-hoc signed inside-out by sign-bundle.sh."""
+    Contents/Resources/python/bin/LM Warden Server, and Mach-Os at the front
+    door's paths, Contents/Resources/bin/lmw and lmw-migrate (make-dmg.sh
+    verifies with --require-lmw), ad-hoc signed inside-out by sign-bundle.sh."""
     app = tmp_path / "src" / "LM Warden.app"
     (app / "Contents" / "MacOS").mkdir(parents=True)
     # copyfile, not copy2: copystat on a SIP-flagged system binary is EPERM.
     shutil.copyfile("/usr/bin/true", app / "Contents" / "MacOS" / "LMWarden")
     (app / "Contents" / "MacOS" / "LMWarden").chmod(0o755)
+    lmw_bin = app / "Contents" / "Resources" / "bin"
+    lmw_bin.mkdir(parents=True)
+    for exe in ("lmw", "lmw-migrate"):
+        shutil.copyfile("/usr/bin/true", lmw_bin / exe)
+        (lmw_bin / exe).chmod(0o755)
     if python:
         py = app / "Contents" / "Resources" / "python" / "bin"
         py.mkdir(parents=True)
@@ -225,7 +231,8 @@ def test_make_dmg_stops_when_verify_fails(tmp_path: Path) -> None:
     assert proc.returncode == 1, f"rc={proc.returncode}\n{proc.stdout}\n{proc.stderr}"
     assert not out_dmg.exists(), "a DMG was written although verify-bundle.sh failed"
     args = seen.read_text(encoding="utf-8").splitlines()
-    assert len(args) == 1 and args[0].endswith("/LM Warden.app"), args
+    assert len(args) == 2 and args[0].endswith("/LM Warden.app"), args
+    assert args[1] == "--require-lmw", args
     # It verified the staged copy, the bytes that would ship, not the source.
     assert Path(args[0]) != app, args
 

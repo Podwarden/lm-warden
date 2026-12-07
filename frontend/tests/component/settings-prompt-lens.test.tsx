@@ -5,7 +5,7 @@ import SettingsPage from '@/app/settings/page';
 import { setAccessToken, setCsrfToken } from '@/lib/auth-fetch';
 import { promptLensSourceText } from '@/components/settings/prompt-lens-source';
 
-// Settings > General > Privacy: the Prompt Lens switch (runtime setting
+// Settings > Privacy & data: the Prompt Lens switch (runtime setting
 // `prompt_lens_enabled`, applied live). It explains what turning it on means,
 // says which source decides the value in effect (the setting, the env
 // variable under its new or deprecated name, or the default), and that kept
@@ -40,6 +40,7 @@ function install(status: Status, rt = runtime()) {
     const method = (init?.method ?? 'GET').toUpperCase();
     calls.push({ method, url, body: typeof init?.body === 'string' ? init.body : undefined });
     if (method === 'GET' && url === '/api/settings/runtime') return new Response(JSON.stringify(currentRt));
+    if (method === 'GET' && url === '/api/settings/env') return new Response(JSON.stringify({ settings: [] }));
     if (method === 'GET' && url === '/api/system/gpus') return new Response(JSON.stringify({ gpus: [] }));
     if (method === 'GET' && url === '/api/admin/prompt-lens/status') return new Response(JSON.stringify(current));
     if (method === 'PATCH' && url === '/api/settings/runtime') {
@@ -69,6 +70,10 @@ async function renderPage() {
   await act(async () => {
     await new Promise((r) => setTimeout(r, 0));
   });
+  fireEvent.click(screen.getByRole('button', { name: 'Privacy & data' }));
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 0));
+  });
 }
 
 describe('Settings — Prompt Lens switch', () => {
@@ -81,19 +86,18 @@ describe('Settings — Prompt Lens switch', () => {
     vi.unstubAllGlobals();
   });
 
-  it('shows the switch in a Privacy section with what it does', async () => {
+  it('shows the switch on the Privacy & data tab with what it does', async () => {
     install({ enabled: false, source: 'default', setting: null, env_var: null, env_value: null });
     await renderPage();
-    expect(await screen.findByText(/^Privacy$/)).toBeInTheDocument();
+    expect((await screen.findAllByText(/^Prompt Lens$/)).length).toBeGreaterThan(0);
     const box = screen.getByLabelText(/Prompt Lens/);
     expect(box).not.toBeChecked();
     const text = document.body.textContent ?? '';
-    expect(text).toMatch(/prompts and replies in memory/i);
+    expect(text).toMatch(/prompts and replies are kept in memory only/i);
     expect(text).toMatch(/key holders see their own/i);
     expect(text).toMatch(/admins see all/i);
-    expect(text).toMatch(/kept captures.*stay/i);
-    expect(text).toMatch(/admins can still open the captures kept on disk/i);
-    expect(text).toMatch(/key holders cannot/i);
+    expect(text).toMatch(/captures a key keeps on disk stay/i);
+    expect(text).toMatch(/only admins can still open them/i);
     // Nothing saved: nothing to reset.
     expect(screen.queryByRole('button', { name: /use server default/i })).toBeNull();
     expect(await screen.findByTestId('prompt-lens-source')).toHaveTextContent(/Off by default/);

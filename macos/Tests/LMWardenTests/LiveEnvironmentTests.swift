@@ -8,6 +8,8 @@ final class LiveEnvironmentTests: XCTestCase {
         let processInfo = ProcessInfo()
         let env = AppEnvironment.live(
             pythonPath: "/opt/python",
+            lmwPath: "/opt/lmw/bin/lmw",
+            sqlDir: "/opt/app/db/sql",
             applicationSupport: "/tmp/app-support",
             processInfo: processInfo
         )
@@ -22,21 +24,28 @@ final class LiveEnvironmentTests: XCTestCase {
         )
     }
 
-    /// The python path and application support string are passed through to
+    /// The python, lmw and SQL paths and the application support string are passed through to
     /// the environment unchanged.
     func testLivePassesPaths() {
         let env = AppEnvironment.live(
             pythonPath: "/usr/bin/python3",
+            lmwPath: "/opt/lmw/bin/lmw",
+            sqlDir: "/opt/app/db/sql",
             applicationSupport: "/Users/test/Library/Application Support"
         )
         XCTAssertEqual(env.pythonPath, "/usr/bin/python3")
         XCTAssertEqual(env.applicationSupport, "/Users/test/Library/Application Support")
+        XCTAssertEqual(env.lmwPath, "/opt/lmw/bin/lmw")
+        XCTAssertEqual(env.sqlDir, "/opt/app/db/sql")
     }
 
-    /// port(of:) returns the integer after the first "--port" argument.
-    func testPortOfSpecReadsFlag() throws {
+    /// port(of:) is the port lmw listens on: the number after the last ":"
+    /// of VW_LISTEN.
+    func testPortOfSpecReadsListen() throws {
         let spec = try ServerLaunchSpec.make(
             pythonPath: "/usr/bin/python3",
+            lmwPath: "/opt/lmw/bin/lmw",
+            sqlDir: "/opt/app/db/sql",
             port: 18080,
             dataDir: "/tmp/data",
             parentPID: 42,
@@ -45,42 +54,32 @@ final class LiveEnvironmentTests: XCTestCase {
         XCTAssertEqual(AppEnvironment.port(of: spec), 18080)
     }
 
-    /// port(of:) returns nil when "--port" is absent from the arguments.
-    func testPortOfSpecMissingFlagIsNil() throws {
-        let spec = try ServerLaunchSpec.make(
-            pythonPath: "/usr/bin/python3",
-            port: 8080,
-            dataDir: "/tmp/data",
-            parentPID: 42,
-            cookieSecret: String(repeating: "a", count: 32)
+    private func spec(listen: String?, arguments: [String] = []) -> ServerLaunchSpec {
+        ServerLaunchSpec(
+            executable: URL(fileURLWithPath: "/opt/lmw/bin/lmw"),
+            arguments: arguments,
+            environment: listen.map { ["VW_LISTEN": $0] } ?? [:]
         )
-        let stripped = ServerLaunchSpec(
-            executable: spec.executable,
-            arguments: spec.arguments.filter { $0 != "--port" && $0 != "8080" },
-            environment: spec.environment
-        )
-        XCTAssertNil(AppEnvironment.port(of: stripped))
     }
 
-    /// port(of:) returns nil when "--port" is the last argument with no value
-    /// following it.
-    func testPortOfSpecTrailingFlagIsNil() {
-        let spec = ServerLaunchSpec(
-            executable: URL(fileURLWithPath: "/usr/bin/python3"),
-            arguments: ["-I", "-m", "uvicorn", "app.main:app", "--port"],
-            environment: [:]
-        )
-        XCTAssertNil(AppEnvironment.port(of: spec))
+    /// port(of:) is nil without VW_LISTEN, and with one that has no port, an
+    /// empty port or a port that is not an integer.
+    func testPortOfSpecWithoutAUsableListenIsNil() {
+        XCTAssertNil(AppEnvironment.port(of: spec(listen: nil)))
+        XCTAssertNil(AppEnvironment.port(of: spec(listen: "8080")))
+        XCTAssertNil(AppEnvironment.port(of: spec(listen: "127.0.0.1:")))
+        XCTAssertNil(AppEnvironment.port(of: spec(listen: "127.0.0.1:not-a-port")))
+        XCTAssertEqual(AppEnvironment.port(of: spec(listen: "0.0.0.0:9")), 9)
     }
 
-    /// port(of:) returns nil when the value after "--port" is not an integer.
-    func testPortOfSpecNonIntegerIsNil() {
-        let spec = ServerLaunchSpec(
-            executable: URL(fileURLWithPath: "/usr/bin/python3"),
-            arguments: ["-I", "-m", "uvicorn", "app.main:app", "--port", "not-a-port"],
-            environment: [:]
+    /// port(of:) never reads the argv: a "--port" there (the python child's,
+    /// which lmw picks itself) is not the port the shell probes.
+    func testPortOfSpecIgnoresArguments() {
+        XCTAssertNil(AppEnvironment.port(of: spec(listen: nil, arguments: ["--port", "18080"])))
+        XCTAssertEqual(
+            AppEnvironment.port(of: spec(listen: "127.0.0.1:7", arguments: ["--port", "18080"])),
+            7
         )
-        XCTAssertNil(AppEnvironment.port(of: spec))
     }
 
     /// livePrepare creates the data and models directories and drops the
@@ -113,12 +112,16 @@ final class LiveEnvironmentTests: XCTestCase {
 
         let env = AppEnvironment.live(
             pythonPath: "/usr/bin/false",
+            lmwPath: "/opt/lmw/bin/lmw",
+            sqlDir: "/opt/app/db/sql",
             applicationSupport: FileManager.default.temporaryDirectory.path,
             schedule: schedule
         )
 
         let spec = try ServerLaunchSpec.make(
             pythonPath: "/usr/bin/false",
+            lmwPath: "/usr/bin/false",
+            sqlDir: "/opt/app/db/sql",
             port: 18080,
             dataDir: FileManager.default.temporaryDirectory.path,
             parentPID: 42,
@@ -153,16 +156,6 @@ final class LiveEnvironmentTests: XCTestCase {
         XCTAssertEqual(firstDelay, 0.5, accuracy: 0.001)
     }
 
-    /// port(of:) reads the FIRST "--port": a later duplicate flag is ignored.
-    func testPortOfSpecFirstFlagWins() {
-        let spec = ServerLaunchSpec(
-            executable: URL(fileURLWithPath: "/usr/bin/python3"),
-            arguments: ["-m", "uvicorn", "--port", "18080", "--port", "9"],
-            environment: [:]
-        )
-        XCTAssertEqual(AppEnvironment.port(of: spec), 18080)
-    }
-
     /// live() wires livePrepare as `prepare`: the environment's own prepare
     /// creates both dirs and the models-dir marker.
     func testLivePrepareIsTheEnvironmentPrepare() throws {
@@ -170,7 +163,7 @@ final class LiveEnvironmentTests: XCTestCase {
             .appendingPathComponent("LiveEnvironmentTests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
-        let env = AppEnvironment.live(pythonPath: "/usr/bin/false", applicationSupport: tempDir.path)
+        let env = AppEnvironment.live(pythonPath: "/usr/bin/false", lmwPath: "/opt/lmw/bin/lmw", sqlDir: "/opt/app/db/sql", applicationSupport: tempDir.path)
         let paths = try AppPaths.resolve(applicationSupport: tempDir.path)
         try env.prepare(paths)
 
@@ -311,6 +304,8 @@ final class LiveEnvironmentTests: XCTestCase {
 
         let env = AppEnvironment.live(
             pythonPath: "/usr/bin/false",
+            lmwPath: "/opt/lmw/bin/lmw",
+            sqlDir: "/opt/app/db/sql",
             applicationSupport: tempDir.path,
             excludeModelsFromBackup: false
         )
@@ -338,6 +333,8 @@ final class LiveEnvironmentTests: XCTestCase {
 
         let env = AppEnvironment.live(
             pythonPath: "/usr/bin/false",
+            lmwPath: "/opt/lmw/bin/lmw",
+            sqlDir: "/opt/app/db/sql",
             applicationSupport: tempDir.path,
             excludeModelsFromBackup: false
         )
@@ -375,6 +372,8 @@ final class LiveEnvironmentTests: XCTestCase {
 
         let env = AppEnvironment.live(
             pythonPath: "/usr/bin/false",
+            lmwPath: "/opt/lmw/bin/lmw",
+            sqlDir: "/opt/app/db/sql",
             applicationSupport: tempDir.path
         )
         let paths = try AppPaths.resolve(applicationSupport: tempDir.path)
@@ -398,7 +397,7 @@ final class LiveEnvironmentTests: XCTestCase {
         XCTAssertEqual(values.isExcludedFromBackup, true, "the one-argument livePrepare must exclude the models dir from backup")
     }
 
-    /// The supervisor's HealthProbe targets the spec's "--port": a loopback
+    /// The supervisor's HealthProbe targets the spec's VW_LISTEN port: a loopback
     /// listener answering {"ok":true} on that port moves the supervisor to
     /// .running when the recorded first poll is run by hand.
     func testMakeSupervisorProbesTheSpecPort() throws {
@@ -440,6 +439,8 @@ final class LiveEnvironmentTests: XCTestCase {
         var pending: [() -> Void] = []
         let env = AppEnvironment.live(
             pythonPath: "/bin/sh",
+            lmwPath: "/opt/lmw/bin/lmw",
+            sqlDir: "/opt/app/db/sql",
             applicationSupport: FileManager.default.temporaryDirectory.path,
             schedule: { _, work in
                 pendingLock.lock()
@@ -447,12 +448,12 @@ final class LiveEnvironmentTests: XCTestCase {
                 pendingLock.unlock()
             }
         )
-        // A long-lived child whose arguments carry the port, so the supervisor
+        // A long-lived child whose VW_LISTEN carries the port, so the supervisor
         // stays .starting until the probe answers.
         let spec = ServerLaunchSpec(
             executable: URL(fileURLWithPath: "/bin/sh"),
-            arguments: ["-c", "exec /bin/sleep 30", "--port", String(port)],
-            environment: [:]
+            arguments: ["-c", "exec /bin/sleep 30"],
+            environment: ["VW_LISTEN": "127.0.0.1:\(port)"]
         )
         let supervisor = env.makeSupervisor(spec)
         let running = expectation(description: "supervisor reaches .running")

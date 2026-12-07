@@ -97,6 +97,7 @@ function mockFetch(
     const key = `${method} ${url}`;
     const handler = routes[key];
     if (handler) return handler(init);
+    if (key === 'GET /api/settings/env') return new Response(JSON.stringify({ settings: [] }), { status: 200 });
     return new Response(`unmocked: ${key}`, { status: 404 });
   });
 }
@@ -112,7 +113,7 @@ async function gotoTab(label: RegExp) {
   });
 }
 
-describe('SettingsPage — General tab (Identity / HF / Defaults)', () => {
+describe('SettingsPage — General tab (Admin account / HF / Defaults)', () => {
   beforeEach(() => {
     setAccessToken('test-jwt');
     setCsrfToken('test-csrf');
@@ -138,9 +139,9 @@ describe('SettingsPage — General tab (Identity / HF / Defaults)', () => {
 
     // Section headings come from setting-section.tsx — exact text per
     // wireframe at docs/superpowers/specs/2026-05-24-settings-redesign-design.md.
-    expect(await screen.findByText(/^Identity$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Admin account$/)).toBeInTheDocument();
     expect(screen.getByText(/^Hugging Face$/)).toBeInTheDocument();
-    expect(screen.getByText(/^Defaults for new models$/)).toBeInTheDocument();
+    expect(screen.getByText(/^Defaults for models$/)).toBeInTheDocument();
 
     // Spot-check one field per section so a stray accidental key removal
     // in RUNTIME_GENERAL_KEYS shows up here, not just in the membership
@@ -393,7 +394,7 @@ describe('SettingsPage — admin password rule (>= 12 characters, <= 72 bytes)',
   });
 });
 
-describe('SettingsPage — Sessions & Tokens tab', () => {
+describe('SettingsPage — Access & security tab', () => {
   beforeEach(() => {
     setAccessToken('test-jwt');
     setCsrfToken('test-csrf');
@@ -426,15 +427,15 @@ describe('SettingsPage — Sessions & Tokens tab', () => {
 
     // Switch to the Sessions & Tokens tab — exact label match so we don't
     // collide with anything that has "session" as a substring.
-    await gotoTab(/^Sessions & Tokens$/);
+    await gotoTab(/^Access & security$/);
 
     // Sanity: section headings come through.
-    expect(await screen.findByText(/^Browser session$/)).toBeInTheDocument();
-    expect(screen.getByText(/^Token defaults$/)).toBeInTheDocument();
-    expect(screen.getByText(/^Streaming$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Browser sign-in$/)).toBeInTheDocument();
+    expect(screen.getByText(/^API keys$/)).toBeInTheDocument();
+    expect(screen.getByText(/^Who may connect$/)).toBeInTheDocument();
 
     fireEvent.click(await screen.findByRole('button', { name: /^edit$/i }));
-    const ttlInput = await screen.findByLabelText(/Session access TTL/i);
+    const ttlInput = await screen.findByLabelText(/Stay signed in for/i);
     fireEvent.change(ttlInput, { target: { value: '30' } });
     const saveBtn = screen.getByRole('button', { name: /^save/i });
     await waitFor(() => expect(saveBtn).not.toBeDisabled());
@@ -449,7 +450,7 @@ describe('SettingsPage — Sessions & Tokens tab', () => {
   });
 });
 
-describe('SettingsPage — Maintenance tab', () => {
+describe('SettingsPage — Models & engines tab', () => {
   beforeEach(() => {
     setAccessToken('test-jwt');
     setCsrfToken('test-csrf');
@@ -459,7 +460,7 @@ describe('SettingsPage — Maintenance tab', () => {
     vi.unstubAllGlobals();
   });
 
-  it('renders vLLM runtime + Logs sections', async () => {
+  it('renders Engine + Logs sections with plain labels', async () => {
     const fetchMock = mockFetch({
       'GET /api/settings/runtime': () =>
         new Response(JSON.stringify(fakeRuntime()), { status: 200 }),
@@ -471,16 +472,16 @@ describe('SettingsPage — Maintenance tab', () => {
       await new Promise((r) => setTimeout(r, 0));
     });
 
-    await gotoTab(/^Maintenance$/);
+    await gotoTab(/^Models & engines$/);
 
-    expect(await screen.findByText(/^vLLM runtime$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Engine$/)).toBeInTheDocument();
     expect(screen.getByText(/^Logs$/)).toBeInTheDocument();
     expect(screen.getByText('vLLM version')).toBeInTheDocument();
-    expect(screen.getByText('Log retention')).toBeInTheDocument();
+    expect(screen.getByText('Log lines shown in the console')).toBeInTheDocument();
   });
 });
 
-describe('SettingsPage — Model tab', () => {
+describe('SettingsPage — Models & engines tab: model being served', () => {
   beforeEach(() => {
     setAccessToken('test-jwt');
     setCsrfToken('test-csrf');
@@ -512,7 +513,7 @@ describe('SettingsPage — Model tab', () => {
       await new Promise((r) => setTimeout(r, 0));
     });
 
-    await gotoTab(/^Model$/);
+    await gotoTab(/^Models & engines$/);
 
     expect(
       await screen.findByText(/no model is currently loaded/i),
@@ -547,7 +548,7 @@ describe('SettingsPage — Model tab', () => {
       await new Promise((r) => setTimeout(r, 0));
     });
 
-    await gotoTab(/^Model$/);
+    await gotoTab(/^Models & engines$/);
 
     const link = await screen.findByRole('link', { name: /edit settings/i });
     expect(link).toHaveAttribute('href', '/models/detail/settings?id=m1');

@@ -18,7 +18,7 @@ from app.runtime.backends.vllm.engines import bundled_pin
 from tests.unit.runtime.backends.corpus import StubModel
 
 BACKEND = VllmBackend()
-ENGINE_ID = "0.34.0rc1.dev1202-pr69165"
+ENGINE_ID = "0.34.1rc1.dev248-g8c102bebd"
 
 
 def _make_engine(root: Path, name: str) -> Path:

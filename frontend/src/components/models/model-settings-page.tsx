@@ -257,6 +257,14 @@ const SECTION_GROUPS: ReadonlyArray<SectionGroup> = [
     defaultOpen: () => true,
   },
   {
+    title: "Prompt shaping",
+    testId: "section-prompt-shaping",
+    band: "live",
+    keys: ["prompt_shaping"],
+    summary: ({ draft }) => (draft.prompt_shaping ? "on" : "off"),
+    defaultOpen: () => true,
+  },
+  {
     title: "Capabilities",
     testId: "section-capabilities",
     band: "live",
@@ -724,6 +732,9 @@ export function ModelSettingsPage({ id }: { id: string }) {
             break;
           case "reasoning_budget_mode":
             if (v === "force_answer" || v === "stop") next.reasoning_budget_mode = v;
+            break;
+          case "prompt_shaping":
+            if (typeof v === "boolean") next.prompt_shaping = v;
             break;
           case "supports_vision":
           case "supports_tools":
@@ -1291,6 +1302,16 @@ function SettingFieldFor({
           variant="switch"
           value={draft.dp_affinity_enabled}
           onChange={(v) => set("dp_affinity_enabled", v)}
+        />
+      );
+    case "prompt_shaping":
+      return (
+        <SettingField
+          {...common}
+          kind="boolean"
+          variant="switch"
+          value={draft.prompt_shaping}
+          onChange={(v) => set("prompt_shaping", v)}
         />
       );
     case "dp_spill_threshold":

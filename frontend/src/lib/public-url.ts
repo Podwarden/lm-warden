@@ -14,8 +14,8 @@
 // `${base}/v1/completions` without doubling the slash.
 //
 // The `settings.public_url` value is fetched at the call-site via SWR on
-// the same key the Networking tab uses (`/api/settings/runtime`), so an
-// edit on the Networking tab propagates to every snippet on the next
+// the same key the Website & updates tab uses (`/api/settings/runtime`), so an
+// edit on the Website & updates tab propagates to every snippet on the next
 // SWR mutate. This module is intentionally pure (no SWR, no fetch) — it
 // takes the resolved value as an argument so callers control caching.
 //

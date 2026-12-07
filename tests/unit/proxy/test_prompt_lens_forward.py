@@ -1159,7 +1159,7 @@ def test_kvsig_over_cap_and_no_key(tmp_data_dir, client, monkeypatch):
     monkeypatch.setattr("app.cache_obs.canonical.MAX_CHAIN_BYTES", 64)
     _stream_once(client, plaintext, _KV_BODY)
     monkeypatch.undo()
-    client.app.state.cobs2_key = None
+    client.app.state.kvsig_key = None
     _stream_once(client, plaintext, _KV_BODY)
     _q, snap = client.app.state.prompt_lens_hub.subscribe()
     assert [(e["available"], e["reason"]) for e in _kvsigs(snap)] == [
@@ -1168,7 +1168,7 @@ def test_kvsig_over_cap_and_no_key(tmp_data_dir, client, monkeypatch):
     ]
 
 
-def test_kvsig_layout_runs_in_the_cobs2_worker_for_a_big_body(tmp_data_dir, client):
+def test_kvsig_layout_runs_in_the_kvsig_worker_for_a_big_body(tmp_data_dir, client):
     plaintext = _ready_gm(client, tmp_data_dir)
     from app.proxy import routes
 
@@ -1179,7 +1179,7 @@ def test_kvsig_layout_runs_in_the_cobs2_worker_for_a_big_body(tmp_data_dir, clie
     }
     with patch("app.proxy.routes.asyncio.to_thread", wraps=asyncio.to_thread) as to_thread:
         _stream_once(client, plaintext, big)
-    calls = [c for c in to_thread.call_args_list if c.args and c.args[0] is routes._cobs2_compute]
+    calls = [c for c in to_thread.call_args_list if c.args and c.args[0] is routes._kvsig_compute]
     assert len(calls) == 1 and calls[0].args[-1] is True
     _q, snap = client.app.state.prompt_lens_hub.subscribe()
     ev = _kvsigs(snap)[-1]

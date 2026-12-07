@@ -1006,6 +1006,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/kv/warm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Kv Warm
+         * @description Keep one session's cached prefix warm (admin session or admin token).
+         *
+         *     For a router or the proxy that knows a session will return. The store pins the blocks it
+         *     has for ``session`` under ``token_id``'s cache identity for ``ttl_min`` minutes (0
+         *     releases them) and, with ``preload``, also reads its disk-only blocks back into RAM.
+         *     Pinned bytes count against that key's share and cap, all pins together are limited by
+         *     ``kv_pin_max_pct`` and expire, so they never starve other keys. 409 while
+         *     ``kv_warm_sessions`` is off, 404 for an unknown key, 503 when the store is not
+         *     answering. See ``app.kv.warm``.
+         */
+        post: operations["post_kv_warm_api_kv_warm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kv/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Kv Metrics
+         * @description The KV store's figures in the Prometheus text format (admin session or admin token;
+         *     for Prometheus use an admin token as the scrape's bearer credential). Tiers (capacity,
+         *     use, dead), hits and misses by tier, loads and saves, evictions, watermark passes,
+         *     prefetch, the engines' reattach states, pins, the codec's ratio and the per-chunk window
+         *     estimate. Labels are fixed lists: never a session, key, model or tenant. When the daemon
+         *     does not answer, only ``lmw_kv_up 0`` and the engine states. See ``app.kv.metrics``.
+         */
+        get: operations["get_kv_metrics_api_kv_metrics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/router/settings": {
         parameters: {
             query?: never;
@@ -3626,6 +3679,34 @@ export interface paths {
         patch: operations["patch_runtime_api_settings_runtime_patch"];
         trace?: never;
     };
+    "/api/settings/env": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Env Settings
+         * @description Every environment setting (``app/settings/env_catalog.py``): the KV connector knobs and
+         *     the container variables, each with its rules, the environment's own value, the value saved
+         *     here and the value in effect. Secrets show only whether they are set.
+         */
+        get: operations["get_env_settings_api_settings_env_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Env Settings
+         * @description Save (``NAME: value``) or clear (``NAME: null``) environment settings. All entries are
+         *     checked before any is written. KV connector knobs reach each engine at its next load;
+         *     container variables at the next api restart (``requires_restart_kinds``).
+         */
+        patch: operations["patch_env_settings_api_settings_env_patch"];
+        trace?: never;
+    };
     "/api/models/{model_id}/settings": {
         parameters: {
             query?: never;
@@ -4316,8 +4397,10 @@ export interface paths {
          *     and ``daemon.ram_granted_bytes`` the pool it committed, smaller when ``/dev/shm`` or
          *     free memory did not fit (0: no RAM tier); both null until a daemon has answered.
          *     ``models`` maps a model id to its tier: ``state`` is ``on``, ``unavailable`` (the
-         *     daemon does not answer right now) or ``off_until_reload`` (the engine loaded before
-         *     the daemon was up, or the daemon restarted since; reload the model to get the tier
+         *     daemon does not answer right now), ``reattaching`` (the daemon restarted after the
+         *     engine loaded; the engine attaches to the new one by itself and the state turns back to
+         *     ``on``) or ``off_until_reload`` (the engine loaded before the daemon was up, or did not
+         *     reattach to a restarted daemon within three minutes; reload the model to get the tier
          *     back), with ``reason`` saying why. Each model also carries its ``kv_store`` (``ram``,
          *     ``ram+nvme`` or ``nvme``). ``daemon.staging`` is the daemon's ``stats.staging`` (the
          *     disk only tier's in-flight figures), or null when no daemon answers.
@@ -4426,6 +4509,9 @@ export interface paths {
          *     socket mounted, which is the common case in production) the docker
          *     slot reports ``available: false`` instead of erroring the whole
          *     endpoint.
+         *
+         *     The collector blocks (subprocesses, or behind ``lmw`` a sync call to its
+         *     internal API, up to 30 s), so it runs on a worker thread, never the loop.
          */
         get: operations["system_info_api_system_info_get"];
         put?: never;
@@ -6033,6 +6119,10 @@ export interface components {
             daemon?: {
                 [key: string]: unknown;
             } | null;
+            /** Shadow */
+            shadow?: {
+                [key: string]: unknown;
+            } | null;
             /**
              * Backfill
              * @default []
@@ -6205,6 +6295,81 @@ export interface components {
             nvme: number;
             /** Total */
             total: number;
+        };
+        /**
+         * KvWarmed
+         * @description The store's answer. ``session_known`` False: the store has no note of that session for
+         *     that key (nothing ran with it since the feature was switched on, or its note aged out).
+         */
+        KvWarmed: {
+            /**
+             * Pinned
+             * @default 0
+             */
+            pinned: number;
+            /**
+             * Ram
+             * @default 0
+             */
+            ram: number;
+            /**
+             * Nvme
+             * @default 0
+             */
+            nvme: number;
+            /**
+             * Missing
+             * @default 0
+             */
+            missing: number;
+            /**
+             * Refused
+             * @default 0
+             */
+            refused: number;
+            /**
+             * Released
+             * @default 0
+             */
+            released: number;
+            /**
+             * Preload Queued
+             * @default 0
+             */
+            preload_queued: number;
+            /** Session Known */
+            session_known?: boolean | null;
+            /** Chain Blocks */
+            chain_blocks?: number | null;
+            /** Refused Reason */
+            refused_reason?: string | null;
+            /** Needed Bytes */
+            needed_bytes?: number | null;
+            /** Floor Ram Bytes */
+            floor_ram_bytes?: number | null;
+            /** Ram Limit Bytes */
+            ram_limit_bytes?: number | null;
+            /** Nvme Limit Bytes */
+            nvme_limit_bytes?: number | null;
+            /** Tenant Ram Limit Bytes */
+            tenant_ram_limit_bytes?: number | null;
+            /** Tenant Nvme Limit Bytes */
+            tenant_nvme_limit_bytes?: number | null;
+            /**
+             * Tenant Ram Bytes
+             * @default 0
+             */
+            tenant_ram_bytes: number;
+            /**
+             * Tenant Nvme Bytes
+             * @default 0
+             */
+            tenant_nvme_bytes: number;
+            /**
+             * Ttl S
+             * @default 0
+             */
+            ttl_s: number;
         };
         /**
          * KvWindow
@@ -6706,6 +6871,12 @@ export interface components {
             name?: string | null;
             /** Kv Isolation */
             kv_isolation?: ("sharing" | "isolated") | null;
+            /** Prompt Shaping Off */
+            prompt_shaping_off?: boolean | null;
+            /** Reasoning Effort */
+            reasoning_effort?: ("minimal" | "low" | "medium" | "high") | null;
+            /** Reasoning Budget */
+            reasoning_budget?: number | null;
         };
         /** MeRevoke */
         MeRevoke: {
@@ -6770,6 +6941,11 @@ export interface components {
              * @enum {string}
              */
             thinking_policy: "client" | "off";
+            /**
+             * Prompt Shaping
+             * @default true
+             */
+            prompt_shaping: boolean;
             /**
              * Kv Store
              * @default off
@@ -6959,6 +7135,8 @@ export interface components {
              * @enum {string}
              */
             thinking_policy: "client" | "off";
+            /** Prompt Shaping */
+            prompt_shaping: boolean;
             /**
              * Kv Store
              * @enum {string}
@@ -8056,6 +8234,20 @@ export interface components {
             reasoning_budget?: number | null;
             /** Reasoning Budget Mode */
             reasoning_budget_mode?: ("force_answer" | "stop") | null;
+            /** Holder Reasoning Budget */
+            holder_reasoning_budget?: number | null;
+            /** Holder Reasoning Effort */
+            holder_reasoning_effort?: ("minimal" | "low" | "medium" | "high") | null;
+            /**
+             * Prompt Shaping Off
+             * @default false
+             */
+            prompt_shaping_off: boolean;
+            /**
+             * Prompt Shaping Holder Off
+             * @default false
+             */
+            prompt_shaping_holder_off: boolean;
         };
         /** TokenListPage */
         TokenListPage: {
@@ -8128,6 +8320,12 @@ export interface components {
             reasoning_budget?: number | null;
             /** Reasoning Budget Mode */
             reasoning_budget_mode?: ("force_answer" | "stop") | null;
+            /** Holder Reasoning Budget */
+            holder_reasoning_budget?: number | null;
+            /** Holder Reasoning Effort */
+            holder_reasoning_effort?: ("minimal" | "low" | "medium" | "high") | null;
+            /** Prompt Shaping Off */
+            prompt_shaping_off?: boolean | null;
         };
         /** TokenUsage24h */
         TokenUsage24h: {
@@ -8325,6 +8523,26 @@ export interface components {
             cpu_cores?: number | null;
             /** Gpu Mem Mib */
             gpu_mem_mib?: number | null;
+        };
+        /**
+         * WarmBody
+         * @description What to keep warm, for whom, and for how long.
+         */
+        WarmBody: {
+            /** Session */
+            session: string;
+            /** Token Id */
+            token_id: string;
+            /**
+             * Ttl Min
+             * @default 10
+             */
+            ttl_min: number;
+            /**
+             * Preload
+             * @default false
+             */
+            preload: boolean;
         };
         /** WontfixBody */
         WontfixBody: {
@@ -9892,6 +10110,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_kv_warm_api_kv_warm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WarmBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KvWarmed"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_kv_metrics_api_kv_metrics_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
                 };
             };
         };
@@ -13857,6 +14128,65 @@ export interface operations {
         };
     };
     patch_runtime_api_settings_runtime_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_env_settings_api_settings_env_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    patch_env_settings_api_settings_env_patch: {
         parameters: {
             query?: never;
             header?: never;

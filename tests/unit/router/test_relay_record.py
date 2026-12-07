@@ -10,8 +10,8 @@ import zlib
 
 import httpx
 
-from app.cobs2.canonical import canonicalize
-from app.cobs2.ids import ids_for
+from app.kvsig_layer.canonical import canonicalize
+from app.kvsig_layer.ids import ids_for
 from app.proxy.forest_fields import hkey
 from app.proxy.messages_schemas import MessagesRequest
 from app.proxy.messages_translate import to_openai_request
@@ -158,8 +158,8 @@ def test_passthrough_records_a_relayed_row_with_upstream_usage(tmp_data_dir, cli
     assert (rec["prompt_tokens"], rec["cached_tokens"], rec["completion_tokens"]) == (950, 900, 7)
     assert rec["finish_reason"] == "tool_calls"
     assert rec["tools_out"] == [["agent", hkey(secret, "Task", 8)]]
-    assert rec["cobs2_session"] == hkey(secret, SESSION_ID)
-    assert rec["cobs2_conv"] and rec["cobs2_reply_msg"] and rec["cobs2_sess_ref"]
+    assert rec["kvsig_session"] == hkey(secret, SESSION_ID)
+    assert rec["kvsig_conv"] and rec["kvsig_reply_msg"] and rec["kvsig_sess_ref"]
     assert rec["model"] == "claude-sonnet-4-5"
     assert rec["cache_outcome"] is None
     assert r.headers["X-LMW-Request-Id"] == rec["id"]
@@ -185,16 +185,16 @@ def _turn_pair(client, tmp_data_dir):
 
 def test_relayed_turns_continue_each_other(tmp_data_dir, client):
     t1, t2, _ = _turn_pair(client, tmp_data_dir)
-    assert t1["cobs2_edge"] == "new"
-    assert t2["cobs2_edge"] == "continue" and t2["cobs2_parent_req"] == t1["id"]
-    assert t1["cobs2_conv"] == t2["cobs2_conv"]
+    assert t1["kvsig_edge"] == "new"
+    assert t2["kvsig_edge"] == "continue" and t2["kvsig_parent_req"] == t1["id"]
+    assert t1["kvsig_conv"] == t2["kvsig_conv"]
 
 
 def test_reply_id_matches_the_next_request_message(tmp_data_dir, client):
     t1, _, m2 = _turn_pair(client, tmp_data_dir)
     oai = to_openai_request(MessagesRequest.model_validate(sonnet_body(m2)))
-    ids = ids_for(canonicalize(oai), client.app.state.cobs2_key, b"")
-    assert ids.msgs[1] == t1["cobs2_reply_msg"]
+    ids = ids_for(canonicalize(oai), client.app.state.kvsig_key, b"")
+    assert ids.msgs[1] == t1["kvsig_reply_msg"]
 
 
 def test_relay_stream_is_not_delayed_by_recording(tmp_data_dir, client, monkeypatch):
@@ -227,8 +227,8 @@ def test_recording_failure_fails_open(tmp_data_dir, client, monkeypatch):
     r = _post(client, sonnet_body(stream=True))
     assert r.status_code == 200 and r.content == raw
     rec = wait_until(lambda: recs[-1] if recs else None, what="row", timeout_s=5)
-    assert rec["relayed"] is True and rec["cobs2_node"] is None
-    assert rec["cobs2_session"] == hkey(_secret(client), SESSION_ID)
+    assert rec["relayed"] is True and rec["kvsig_node"] is None
+    assert rec["kvsig_session"] == hkey(_secret(client), SESSION_ID)
 
 
 def test_gzip_json_reply_is_decoded_and_brotli_is_skipped():
@@ -270,7 +270,7 @@ def test_error_status_relay_is_recorded_as_error(tmp_data_dir, client):
     rec = wait_until(lambda: recs[-1] if recs else None, what="row", timeout_s=5)
     assert (
         rec["finish_reason"] == "error"
-        and rec["cobs2_reply_msg"] is None
+        and rec["kvsig_reply_msg"] is None
         and rec["relayed"] is True
     )
 
@@ -301,7 +301,7 @@ def test_capture_over_cap_keeps_timings_drops_reply(tmp_data_dir, client, monkey
     r = _post(client, sonnet_body(stream=True))
     assert r.content == raw
     rec = wait_until(lambda: recs[-1] if recs else None, what="row", timeout_s=5)
-    assert rec["cobs2_reply_msg"] is None and rec["ttft_s"] is not None
+    assert rec["kvsig_reply_msg"] is None and rec["ttft_s"] is not None
 
 
 def test_count_tokens_is_not_recorded(tmp_data_dir, client):
@@ -415,7 +415,7 @@ def test_relayed_row_records_dead_weight_and_session_source(tmp_data_dir, client
     _post(client, sonnet_body(msgs, stream=True))
     rec = wait_until(lambda: recs[-1] if recs else None, what="row", timeout_s=5)
     assert rec["session_source"] == "claude_code_header"
-    dw = json.loads(rec["cobs2_shape"])["dw"]
+    dw = json.loads(rec["kvsig_shape"])["dw"]
     assert dw["boil"] == len("<system-reminder>r</system-reminder>") and dw["reason"] == 0  # R3
 
 
@@ -476,7 +476,7 @@ def test_relay_miss_without_marks_is_provider_no_marks(tmp_data_dir, client):
     ]
     _post(client, sonnet_body(m2, stream=True))
     t2 = wait_until(lambda: recs[1] if len(recs) > 1 else None, what="turn 2", timeout_s=5)
-    assert t2["cobs2_edge"] == "continue"
+    assert t2["kvsig_edge"] == "continue"
     assert (t2["lens_cause"], t2["lens_break"], t2["cache_marks"]) == (
         "provider_no_marks",
         None,
@@ -513,7 +513,7 @@ def test_relay_renders_tools_first(tmp_data_dir, client):
 def test_relay_with_kvsig_off_counts_no_marks_and_no_lens(tmp_data_dir, client, monkeypatch):
     raw = anthropic_sse_bytes(cache_create=12)
     _setup(client, tmp_data_dir, anthropic=_sse_handler(raw))
-    client.app.state.cobs2_key = None
+    client.app.state.kvsig_key = None
     calls = {"n": 0}
     from app.lens import causes, hot
 
@@ -555,7 +555,7 @@ def test_isolated_key_relay_is_never_provider_no_marks(tmp_data_dir, client):
     ]
     _post(client, _marked_body(m2, stream=True))
     t2 = wait_until(lambda: recs[1] if len(recs) > 1 else None, what="turn 2", timeout_s=5)
-    assert t2["cobs2_edge"] == "continue"
+    assert t2["kvsig_edge"] == "continue"
     # The marks left stripped (0 sent), and the lens names no provider cause.
     assert t2["cache_marks"] == 0
     assert t2["lens_cause"] is None

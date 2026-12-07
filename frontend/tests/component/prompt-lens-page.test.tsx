@@ -196,7 +196,7 @@ describe('admin /prompt-lens', () => {
     wrap(<AdminPromptLensPage />);
     const off = await screen.findByTestId('prompt-lens-off');
     expect(off).toHaveTextContent('Prompt Lens is off');
-    expect(within(off).getByRole('link', { name: /Settings, General, Privacy/ })).toHaveAttribute('href', '/settings');
+    expect(within(off).getByRole('link', { name: /Settings, Privacy & data/ })).toHaveAttribute('href', '/settings');
     await settle();
     expect(FakeES.all).toHaveLength(0);
   });
@@ -351,7 +351,6 @@ describe('the view switch and the Sessions view', () => {
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Requests', 'Sessions', 'Trends']);
     expect(urls).toContain(`/api/me/prompt-lens/sessions/${SESSION_ID}/scorecard`);
     expect(urls.some((x) => x.startsWith('/api/admin/prompt-lens/sessions'))).toBe(false);
-    expect(document.body.textContent).not.toMatch(/cobs2/i);
   });
 
   it('key holder: the Trends tab opens the trends of the own key from /api/me/..., and a deep link works', async () => {

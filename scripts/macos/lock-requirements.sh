@@ -29,7 +29,10 @@ PLATFORM="aarch64-apple-darwin"
 # --check and re-locks stay reproducible (a day-old release cannot slip in
 # unreviewed). Bumping it is a deliberate, reviewed edit made in the same
 # commit as a re-lock (e.g. when a requirements.txt pin needs a newer release).
-EXCLUDE_NEWER="2026-10-21T01:39:02Z"
+EXCLUDE_NEWER="2026-11-23T00:00:00Z"
+# Packages LM Warden publishes and bumps on purpose (kvsig and its Rust core): their own,
+# later cutoff, so a reviewed kvsig bump does not drag every other pin forward.
+EXCLUDE_NEWER_PACKAGES=(kvsig=2026-12-07T00:00:00Z kvsig-native=2026-12-07T00:00:00Z)
 # The app's floor (Package.swift .macOS(.v14), Info.plist LSMinimumSystemVersion 14.0). uv reads the
 # macOS version for --python-platform from MACOSX_DEPLOYMENT_TARGET; without it uv assumes 12.0 and
 # rejects mlx, whose oldest arm64 wheel is macosx_14_0.
@@ -45,6 +48,7 @@ compile() {
     --python-platform "$PLATFORM" \
     --no-build \
     --exclude-newer "$EXCLUDE_NEWER" \
+    "${EXCLUDE_NEWER_PACKAGES[@]/#/--exclude-newer-package=}" \
     --generate-hashes \
     --no-header \
     --quiet)

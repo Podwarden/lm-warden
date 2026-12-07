@@ -10,9 +10,19 @@ export type EeSettingsTab = {
   feature: string;
   Component: ComponentType;
 };
+// A field an extension adds to the Settings > Prompt cache tab: core draws the section, keeps the
+// value in the tab's draft under `key` and sends it with the other changes.
+export type EePromptCacheField = {
+  key: string;
+  feature: string;
+  /** What the draft holds while the runtime settings have no value for the key. */
+  default: string;
+  Component: ComponentType<{ id: string; value: string; onChange: (v: string) => void }>;
+};
 export type EeModule = {
   navItems: EeNavItem[];
   settingsTabs: EeSettingsTab[];
+  promptCacheFields: EePromptCacheField[];
   // rendered at /ui/enterprise?view=<id>
   views: Record<string, ComponentType>;
   // key detail page slots

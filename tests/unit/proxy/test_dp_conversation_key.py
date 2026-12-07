@@ -64,29 +64,29 @@ def test_responses_affinity_distinguishes_parallel_agents():
     assert ka != kb and sa == sb == "sess-00000001"
 
 
-# --- cobs2 L1 (plan 3 task 7): the discriminator comes from the LOOSE ids ----
+# --- kvsig L1 (plan 3 task 7): the discriminator comes from the LOOSE ids ----
 
 import asyncio  # noqa: E402
 import threading  # noqa: E402
 
 import pytest  # noqa: E402
 
-from app.cobs2.canonical import canonicalize  # noqa: E402
-from app.cobs2.ids import ids_for  # noqa: E402
-from app.cobs2.keys import NetworkKey  # noqa: E402
+from app.kvsig_layer.canonical import canonicalize  # noqa: E402
+from app.kvsig_layer.ids import ids_for  # noqa: E402
+from app.kvsig_layer.keys import NetworkKey  # noqa: E402
 from app.proxy.session_id import conversation_discriminator  # noqa: E402
 
-KEY = NetworkKey(epoch=1, key=b"k" * 32)
+KEY = NetworkKey(1, b"k" * 32)
 
 
 def ids(body):
     return ids_for(canonicalize(body), KEY, b"")
 
 
-def test_cobs2_ids_drive_the_discriminator():
+def test_kvsig_ids_drive_the_discriminator():
     body = chat("S", "task A")
     i = ids(body)
-    key, source = conversation_key(body, HDR, "t", cobs2_ids=i)
+    key, source = conversation_key(body, HDR, "t", kvsig_ids=i)
     assert source == "claude_code_header"
     assert key == f"{SID}\x00{i.loose_head}:{i.loose_nodes[0]}"
     assert key != conversation_key(body, HDR, "t")[0]
@@ -96,24 +96,24 @@ def test_without_ids_behaviour_unchanged():
     for body in (chat("S", "task A"), chat("S", REMINDER + "go", "ok", "more")):
         today = f"{SID}\x00{conversation_discriminator(body)}"
         assert conversation_key(body, HDR, "t") == (today, "claude_code_header")
-        assert conversation_key(body, HDR, "t", cobs2_ids=None) == (today, "claude_code_header")
+        assert conversation_key(body, HDR, "t", kvsig_ids=None) == (today, "claude_code_header")
     # prompt_hash and none ignore the ids
     body = chat("S", "hello")
-    assert conversation_key(body, {}, "t", cobs2_ids=ids(body)) == affinity_key(body, {}, "t")
-    assert conversation_key({}, {}, "t", cobs2_ids=ids(body)) == (None, "none")
+    assert conversation_key(body, {}, "t", kvsig_ids=ids(body)) == affinity_key(body, {}, "t")
+    assert conversation_key({}, {}, "t", kvsig_ids=ids(body)) == (None, "none")
 
 
 def test_head_only_ids_fall_back_to_todays_discriminator():
     body = {"messages": [{"role": "system", "content": "S"}]}
     i = ids(body)
     assert i.loose_nodes == ()
-    assert conversation_key(body, HDR, "t", cobs2_ids=i) == conversation_key(body, HDR, "t")
+    assert conversation_key(body, HDR, "t", kvsig_ids=i) == conversation_key(body, HDR, "t")
 
 
 def test_parallel_agents_with_ids_get_distinct_keys():
     a_body, b_body = chat("S", "task A"), chat("S", "task B")
-    a = conversation_key(a_body, HDR, "t", cobs2_ids=ids(a_body))
-    b = conversation_key(b_body, HDR, "t", cobs2_ids=ids(b_body))
+    a = conversation_key(a_body, HDR, "t", kvsig_ids=ids(a_body))
+    b = conversation_key(b_body, HDR, "t", kvsig_ids=ids(b_body))
     assert a[1] == b[1] == "claude_code_header"
     assert a[0] != b[0] and a[0].startswith(SID + "\x00")
 
@@ -125,8 +125,8 @@ def test_reminder_change_keeps_the_same_key():
     assert conversation_key(one, HDR, "t")[0] != conversation_key(two, HDR, "t")[0]
     # ... the loose ids do not
     assert (
-        conversation_key(one, HDR, "t", cobs2_ids=ids(one))[0]
-        == conversation_key(two, HDR, "t", cobs2_ids=ids(two))[0]
+        conversation_key(one, HDR, "t", kvsig_ids=ids(one))[0]
+        == conversation_key(two, HDR, "t", kvsig_ids=ids(two))[0]
     )
 
 
@@ -134,8 +134,8 @@ def test_turns_of_one_conversation_keep_the_key():
     t1 = chat("S", "task A")
     t3 = chat("S", "task A", "ok", "next", "done", "and more")
     assert (
-        conversation_key(t1, HDR, "t", cobs2_ids=ids(t1))[0]
-        == conversation_key(t3, HDR, "t", cobs2_ids=ids(t3))[0]
+        conversation_key(t1, HDR, "t", kvsig_ids=ids(t1))[0]
+        == conversation_key(t3, HDR, "t", kvsig_ids=ids(t3))[0]
     )
 
 
@@ -157,17 +157,17 @@ def test_conversation_stays_on_one_rank_across_turns_with_ids(
     from tests.unit.proxy.test_dp_routing_forward import RANK_HEADER, _post, _ready, _snap
 
     if threaded:
-        monkeypatch.setattr(routes, "_COBS2_THREAD_BYTES", 0)
+        monkeypatch.setattr(routes, "_KVSIG_THREAD_BYTES", 0)
     seen_ids = []
     real = routes._dp_affinity_key
 
     def spy(*a, **kw):
-        seen_ids.append(kw.get("cobs2_ids"))
+        seen_ids.append(kw.get("kvsig_ids"))
         return real(*a, **kw)
 
     monkeypatch.setattr(routes, "_dp_affinity_key", spy)
     _ready(client, tmp_data_dir)
-    assert client.app.state.cobs2_key is not None
+    assert client.app.state.kvsig_key is not None
     # Two other conversations of the same session first, so a re-home would show.
     _post(client, _turn("other task 1"), headers=HDR)
     _post(client, _turn("other task 2"), headers=HDR)
@@ -193,16 +193,16 @@ def test_cancel_during_threaded_ids_releases_slot_and_row(tmp_data_dir, client, 
         _snap,
     )
 
-    monkeypatch.setattr(routes, "_COBS2_THREAD_BYTES", 0)
+    monkeypatch.setattr(routes, "_KVSIG_THREAD_BYTES", 0)
     entered, release = threading.Event(), threading.Event()
-    real = routes._cobs2_compute
+    real = routes._kvsig_compute
 
     def slow(body, key, *rest):
         entered.set()
         release.wait(5)
         return real(body, key, *rest)
 
-    monkeypatch.setattr(routes, "_cobs2_compute", slow)
+    monkeypatch.setattr(routes, "_kvsig_compute", slow)
     _ready(client, tmp_data_dir)
     go = _direct_forward(client, _turn("task A"), _resp())
 
@@ -263,15 +263,15 @@ def test_prefix_ids_equal_the_full_compute_ids():
         "tools": [{"type": "function", "function": {"name": "f", "parameters": {}}}],
         "cache_salt": "salt-1",
     }
-    full = routes._cobs2_compute(body, KEY).ids
-    pre = routes._cobs2_key_ids(body, KEY)
+    full = routes._kvsig_compute(body, KEY).ids
+    pre = routes._kvsig_key_ids(body, KEY)
     assert pre.loose_head == full.loose_head
     assert pre.loose_nodes[0] == full.loose_nodes[0]
     assert pre.head == full.head and pre.nodes[0] == full.nodes[0]
     first = {"messages": [{"role": "tool", "tool_call_id": "x", "content": "o"}]}
     assert (
-        routes._cobs2_key_ids(first, KEY).loose_nodes
-        == routes._cobs2_compute(first, KEY).ids.loose_nodes
+        routes._kvsig_key_ids(first, KEY).loose_nodes
+        == routes._kvsig_compute(first, KEY).ids.loose_nodes
     )
 
 
@@ -282,14 +282,14 @@ def test_key_is_the_same_just_under_and_just_over_the_cap(tmp_data_dir, client, 
 
     monkeypatch.setattr(cobs_canonical, "MAX_CHAIN_BYTES", 4000)
     computed = []
-    real = routes._cobs2_compute
+    real = routes._kvsig_compute
 
     def spy(body, key, *rest):
         out = real(body, key, *rest)
         computed.append(out)
         return out
 
-    monkeypatch.setattr(routes, "_cobs2_compute", spy)
+    monkeypatch.setattr(routes, "_kvsig_compute", spy)
     _ready(client, tmp_data_dir)
     keys = _route_keys(client)
     _post(client, _turn("other task"), headers=HDR)
@@ -304,7 +304,7 @@ def test_one_off_compute_exception_keeps_the_key(tmp_data_dir, client, monkeypat
     from app.proxy import routes
     from tests.unit.proxy.test_dp_routing_forward import RANK_HEADER, _post, _ready
 
-    real = routes._cobs2_compute
+    real = routes._kvsig_compute
     calls = []
 
     def flaky(body, key, *rest):
@@ -313,7 +313,7 @@ def test_one_off_compute_exception_keeps_the_key(tmp_data_dir, client, monkeypat
             raise RuntimeError("one-off")
         return real(body, key, *rest)
 
-    monkeypatch.setattr(routes, "_cobs2_compute", flaky)
+    monkeypatch.setattr(routes, "_kvsig_compute", flaky)
     _ready(client, tmp_data_dir)
     keys = _route_keys(client)
     seen = [
@@ -331,8 +331,8 @@ def test_key_is_todays_when_even_the_prefix_ids_fail(tmp_data_dir, client, monke
     def boom(*a, **kw):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(routes, "_cobs2_compute", boom)
-    monkeypatch.setattr(routes, "_cobs2_key_ids", boom)
+    monkeypatch.setattr(routes, "_kvsig_compute", boom)
+    monkeypatch.setattr(routes, "_kvsig_key_ids", boom)
     _ready(client, tmp_data_dir)
     keys = _route_keys(client)
     body = _turn("task A", "ok", "next")
@@ -346,14 +346,14 @@ def test_route_supplied_key_is_used_verbatim_with_ids(tmp_data_dir, client, monk
     from tests.unit.proxy.test_dp_routing_forward import _direct_forward, _ready, _resp
 
     computed = []
-    real = routes._cobs2_compute
+    real = routes._kvsig_compute
 
     def spy(body, key, *rest):
         out = real(body, key, *rest)
         computed.append(out)
         return out
 
-    monkeypatch.setattr(routes, "_cobs2_compute", spy)
+    monkeypatch.setattr(routes, "_kvsig_compute", spy)
     _ready(client, tmp_data_dir)
     keys = _route_keys(client)
     go = _direct_forward(

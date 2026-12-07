@@ -5,7 +5,8 @@
 //   (NSApplication, `.accessory` policy, `ShellAppDelegate`).
 // - `.version`: no arguments outside a bundle (e.g. `swift run LMWarden`, a
 //   smoke test that the package builds and links) or `--version`.
-// - `.headless`: `--headless --python <abs> [--app-support <abs>]` boots
+// - `.headless`: `--headless --python <abs> [--app-support <abs>] [--lmw <abs>]
+//   [--sql-dir <abs>]` boots
 //   `AppController` with the live environment and stops cleanly on
 //   SIGINT/SIGTERM.
 // - `.updateProbe`: `--update-probe` (inside the .app) checks the bundle's
@@ -13,7 +14,7 @@
 import AppKit
 import Foundation
 
-let headlessUsage = "usage: LMWarden [--version | --update-probe | --headless --python <abs> [--app-support <abs>]]"
+let headlessUsage = "usage: LMWarden [--version | --update-probe | --headless --python <abs> [--app-support <abs>] [--lmw <abs>] [--sql-dir <abs>]]"
 let headlessArguments = Array(CommandLine.arguments.dropFirst())
 
 /// The installed signal sources. Held for the life of the process so neither
@@ -70,6 +71,9 @@ private func runHeadless(options: HeadlessOptions) {
     let controller = AppController(
         environment: .live(
             pythonPath: options.pythonPath,
+            // Outside the .app (from .build/release) pass --lmw and --sql-dir.
+            lmwPath: options.lmwPath ?? ShellAppDelegate.bundledLMWPath(),
+            sqlDir: options.sqlDir ?? ShellAppDelegate.bundledSQLDir(),
             applicationSupport: options.applicationSupport ?? AppPaths.defaultApplicationSupport(),
             // Run from inside the .app, headless serves the bundle's UI too;
             // run from .build/release there is none and nil is passed.

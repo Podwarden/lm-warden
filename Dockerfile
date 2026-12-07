@@ -3,7 +3,7 @@
 # other comment or instruction. Pins the Dockerfile frontend so `RUN --mount=
 # type=cache` below means the same thing on every runner instead of depending
 # on whichever BuildKit the host's pw-builder happens to ship. Same directive,
-# same reason, as frontend/Dockerfile.
+# same reason.
 #
 # TODO(release): replace the digest in VW_BASE_DIGEST below by running
 # `docker pull vllm/vllm-openai:v0.32.0` and copying the sha256 from
@@ -142,6 +142,166 @@ ARG LLAMACPP_CUDA_ARCHS="75-real;80-real;86-real;87-real;88-real;89-real;90-real
 #   docker compose build --build-arg LLAMACPP_BUILD_JOBS=8 api
 ARG LLAMACPP_BUILD_JOBS=""
 
+# ---------------------------------------------------------------------------
+# The web UI, served by lmw at /ui from a static export baked into this image.
+#
+# The export is the frontend built with LMW_UI_EXPORT=1 (frontend/next.config.ts:
+# `output: 'export'`, every page as <route>/index.html), the same build the
+# macOS bundle ships (scripts/macos/bundle-webui.sh). The stages below build
+# chat-ui from source and run `npm ci`; this is the only chat-ui build, and
+# its CHATUI_* pins are checked against frontend/package.json
+# (tests/unit/system/test_chatui_pin.py).
+#
+# LM_EDITION picks the UI's edition. community (default) builds with the
+# all-empty src/ee-stub: frontend/src/ee/ is never in this build context (the
+# root .dockerignore drops it, with everything else the public tree leaves out
+# of frontend/), so no layer or build cache of this image can carry it.
+# enterprise is built only to hand its export to the Enterprise image, which is
+# built on this one; its src/ee/ comes from the named build context
+# `webui-ee-src`, never from this context:
+#
+#   docker buildx build --target webui-export --build-arg LM_EDITION=enterprise \
+#     --build-context webui-ee-src=frontend/src/ee \
+#     --output type=local,dest=<dir> .
+#
+# npm needs no credentials: frontend/.npmrc (internal registry wiring) is not in
+# the context either, and the lockfile resolves every package, @podwarden/chat-ui
+# included, on the public registry.
+ARG CHATUI_REPO=https://github.com/Podwarden/chat-ui.git
+ARG CHATUI_REF=9b41e8436061a930c1d3b5ef1d0e007feb1d506b
+ARG CHATUI_VERSION=0.1.28
+
+FROM node:20-alpine AS webui-chatui
+ARG CHATUI_REPO
+ARG CHATUI_REF
+RUN apk add --no-cache git
+RUN git clone "$CHATUI_REPO" /src \
+ && git -C /src checkout --detach "$CHATUI_REF" \
+ && git -C /src rev-parse HEAD
+WORKDIR /src
+RUN --mount=type=cache,target=/root/.npm,sharing=locked \
+    npm ci
+RUN npm run build
+RUN mkdir -p /out \
+ && npm pack --ignore-scripts --pack-destination /out \
+ && ls -l /out
+
+FROM node:20-alpine AS webui-deps
+ARG CHATUI_VERSION
+WORKDIR /app
+COPY frontend/package.json frontend/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm,sharing=locked \
+    npm ci
+COPY --from=webui-chatui /out/ /tmp/chatui/
+RUN set -eu; \
+    tgz="$(ls /tmp/chatui/*.tgz)"; \
+    pkg=/app/node_modules/@podwarden/chat-ui; \
+    locked="$(node -p "require('$pkg/package.json').version")"; \
+    if [ "$locked" != "${CHATUI_VERSION}" ]; then \
+      echo "FATAL: package-lock.json installed @podwarden/chat-ui@${locked}," >&2; \
+      echo "but this Dockerfile pins CHATUI_VERSION=${CHATUI_VERSION}." >&2; \
+      exit 1; \
+    fi; \
+    rm -rf /tmp/cu; mkdir -p /tmp/cu; \
+    tar -xzf "$tgz" -C /tmp/cu --strip-components=1; \
+    find "$pkg" -mindepth 1 -maxdepth 1 ! -name node_modules -exec rm -rf {} +; \
+    cp -a /tmp/cu/. "$pkg"/; \
+    rm -rf /tmp/cu /tmp/chatui; \
+    built="$(node -p "require('$pkg/package.json').version")"; \
+    if [ "$built" != "${CHATUI_VERSION}" ]; then \
+      echo "FATAL: the source at CHATUI_REF builds @podwarden/chat-ui@${built}," >&2; \
+      echo "not the pinned ${CHATUI_VERSION}. Fix CHATUI_REF or CHATUI_VERSION." >&2; \
+      exit 1; \
+    fi; \
+    test -f "$pkg/dist/index.js"; \
+    test -f "$pkg/dist/theme.css"; \
+    echo "@podwarden/chat-ui ${CHATUI_VERSION} compiled from source and installed"
+
+# The Enterprise UI source: empty unless `--build-context webui-ee-src=<dir>`
+# replaces this stage (a named context overrides the stage of the same name).
+FROM scratch AS webui-ee-src
+
+# The export itself, with the checks scripts/macos/bundle-webui.sh runs on the
+# Mac's: the layout (verify-export-layout.sh), a CSP meta tag on every page
+# (`npm run build` adds it, scripts/patch-csp-meta.mjs), no symlinks, and the
+# edition canary (no Enterprise code in a Community export, and the
+# Enterprise one must carry it).
+FROM node:20-alpine AS webui-build
+RUN apk add --no-cache bash
+WORKDIR /app
+COPY --from=webui-deps /app/node_modules ./node_modules
+COPY frontend/ ./
+COPY scripts/macos/verify-export-layout.sh /usr/local/bin/verify-export-layout.sh
+# No build identity here: the UI reads the version from GET /api/version (no
+# source file uses NEXT_PUBLIC_VW_BUILD_*), so the export stays cached across
+# commits that do not touch frontend/.
+ENV NEXT_TELEMETRY_DISABLED=1
+ARG LM_EDITION=community
+ENV LM_EDITION=${LM_EDITION}
+RUN --mount=type=bind,from=webui-ee-src,target=/ee-src \
+    set -eu; \
+    case "$LM_EDITION" in \
+      community) mode=; rm -rf src/ee ;; \
+      enterprise) mode=--present; \
+        test -f /ee-src/index.ts || { echo "FATAL: LM_EDITION=enterprise needs the Enterprise UI source: --build-context webui-ee-src=frontend/src/ee" >&2; exit 1; }; \
+        rm -rf src/ee; mkdir -p src/ee; cp -a /ee-src/. src/ee/ ;; \
+      *) echo "FATAL: LM_EDITION must be community or enterprise, not '$LM_EDITION'" >&2; exit 1 ;; \
+    esac; \
+    mkdir -p public; \
+    LMW_UI_EXPORT=1 npm run build; \
+    bash /usr/local/bin/verify-export-layout.sh out; \
+    nocsp=$(find out -type f -name '*.html' -exec grep -L 'http-equiv="Content-Security-Policy"' {} + | head -n 20); \
+    if [ -n "$nocsp" ]; then echo "FATAL: export pages without the CSP meta tag: $nocsp" >&2; exit 1; fi; \
+    links=$(find out -type l | head -n 20); \
+    if [ -n "$links" ]; then echo "FATAL: symlinks in the export: $links" >&2; exit 1; fi; \
+    node scripts/check-ee-canary.mjs $mode out; \
+    mv out /webui; \
+    rm -rf src/ee .next
+
+# Only the export's files, so `--target webui-export --output type=local`
+# writes exactly the export and the final stage copies one clean tree.
+FROM scratch AS webui-export
+COPY --from=webui-build /webui/ /
+
+# lmw, the front door: it serves the public port, the web UI at /ui and the
+# bookmark redirects, and supervises the Python app (uvicorn) on a loopback
+# port behind it. Built on Debian bookworm (glibc 2.36), so it runs on the
+# Ubuntu 24.04 base (glibc 2.39). It links the system libsqlite3 (lmw/Cargo.toml),
+# which at run time is the base image's, the same library Python's sqlite3
+# module uses. No embed-ui: the export is a directory in the image
+# (VW_WEBUI_DIR), so an image built on this one can swap it. lmw-migrate (the
+# migration runner's CLI) ships too, for checking the image's SQLite against
+# Python's (tests/contract/test_image.py). VW_BUILD_VERSION goes into
+# `lmw --version`. lmw owns the GPU probe and depends on ../native/lmw_gpu (its
+# model types and NVML session, without the PyO3 module), so both trees are copied
+# at the same relative place. NVML is dlopened at the first probe, never linked
+# (tests/contract/test_image.py::test_lmw_does_not_link_nvml).
+FROM rust:1.100.1-slim-bookworm AS lmw-build
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libsqlite3-dev pkg-config \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /src/lmw
+COPY lmw/ /src/lmw/
+COPY native/lmw_gpu /src/native/lmw_gpu
+ARG VW_BUILD_VERSION=dev
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/src/lmw/target,sharing=locked \
+    VW_BUILD_VERSION="${VW_BUILD_VERSION}" cargo build --release --locked --bins \
+ && install -m 0755 target/release/lmw target/release/lmw-migrate /usr/local/bin/
+
+# lmw_gpu: the NVML GPU probe (native/lmw_gpu, Rust + PyO3). app/system/gpu.py
+# reads the cards through it and falls back to nvidia-smi when it cannot (see
+# app/system/gpu_nvml.py). Built in maturin's manylinux2014 image as ONE abi3
+# wheel (Python >= 3.10), so it does not depend on the base image's Python or
+# glibc, and the image digest is pinned like the vLLM base. NVML itself
+# (libnvidia-ml.so.1) is loaded at runtime from the driver the NVIDIA
+# container runtime mounts; nothing NVIDIA is linked at build time. --locked
+# builds exactly the committed Cargo.lock.
+FROM ghcr.io/pyo3/maturin:v1.16.0@sha256:50bf2ff99eeff7b09332bad9baf4a5e925e2502304ae2f88f48ce8c06fd9957c AS lmw-gpu-build
+COPY native/lmw_gpu /io
+WORKDIR /io
+RUN maturin build --release --locked --compatibility manylinux2014 -o /wheels
+
 FROM vllm/vllm-openai@${VW_BASE_DIGEST} AS llamacpp-build
 ARG LLAMACPP_BUILD
 ARG LLAMACPP_CUDA_ARCHS
@@ -255,7 +415,7 @@ RUN --mount=type=bind,source=deploy/engines,target=/engines \
     --mount=type=bind,source=lmw_kv,target=/src/lmw_kv,rw \
     mkdir -p /opt/lmw-engines && \
     LMW_BUNDLED_VLLM=${LMW_BUNDLED_VLLM} LMW_KV_SRC=/src/lmw_kv \
-    bash /engines/vllm-0.34.0rc1.dev1202-pr69165/install.sh
+    bash /engines/vllm-0.34.1rc1.dev248-g8c102bebd/install.sh
 
 FROM vllm/vllm-openai@${VW_BASE_DIGEST}
 ARG LLAMACPP_BUILD
@@ -370,6 +530,11 @@ COPY requirements.txt /app/
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     pip install -r requirements.txt
 
+# kvsig[native]: the identity layer runs on kvsig's Rust core. kvsig falls back to its
+# pure-Python backend when the native module cannot load, which still works but is
+# about 4x slower on every proxied request -- fail the build instead.
+RUN python3 -c "import kvsig; assert kvsig.IMPL == 'native', 'kvsig backend is ' + str(kvsig.IMPL); print('kvsig', kvsig.__version__, 'backend', kvsig.IMPL)"
+
 # requirements.txt is installed over vLLM's own dependencies, so a pin there
 # can silently downgrade a package the engine needs. Pillow==11.0.0 did exactly
 # that on the v0.32.0 base: vLLM opens every image with
@@ -435,6 +600,33 @@ RUN pip install --no-deps /opt/lmw_kv && \
     python3 -c "import os, lmw_kv.connector, lmw_kv.daemon; from vllm.distributed.kv_transfer.kv_connector.factory import KVConnectorFactory; from vllm.config import KVTransferConfig; c = KVConnectorFactory.get_connector_class(KVTransferConfig(kv_connector='LmwKVConnector', kv_role='kv_both', kv_connector_module_path='lmw_kv.connector')); assert c.__name__ == 'LmwKVConnector', c; d = os.path.dirname(lmw_kv.__file__); assert 'site-packages' in d or 'dist-packages' in d, 'lmw_kv is not installed into site-packages: ' + d; print('lmw_kv imports OK, vLLM factory loads', c, 'from', d)" && \
     rm -rf /opt/lmw_kv
 
+# The NVML GPU probe wheel from the lmw-gpu-build stage. The check can only
+# prove the module imports: there is no GPU at build time, so snapshot() is
+# not called here (it raises NvmlUnavailable without a driver, by design).
+COPY --from=lmw-gpu-build /wheels /tmp/lmw-gpu-wheels
+RUN pip install --no-deps /tmp/lmw-gpu-wheels/lmw_gpu-*.whl && \
+    python3 -c "import lmw_gpu; assert callable(lmw_gpu.snapshot) and issubclass(lmw_gpu.NvmlUnavailable, Exception); print('lmw_gpu', lmw_gpu.__version__, 'imports OK')" && \
+    rm -rf /tmp/lmw-gpu-wheels
+
+# tini as PID 1 (ENTRYPOINT below). lmw supervises the Python app, which
+# starts the inference engines in sessions of their own; when one of them
+# outlives its parent it is reparented to PID 1, and something there has to
+# reap it. The base image has no init of its own. -s registers tini as a child
+# subreaper too, so the same holds under `pid: host` (docker-compose.yml),
+# where tini is not PID 1.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends tini \
+ && rm -rf /var/lib/apt/lists/* \
+ && tini --version
+
+# The front door and the web UI export it serves at /ui (stages above). The
+# check proves lmw's glibc and libsqlite3 resolve on this base.
+COPY --from=lmw-build /usr/local/bin/lmw /usr/local/bin/lmw-migrate /usr/local/bin/
+COPY --from=webui-export / /app/webui/
+ENV VW_WEBUI_DIR=/app/webui
+RUN cd / && lmw --version && lmw-migrate --sqlite-info >/dev/null \
+ && test -f /app/webui/index.html
+
 COPY app /app/app
 # The changelog (changelog.md here, CHANGELOG.md in the public tree): an
 # image built from source without VW_BUILD_VERSION takes its release from the
@@ -454,6 +646,9 @@ VOLUME ["/data"]
 
 EXPOSE 8080
 
-# Override vllm/vllm-openai's ENTRYPOINT — we run our own FastAPI app
-ENTRYPOINT []
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
+# Override vllm/vllm-openai's ENTRYPOINT (`vllm serve`) with tini, which runs
+# lmw: lmw migrates the database, starts the FastAPI app (LMW_PYTHON_CMD,
+# default `uvicorn app.main:app`, from /app) on a loopback port and serves
+# :8080 in front of it, web UI included.
+ENTRYPOINT ["/usr/bin/tini", "-s", "--"]
+CMD ["lmw"]

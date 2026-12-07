@@ -234,13 +234,9 @@ def _probe_cache(app_state: Any):
     Shared deliberately: recomputing a fingerprint must never cost an extra
     subprocess on the ``/v1/models`` path.
     """
-    cache = getattr(app_state, "gpu_probe_cache", None)
-    if cache is None:
-        from app.system.routes_gpus import _ProbeCache
+    from app.system.routes_gpus import probe_cache
 
-        cache = _ProbeCache()
-        app_state.gpu_probe_cache = cache
-    return cache
+    return probe_cache(app_state)
 
 
 def _neighbours(model: ModelRow, all_models: list[ModelRow]) -> tuple[Neighbour, ...]:

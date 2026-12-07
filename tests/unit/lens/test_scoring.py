@@ -181,8 +181,8 @@ def test_lineage_gap_lowers_coverage_not_value():  # Review Focus 1
             lens_cause=None,
             lens_lost_tokens=None,
             lens_cf_tokens=None,
-            cobs2_edge="new",
-            cobs2_parent_req=None,
+            kvsig_edge="new",
+            kvsig_parent_req=None,
         )
         if int(r.id.rsplit("-", 1)[1]) >= 14
         else r

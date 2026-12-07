@@ -1,4 +1,4 @@
-"""Opaque ids for the sessions pages. A raw harness session key or cobs2 session
+"""Opaque ids for the sessions pages. A raw harness session key or kvsig session
 never reaches a URL or an API response: URLs carry ``s_<hex>`` (a session, its
 lookup ref plus, for a session-less segment, the first request's id prefix) or
 ``r_<request id>``."""
@@ -25,11 +25,11 @@ class ParsedRef:
     segment: str | None
 
 
-def sess_ref(secret: str, token_id: str | None, cobs2_session: str | None) -> str | None:
+def sess_ref(secret: str, token_id: str | None, kvsig_session: str | None) -> str | None:
     """The keyed lookup ref of (token, session); None without a session."""
-    if not cobs2_session:
+    if not kvsig_session:
         return None
-    return hkey(secret, f"{token_id or '-'}|{cobs2_session}", 32)
+    return hkey(secret, f"{token_id or '-'}|{kvsig_session}", 32)
 
 
 def session_id(sess_ref: str, segment_first: str | None = None) -> str:
@@ -50,6 +50,6 @@ def parse_ref(value: str) -> ParsedRef | None:
     return None
 
 
-def is_fallback(cobs2_session: str) -> bool:
-    """A cobs2 fallback session (no harness session id): ``f:<digest>``."""
-    return cobs2_session.startswith("f:")
+def is_fallback(kvsig_session: str) -> bool:
+    """A kvsig fallback session (no harness session id): ``f:<digest>``."""
+    return kvsig_session.startswith("f:")

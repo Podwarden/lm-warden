@@ -77,12 +77,20 @@ class _ProbeCache:
             return snap
 
 
-def _get_cache(request: Request) -> _ProbeCache:
-    cache = getattr(request.app.state, "gpu_probe_cache", None)
+def probe_cache(app_state: Any) -> _ProbeCache:
+    """The one GPU snapshot cache, ``app_state.gpu_probe_cache``, made on first
+    use. Every reader of a live snapshot (this route, the model routes, the
+    header stream, stress fingerprints) goes through here, so they share one
+    probe per TTL window -- one ``gpu/snapshot`` call to ``lmw`` behind it."""
+    cache = getattr(app_state, "gpu_probe_cache", None)
     if cache is None:
         cache = _ProbeCache()
-        request.app.state.gpu_probe_cache = cache
+        app_state.gpu_probe_cache = cache
     return cache
+
+
+def _get_cache(request: Request) -> _ProbeCache:
+    return probe_cache(request.app.state)
 
 
 async def _build_model_label_map(db_path: str) -> dict[str, str]:

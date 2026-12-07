@@ -79,11 +79,11 @@ describe("cache-obs helpers", () => {
       "Your requests often find their cached prefix gone: other traffic or long pauses let the engine evict it.",
     );
   });
-  it("cobs2 outcome labels are lowercase like the others", () => {
+  it("kvsig outcome labels are lowercase like the others", () => {
     expect(outcomeLabel("compacted")).toBe("compacted");
     expect(outcomeLabel("harness_rewrite")).toBe("harness rewrote history");
   });
-  it("a summary without the cobs2 keys gives a hint, not NaN shares", () => {
+  it("a summary without the kvsig keys gives a hint, not NaN shares", () => {
     const { compacted: _c, harness_rewrite: _h, ...older } = base.outcomes;
     const h = topProblem({ ...base, outcomes: older as CacheSummary["outcomes"] }, { lens: "operator" });
     expect(h?.outcome).toBe("lost");

@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.cobs2.keys import KEY_FILENAME
 from app.db.database import open_db
 from app.db.repos.models import ModelRepo, ModelRow
+from app.kvsig_layer.keys import KEY_FILENAME
 from app.models.writer import no_disk_folder
 from app.runtime.backends.vllm.env import ENGINE_SHM_PATH
 from tests.conftest import csrf_header, jwt_login, seed_admin_user

@@ -44,6 +44,9 @@ import asyncio
 import json
 import os
 import re
+import signal
+import subprocess
+import sys
 import time
 from dataclasses import asdict, dataclass, field, fields
 
@@ -748,18 +751,79 @@ class FakeEngine:
         await self.stop()
 
 
+#: The worker ``--spawn-worker`` starts: a second process in the engine's process
+#: group (as vLLM's TP workers are), ignoring SIGTERM when the engine does.
+_WORKER_CODE = (
+    "import signal, sys, time\n"
+    "if sys.argv[1] == 'ignore-term':\n"
+    "    signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+    "time.sleep(3600)\n"
+)
+
+
+def _dump_process(path: str) -> None:
+    """Writes this process's environment and open file descriptors (fd -> target) to
+    ``path`` as JSON, atomically, so a reader never sees half a file."""
+    fds: dict[str, str] = {}
+    for name in os.listdir("/proc/self/fd"):
+        try:
+            fds[name] = os.readlink(f"/proc/self/fd/{name}")
+        except OSError:
+            pass  # the directory fd listdir used, closed by now
+    tmp = f"{path}.tmp"
+    with open(tmp, "w") as f:
+        json.dump({"pid": os.getpid(), "env": dict(os.environ), "fds": fds}, f)
+    os.replace(tmp, path)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=18001)
     ap.add_argument("--served-model-name", default="fake-model")
+    # Process-level knobs for the contract suite's engine shim
+    # (tests/contract/fake_engine_shim.py), standalone only.
+    ap.add_argument("--ignore-term", action="store_true", help="ignore SIGTERM")
+    ap.add_argument(
+        "--spawn-worker", action="store_true", help="start a worker in this process group"
+    )
+    ap.add_argument("--env-dump", default=None, help="write env and fds here at start")
     args = ap.parse_args()
+
+    if args.env_dump:
+        _dump_process(args.env_dump)
+    if args.ignore_term:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    worker = None
+    if args.spawn_worker:
+        mode = "ignore-term" if args.ignore_term else "default"
+        worker = subprocess.Popen(  # noqa: S603
+            [
+                sys.executable,
+                "-c",
+                _WORKER_CODE,
+                mode,
+                f"fake-engine-worker {args.served_model_name}",
+            ]
+        )
 
     app = make_app(
         served_model_name=args.served_model_name,
         knobs=Knobs.from_env(),
         standalone=True,
     )
-    web.run_app(app, host="127.0.0.1", port=args.port, print=None)
+    print(
+        f"fake engine {args.served_model_name}: listening on 127.0.0.1:{args.port}"
+        + (f", worker {worker.pid}" if worker is not None else ""),
+        flush=True,
+    )
+    # aiohttp's own SIGTERM handler would undo SIG_IGN.
+    web.run_app(
+        app,
+        host="127.0.0.1",
+        port=args.port,
+        print=None,
+        handle_signals=not args.ignore_term,
+    )
 
 
 if __name__ == "__main__":

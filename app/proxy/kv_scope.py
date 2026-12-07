@@ -2,7 +2,7 @@
 
 Every key has a tenant tag (accounting only; never part of a block key). An isolated key
 also has a scope, derived from its family's ``kv_tenant_id`` and ``kv_epoch`` under the
-cobs2 network key (``lmw_kv.scopes``; the exact encodings are in ``lmw_kv/PROTOCOL.md``).
+kvsig network key (``lmw_kv.scopes``; the exact encodings are in ``lmw_kv/PROTOCOL.md``).
 
 - GPU tier: an isolated request's ``cache_salt`` becomes ``gpu_cache_salt(nk, scope,
   client_salt)``, so the key hits its own prefix blocks and nobody else's. A sharing key's
@@ -13,7 +13,7 @@ cobs2 network key (``lmw_kv.scopes``; the exact encodings are in ``lmw_kv/PROTOC
 
 The refusals (``check_cache_salt``, a missing network key, an isolated key whose scope
 cannot be derived) are decided before admission; the rewrite runs just before the
-upstream send, after the cobs2 ids and the cache-obs chain were computed over the
+upstream send, after the kvsig ids and the cache-obs chain were computed over the
 client's own salt.
 
 Every value here is a secret of the key holder: never log, capture or store one.

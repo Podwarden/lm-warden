@@ -124,8 +124,36 @@ HARD_LOCKED_ENV_KEYS: frozenset[str] = frozenset(
     }
 )
 
+#: lmw_kv connector switches an operator may set per model through extra_env. Each is
+#: read by lmw_kv/connector.py (or connector_logic.py) and only tunes or opts into a
+#: data path; none names a file, a key or an address.
+LMW_KV_TUNING_ENV: frozenset[str] = frozenset(
+    {
+        "LMW_KV_COPY_BATCH",
+        "LMW_KV_COPY_BATCH_MB",
+        "LMW_KV_COPY_KERNEL",
+        "LMW_KV_GPU_CODEC_MB",
+        "LMW_KV_GPU_CODEC_BUFS",
+        "LMW_KV_RAM_PACK",
+        "LMW_KV_SAVE_DIRECT",
+        "LMW_KV_SAVE_SYNC",
+        "LMW_KV_WINDOW_CHUNK_TOKENS",
+        "LMW_KV_SHADOW_CHUNK_TOKENS",
+        "LMW_KV_PREFETCH",
+        "LMW_KV_WATCH_S",
+        "LMW_KV_STAGING_WAIT_S",
+        "LMW_KV_STAGING_MB",
+        "LMW_KV_STAGING_BUFS",
+        "LMW_KV_LOOKUP_TIMEOUT_S",
+        "LMW_KV_LOOKUP_ASYNC",
+        "LMW_KV_LOOKUP_ASYNC_S",
+        "LMW_KV_MIN_LOAD_TOKENS",
+        "LMW_KV_LOAD_POLICY",
+    }
+)
+
 # extra_env keys are accepted iff they start with one of these prefixes OR are
-# exactly CUDA_MODULE_LOADING.  Everything else is silently dropped.
+# exactly one of ALLOWED_ENV_EXACT.  Everything else is silently dropped.
 ALLOWED_ENV_PREFIXES: tuple[str, ...] = (
     "VLLM_",
     "TRITON_",
@@ -155,6 +183,13 @@ ALLOWED_ENV_EXACT: frozenset[str] = frozenset(
         # legitimately long batches on a slow GPU, so it stays an operator dial
         # per deployment.
         "VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS",
+        # lmw_kv connector tuning switches (all off or at their safe default unless
+        # set). Named one by one, not by an "LMW_KV_" prefix, so LMW_KV_KEY_FILE
+        # (hard-locked above) and LMW_KV_CALIB_PATH (a file path the engine writes)
+        # stay unreachable from extra_env. Without these, the opt-in data paths
+        # (batched copy, the copy kernel, direct saves, per-chunk window storage)
+        # could not be switched on for a model at all.
+        *LMW_KV_TUNING_ENV,
     }
 )
 
@@ -275,6 +310,7 @@ def build_subprocess_env(
     allowed_exact: frozenset[str] = ALLOWED_ENV_EXACT,
     load_max_s: float | None = None,
     kv_key_file: str | None = None,
+    kv_tuning_env: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """Construct the env dict for a vLLM subprocess.
 
@@ -362,6 +398,10 @@ def build_subprocess_env(
         env["VLLM_CACHE_ROOT"] = f"{cache_base}/vllm"
         env["FLASHINFER_WORKSPACE_BASE"] = f"{cache_base}/flashinfer"
         env["TRITON_CACHE_DIR"] = f"{cache_base}/triton"
+    # The global KV connector settings (Settings > Prompt cache), only with the store on and
+    # only the LMW_KV_* knobs; the model's own extra_env below wins over them.
+    if kv_tuning_env and kv_enabled(model):
+        env.update({k: v for k, v in kv_tuning_env.items() if k in LMW_KV_TUNING_ENV})
     # Apply allowed extra_env first so hard-locked keys below always win.
     env.update(filtered)
 

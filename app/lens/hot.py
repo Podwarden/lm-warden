@@ -3,7 +3,7 @@
 Three steps, each fail-open (A-5): the caller wraps every call and a fault
 drops only the lens fields, never the request.
 
-1. ``prepare`` runs inside ``routes._cobs2_compute`` (in a worker thread for a
+1. ``prepare`` runs inside ``routes._kvsig_compute`` (in a worker thread for a
    big body): the head's line digests and per-tool hashes (memoised per
    distinct ``sys`` / ``tools`` id), the body's short msgs, sizes and roles, and
    the probes of every message this process has not probed yet (memoised by
@@ -30,12 +30,13 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from app.cobs2 import ids as ids_mod
-from app.cobs2.canonical import _HEAD_ROLES, Canon
-from app.cobs2.ids import Ids
-from app.cobs2.keys import NetworkKey
-from app.cobs2.lineage import Observation, short_msg
-from app.cobs2.shape import _parts_chars
+from kvsig import Canon, Ids
+
+from app.kvsig_layer.canonical import tool_chars
+from app.kvsig_layer.ids import ID_CACHE_MAX, head_part_ids
+from app.kvsig_layer.keys import NetworkKey
+from app.kvsig_layer.lineage import Observation, short_msg
+from app.kvsig_layer.shape import _parts_chars
 from app.lens import causes, probes, schema_lint
 from app.lens import heads as heads_mod
 from app.lens import versions as versions_mod
@@ -48,7 +49,7 @@ Probes = tuple[bytes, bytes, bytes, bytes]
 #: re-probes every long session's whole body once a few dozen are live). An
 #: entry is one 32-byte bytes (the four probes back to back) under a 17-byte
 #: id: about 200 bytes with the dict's own share, 13 MB full.
-PROBES_MAX = ids_mod._LOOSE_MEMO_MAX
+PROBES_MAX = ID_CACHE_MAX
 #: Line digests per distinct ``sys`` id (lens spec v1 4.3 item 3), packed
 #: (``probes.PackedDigests``: one bytes object, 8 bytes a digest), at most
 #: ``heads.MAX_DIGESTS`` (16 KB) each.
@@ -62,7 +63,7 @@ TOOLS_LINT_MAX = 4_096
 #: Tool-result content hashes per exact msg id (Task 1.4, repeat results):
 #: 8 bytes, or ``b""`` for a message that holds no tool result. Sized like
 #: the probes memo (I3): about 150 bytes an entry, 10 MB full.
-RESULTS_MAX = ids_mod._LOOSE_MEMO_MAX
+RESULTS_MAX = ID_CACHE_MAX
 
 
 def _memo_key(msg_id: str) -> bytes:
@@ -276,7 +277,7 @@ class LensPre:
         raw = self._raw
         if raw is None:
             raise LookupError("no probes")
-        p = probes.message_probes(raw[i], self._key, self._salt)
+        p = probes.message_probes_canon(raw[i], self._key, self._salt)
         _PROBES.put(mid, b"".join(p))
         return p
 
@@ -292,19 +293,6 @@ class LensPre:
     def release(self) -> None:
         self._raw = None
         self._head = None
-
-
-def _body_raw(body: dict[str, Any], n: int) -> list[dict[str, Any]] | None:
-    """The raw body messages, in canonical order (the same head/body split as
-    ``canonicalize``); None when they do not line up with the ``n`` canonical ones."""
-    out: list[dict[str, Any]] = []
-    for m in body.get("messages") or ():
-        if not isinstance(m, dict):
-            continue
-        role = m.get("role")
-        if (role if isinstance(role, str) else "") not in _HEAD_ROLES:
-            out.append(m)
-    return out if len(out) == n else None
 
 
 def _tools_lint(body: dict[str, Any], tools_id: str) -> tuple[int, ...] | None:
@@ -369,9 +357,8 @@ def prepare(
 ) -> LensPre:
     """The lens part of the kvsig pass (worker-thread safe). Raises on a bug;
     the caller fails open. A digest, hash or probe that fails alone is left out.
-    The head part ids are memoised by head id (``ids.head_part_ids``): the
-    kvsig event's own call, when Prompt Lens is on, is a memo hit."""
-    head = ids_mod.head_part_ids(canon, key, salt, ids.head)
+    The head part ids are kvsig's own (``Ids.sys`` and friends)."""
+    head = head_part_ids(ids)
     hashes = _TOOL_HASHES.get(head.tools)
     if hashes is None:
         try:
@@ -406,7 +393,9 @@ def prepare(
             except Exception:  # noqa: BLE001 -- one field, never the pass
                 version = None
     msgs = canon.messages
-    raw = _body_raw(body, len(msgs))
+    # The canonical body messages: the probes are taken from these, so a message
+    # is canonicalised once. Released with the rest of the held body.
+    raw: list[dict[str, Any]] | None = msgs
     try:
         rep_chars: int | None = repeat_chars(msgs, ids.msgs, key, salt)
     except Exception:  # noqa: BLE001 -- one field, never the pass
@@ -417,7 +406,7 @@ def prepare(
         ids.msgs,
         tuple(_parts_chars(m["parts"]) for m in msgs),
         sum(_parts_chars(m["parts"]) for m in canon.head),
-        sum(len(t) for t in canon.tools if isinstance(t, str)),
+        sum(tool_chars(t) for t in canon.tools),
         _first_turn([m["role"] for m in msgs]),
         frozenset(
             i for i, m in enumerate(msgs) if any(p.get("t") == "reasoning" for p in m["parts"])

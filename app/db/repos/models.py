@@ -118,6 +118,9 @@ class ModelRow:
     cache_tier: str = "auto"
     cache_min_tokens: int = 32768
     cache_max_gb: int = 60
+    # Migration 0071 (#363): False = optional prompt shaping is off for this model. Read per
+    # request, so editable while loaded.
+    prompt_shaping: bool = True
 
 
 # Column list shared by insert + every SELECT so we can't drift them.
@@ -136,7 +139,7 @@ _MODEL_COLS = (
     "data_parallel_size, dp_affinity_enabled, dp_spill_threshold, "
     "layout_notice_level, layout_notice, thinking_policy, kv_store, kv_store_weight, "
     "reasoning_budget, reasoning_budget_mode, reasoning_effort_budgets, "
-    "cache_tier, cache_min_tokens, cache_max_gb"
+    "cache_tier, cache_min_tokens, cache_max_gb, prompt_shaping"
 )
 
 
@@ -193,6 +196,7 @@ def _decode_row(row: tuple) -> ModelRow:
         cache_tier=row[43] if row[43] is not None else "auto",
         cache_min_tokens=row[44] if row[44] is not None else 32768,
         cache_max_gb=row[45] if row[45] is not None else 60,
+        prompt_shaping=bool(row[46]) if row[46] is not None else True,
     )
 
 
@@ -220,8 +224,8 @@ class ModelRepo:
                 backend, mmproj_filename, n_gpu_layers,
                 data_parallel_size, dp_affinity_enabled, dp_spill_threshold, thinking_policy, kv_store,
                 kv_store_weight, reasoning_budget, reasoning_budget_mode, reasoning_effort_budgets,
-                cache_tier, cache_min_tokens, cache_max_gb
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                cache_tier, cache_min_tokens, cache_max_gb, prompt_shaping
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 row.id,
                 row.served_model_name,
@@ -264,6 +268,7 @@ class ModelRepo:
                 row.cache_tier,
                 row.cache_min_tokens,
                 row.cache_max_gb,
+                int(row.prompt_shaping),
             ),
         )
         await self._commit()
@@ -473,7 +478,7 @@ class ModelRepo:
                 params.append(json.dumps(value))
             elif column == "reasoning_effort_budgets":
                 params.append(json.dumps(value) if value is not None else None)
-            elif column in ("trust_remote_code", "dp_affinity_enabled"):
+            elif column in ("trust_remote_code", "dp_affinity_enabled", "prompt_shaping"):
                 params.append(int(bool(value)))
             else:
                 params.append(value)

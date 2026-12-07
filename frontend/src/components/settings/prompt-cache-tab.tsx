@@ -6,7 +6,12 @@
 // - What gets dropped first (kv_evict_policy lru | fair, kv_idle_ram_min, kv_idle_nvme_h):
 //   applies now, pushed to the store. The idle times act only under fair share, so under
 //   oldest first they are disabled and say why.
+// - Making room early (kv_ram_high_pct / kv_ram_low_pct / kv_nvme_high_pct / kv_nvme_low_pct):
+//   applies now. Past the high mark the store drops parts in the background down to the low
+//   mark; a high mark of 100 turns it off for that tier. The low mark must be below the high.
 // - New keys (kv_isolation_default sharing | isolated): applies now, to new keys only.
+// - Fields an Enterprise build adds (ee.promptCacheFields, e.g. disk compression) get a section
+//   of their own, with the restart chip.
 // Edited in place; Save sends only what changed, Discard drops the edits.
 
 import { useEffect, useState, type ReactNode } from "react";
@@ -16,8 +21,14 @@ import { detailOf } from "@/lib/token-series";
 import { Skeleton } from "@/components/ui/skeleton";
 import { btn } from "@/components/tokens/detail/styles";
 import { Mark } from "@/components/kv/parts";
+import { PromptShapingSwitch } from "@/components/kv/prompt-shaping-switch";
 import { cn } from "@/lib/utils";
 import { fmtGiB, fmtGB, sinceAgo, type KvUsage } from "@/lib/kv";
+import ee from "@/lib/extensions";
+import { useEdition, hasFeature } from "@/lib/edition";
+import { FieldRow, NumberBox, RestartTag } from "@/components/settings/field-row";
+import { EnvTab, EnvSection } from "@/components/settings/env-field";
+import { useEnvDraft, type EnvDraft } from "@/components/settings/use-env-draft";
 
 const RUNTIME = "/api/settings/runtime";
 
@@ -28,9 +39,15 @@ type Key =
   | "kv_evict_policy"
   | "kv_idle_ram_min"
   | "kv_idle_nvme_h"
-  | "kv_isolation_default";
+  | "kv_ram_high_pct"
+  | "kv_ram_low_pct"
+  | "kv_nvme_high_pct"
+  | "kv_nvme_low_pct"
+  | "kv_isolation_default"
+  | "prompt_shaping";
 
-type Draft = Record<Key, string>;
+// The core keys, then whatever an extension adds: the draft is keyed by string.
+type Draft = Record<string, string>;
 
 const DEFAULTS: Draft = {
   kv_store_ram_gib: "16",
@@ -39,21 +56,70 @@ const DEFAULTS: Draft = {
   kv_evict_policy: "lru",
   kv_idle_ram_min: "120",
   kv_idle_nvme_h: "168",
+  kv_ram_high_pct: "90",
+  kv_ram_low_pct: "80",
+  kv_nvme_high_pct: "90",
+  kv_nvme_low_pct: "80",
   kv_isolation_default: "sharing",
+  // "true" = on; the key is absent until someone saves it, which reads as on.
+  prompt_shaping: "true",
 };
-const KEYS = Object.keys(DEFAULTS) as Key[];
-const NUMERIC: Key[] = ["kv_store_ram_gib", "kv_store_nvme_cap_gb", "kv_idle_ram_min", "kv_idle_nvme_h"];
+const BOOLEAN: string[] = ["prompt_shaping"];
+const CORE_KEYS = Object.keys(DEFAULTS) as Key[];
+const NUMERIC: string[] = [
+  "kv_store_ram_gib",
+  "kv_store_nvme_cap_gb",
+  "kv_idle_ram_min",
+  "kv_idle_nvme_h",
+  "kv_ram_high_pct",
+  "kv_ram_low_pct",
+  "kv_nvme_high_pct",
+  "kv_nvme_low_pct",
+];
 
-function fromRuntime(r: Record<string, string | null | undefined>): Draft {
-  const out = { ...DEFAULTS };
-  for (const k of KEYS) {
+/** The two marks of one tier checked as the api checks them: whole numbers, high 50 to 100,
+ *  low 1 to 99, and low below high unless high is 100 (off). Null when fine. */
+export function watermarkError(high: string, low: string): string | null {
+  const h = high.trim();
+  const l = low.trim();
+  if (!/^\d+$/.test(h) || !/^\d+$/.test(l)) return "Both marks are whole numbers.";
+  const hn = Number(h);
+  const ln = Number(l);
+  if (hn < 50 || hn > 100) return "The high mark is between 50 and 100.";
+  if (ln < 1 || ln > 99) return "The low mark is between 1 and 99.";
+  if (hn < 100 && ln >= hn) return "The low mark must be below the high mark.";
+  return null;
+}
+
+function fromRuntime(
+  r: Record<string, string | null | undefined>,
+  keys: string[] = CORE_KEYS,
+  defaults: Record<string, string> = DEFAULTS,
+): Draft {
+  const out: Draft = { ...defaults };
+  for (const k of keys) {
     const v = r[k];
     if (v != null && v !== "") out[k] = String(v);
   }
   return out;
 }
 
+/** One running engine's tier, as GET /api/system/kv-store lists it per model. */
+export interface KvModelTier {
+  state: "on" | "unavailable" | "reattaching" | "off_until_reload";
+  reason: string | null;
+  generation: number | null;
+}
+
+/** What the tab says of an engine whose tier is not simply on. */
+export const TIER_LABEL: Record<string, string> = {
+  reattaching: "attaching to the restarted store again",
+  off_until_reload: "tier off until the model is reloaded",
+  unavailable: "the store is not answering",
+};
+
 interface KvStoreStatus {
+  models?: Record<string, KvModelTier>;
   daemon: {
     healthy: boolean;
     generation: number;
@@ -77,50 +143,43 @@ function GuardNote({ testId, children }: { testId: string; children: ReactNode }
   );
 }
 
-function Section({ title, sub, chip, children }: { title: string; sub?: string; chip: ReactNode; children: ReactNode }) {
+function Section({ title, sub, children }: { title: string; sub?: string; children: ReactNode }) {
   return (
     <section className="rounded-xl border border-vw-rule-soft/70 bg-chat-surface/55 px-4 py-3.5">
-      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-chat-rule pb-2.5">
-        <div>
-          <h3 className="m-0 text-[15px] font-semibold">{title}</h3>
-          {sub && <p className="m-0 mt-0.5 text-[12.5px] text-chat-muted">{sub}</p>}
-        </div>
-        {chip}
+      <div className="border-b border-chat-rule pb-2.5">
+        <h3 className="m-0 text-[15px] font-semibold">{title}</h3>
+        {sub && <p className="m-0 mt-0.5 text-[12.5px] text-chat-muted">{sub}</p>}
       </div>
       <div className="divide-y divide-chat-rule">{children}</div>
     </section>
   );
 }
 
-function Field({ id, label, help, children }: { id?: string; label: string; help?: ReactNode; children: ReactNode }) {
+function Field({
+  id,
+  label,
+  help,
+  restart,
+  children,
+}: {
+  id?: string;
+  label: string;
+  help?: ReactNode;
+  /** The api reads it at start. */
+  restart?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <div className="grid gap-2 py-3 min-[760px]:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] min-[760px]:gap-5">
-      <div>
-        {id ? (
-          <label htmlFor={id} className="text-[13.5px] font-semibold">
-            {label}
-          </label>
-        ) : (
-          <span className="text-[13.5px] font-semibold">{label}</span>
-        )}
-        {help && <p className="m-0 mt-1 text-[12.5px] leading-[1.45] text-chat-muted">{help}</p>}
-      </div>
-      <div>{children}</div>
-    </div>
+    <FieldRow label={label} htmlFor={id} help={help} tags={restart ? <RestartTag kind="warden-restart" /> : null}>
+      {children}
+    </FieldRow>
   );
 }
 
 function NumberInput({ id, value, unit, disabled, onChange }: { id: string; value: string; unit: string; disabled?: boolean; onChange: (v: string) => void }) {
   return (
     <span className="inline-flex items-center gap-2">
-      <input
-        id={id}
-        inputMode="numeric"
-        value={value}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-[84px] rounded-md border border-chat-rule bg-chat-page px-2 py-1.5 text-right text-[13px] tabular-nums text-chat-fg disabled:opacity-45"
-      />
+      <NumberBox id={id} value={value} disabled={disabled} onChange={onChange} className="w-[110px]" />
       <span className="text-[12.5px] text-chat-muted">{unit}</span>
     </span>
   );
@@ -171,6 +230,39 @@ function Choice<T extends string>({
   );
 }
 
+/** Global defaults for the engine's KV connector, applied at each model's next load. */
+function AdvancedTuning({ env, open, setOpen }: { env: EnvDraft; open: boolean; setOpen: (v: (o: boolean) => boolean) => void }) {
+  return (
+    <section className="rounded-xl border border-vw-rule-soft/70 bg-chat-surface/55 px-4 py-3.5" data-testid="kv-advanced-tuning">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls="kv-advanced-body"
+        onClick={() => setOpen((o) => !o)}
+        className="flex w-full items-center justify-between gap-2 bg-transparent p-0 text-left text-chat-fg"
+      >
+        <span className="text-[15px] font-semibold">Advanced tuning</span>
+        <span className="text-[12.5px] text-chat-muted">{open ? "Hide" : "Show"}</span>
+      </button>
+      {open && (
+        <div id="kv-advanced-body" className="mt-2.5 space-y-4 border-t border-chat-rule pt-2.5">
+          <p className="m-0 text-[12.5px] text-chat-muted">
+            Applies to each model at its next load. A model&apos;s own engine settings override these.
+          </p>
+          <EnvTab env={env}>
+            <EnvSection plain id="resume" title="Resuming" />
+            <EnvSection plain id="load" title="Loading from the store" />
+            <EnvSection plain id="lookup" title="Lookups" />
+            <EnvSection plain id="copy" title="Copying blocks" />
+            <EnvSection plain id="saves" title="Saving blocks" />
+            <EnvSection plain id="more" title="More" />
+          </EnvTab>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function PromptCacheTab() {
   const { data, error, isLoading, mutate } = useSWR<Record<string, string | null>>(RUNTIME, authFetchJSON, {
     revalidateOnFocus: false,
@@ -187,20 +279,30 @@ export function PromptCacheTab() {
   const { data: models } = useSWR<{ models: { kv_store?: string }[] }>("/api/models", authFetchJSON, {
     shouldRetryOnError: false,
   });
+  const edition = useEdition();
+  const eeFields = ee.promptCacheFields.filter((f) => hasFeature(edition, f.feature));
+  const keys: string[] = [...CORE_KEYS, ...eeFields.map((f) => f.key)];
+  const defaults: Record<string, string> = { ...DEFAULTS, ...Object.fromEntries(eeFields.map((f) => [f.key, f.default])) };
 
   const [draft, setDraft] = useState<Draft | null>(null);
   const [seeded, setSeeded] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // The connector tuning joins this tab's own Save and Discard. Its values load when it is opened.
+  const [tuningOpen, setTuningOpen] = useState(false);
+  const env = useEnvDraft("prompt-cache", { editing: true, enabled: tuningOpen });
 
   useEffect(() => {
     if (!data) return;
-    const sig = JSON.stringify(fromRuntime(data));
+    const fresh = fromRuntime(data, keys, defaults);
+    const sig = JSON.stringify(fresh);
     if (sig === seeded) return;
     setSeeded(sig);
-    setDraft(fromRuntime(data));
-  }, [data, seeded]);
+    setDraft(fresh);
+    // keys and defaults follow the edition, which loads after the settings
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, seeded, eeFields.length]);
 
   if (isLoading || (!data && !error)) {
     return (
@@ -219,9 +321,12 @@ export function PromptCacheTab() {
   }
   if (!data || !draft) return null;
 
-  const snap = fromRuntime(data);
-  const dirty = KEYS.filter((k) => draft[k].trim() !== snap[k]);
-  const set = (k: Key) => (v: string) => {
+  const snap = fromRuntime(data, keys, defaults);
+  const dirty = keys.filter((k) => (draft[k] ?? "").trim() !== snap[k]);
+  const changes = dirty.length + env.dirtyNames.length;
+  const ramMarks = watermarkError(draft.kv_ram_high_pct ?? "", draft.kv_ram_low_pct ?? "");
+  const nvmeMarks = watermarkError(draft.kv_nvme_high_pct ?? "", draft.kv_nvme_low_pct ?? "");
+  const set = (k: string) => (v: string) => {
     setDraft((d) => (d ? { ...d, [k]: v } : d));
     setNotice(null);
     setSaveError(null);
@@ -230,6 +335,10 @@ export function PromptCacheTab() {
 
   async function save() {
     if (!draft) return;
+    if (ramMarks || nvmeMarks) {
+      setSaveError(`${ramMarks ? "RAM" : "Disk"} marks: ${ramMarks ?? nvmeMarks}`);
+      return;
+    }
     const body: Record<string, unknown> = {};
     for (const k of dirty) {
       const v = draft[k].trim();
@@ -239,11 +348,22 @@ export function PromptCacheTab() {
           return;
         }
         body[k] = Number(v);
-      } else body[k] = v;
+      } else if (BOOLEAN.includes(k)) body[k] = v === "true";
+      else body[k] = v;
     }
     setSaving(true);
     setSaveError(null);
     try {
+      // The tuning values are checked and saved first; if they are refused nothing else is sent.
+      let tuned: string[] = [];
+      if (env.dirtyNames.length > 0) {
+        if (!(await env.save())) return;
+        tuned = ["tuning"];
+      }
+      if (dirty.length === 0) {
+        setNotice(tuned.length ? "Saved. Models pick up the tuning at their next load." : null);
+        return;
+      }
       const r = await authFetch(RUNTIME, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -268,8 +388,10 @@ export function PromptCacheTab() {
       }
       setNotice(
         kinds.includes("warden-restart")
-          ? "Saved. Restart the warden for the store size to take effect."
-          : "Saved. The store uses the new settings now.",
+          ? "Saved. Restart the warden for the store size and compression to take effect."
+          : tuned.length
+            ? "Saved. The store uses the new settings now. Models pick up the tuning at their next load."
+            : "Saved. The store uses the new settings now.",
       );
       await mutate();
       void globalMutate("/api/kv/usage");
@@ -312,16 +434,27 @@ export function PromptCacheTab() {
         </div>
       )}
 
+      {status?.models && Object.values(status.models).some((t) => t.state !== "on") && (
+        <ul className="m-0 list-none space-y-0.5 p-0 text-[12.5px] text-chat-muted" data-testid="kv-model-tiers">
+          {Object.entries(status.models)
+            .filter(([, t]) => t.state !== "on")
+            .map(([id, t]) => (
+              <li key={id} data-testid={`kv-model-tier-${id}`} data-state={t.state} title={t.reason ?? undefined}>
+                <span className="font-semibold">{id}</span>: {TIER_LABEL[t.state] ?? t.state}
+              </li>
+            ))}
+        </ul>
+      )}
+
       <Section
         title="Store size"
-        sub="How much RAM and disk the store may use. Read when the warden starts."
-        chip={<Mark tone="warn">Requires warden restart</Mark>}
+        sub="How much RAM and disk the store may use."
       >
-        <Field id="kv-ram-gib" label="RAM tier size" help="The store gets less when the host is short of memory; the status line shows what it got.">
+        <Field id="kv-ram-gib" restart label="RAM tier size" help="The store gets less when the host is short of memory; the status line shows what it got.">
           <NumberInput id="kv-ram-gib" value={draft.kv_store_ram_gib} unit="GiB" onChange={set("kv_store_ram_gib")} />
           {d?.pool_error && <GuardNote testId="kv-pool-error">KV cache store off: {d.pool_error}</GuardNote>}
         </Field>
-        <Field id="kv-nvme-dir" label="Disk folder" help="Empty means no disk tier. Use a fast local disk.">
+        <Field id="kv-nvme-dir" restart label="Disk folder" help="Empty means no disk tier. Use a fast local disk.">
           <input
             id="kv-nvme-dir"
             value={draft.kv_store_nvme_dir}
@@ -334,15 +467,27 @@ export function PromptCacheTab() {
             <GuardNote testId="kv-nvme-cap-note">Disk tier {d.nvme_cap_note}</GuardNote>
           )}
         </Field>
-        <Field id="kv-nvme-cap" label="Disk tier size" help="Most the store may write to that folder.">
+        <Field id="kv-nvme-cap" restart label="Disk tier size" help="Most the store may write to that folder.">
           <NumberInput id="kv-nvme-cap" value={draft.kv_store_nvme_cap_gb} unit="GB" onChange={set("kv_store_nvme_cap_gb")} />
         </Field>
       </Section>
 
+      {eeFields.length > 0 && (
+        <Section
+          title="Disk compression"
+          sub="Compress cached parts before they are written to the disk tier."
+        >
+          {eeFields.map((f) => (
+            <Field key={f.key} id={`kv-ee-${f.key}`} restart label="Compression" help="Parts already on disk keep working whatever you pick.">
+              <f.Component id={`kv-ee-${f.key}`} value={draft[f.key] ?? f.default} onChange={set(f.key)} />
+            </Field>
+          ))}
+        </Section>
+      )}
+
       <Section
         title="What gets dropped first"
         sub="When a tier is full, the store drops a cached part to make room."
-        chip={<Mark tone="ok">Applies now</Mark>}
       >
         <Field label="Eviction policy">
           <Choice
@@ -378,7 +523,43 @@ export function PromptCacheTab() {
         )}
       </Section>
 
-      <Section title="New keys" chip={<Mark tone="ok">Applies now</Mark>}>
+      <Section
+        title="Making room early"
+        sub="Past the high mark the store drops parts in the background, down to the low mark, so a save rarely has to wait for room. 100 turns it off."
+      >
+        <Field id="kv-ram-high" label="RAM tier" help="Start dropping at this much use, stop at the low mark. Defaults 90 and 80.">
+          <span className="inline-flex flex-wrap items-center gap-x-4 gap-y-2">
+            <span className="inline-flex items-center gap-2">
+              <span className="text-[12.5px] text-chat-muted">High</span>
+              <NumberInput id="kv-ram-high" value={draft.kv_ram_high_pct} unit="%" onChange={set("kv_ram_high_pct")} />
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <label htmlFor="kv-ram-low" className="text-[12.5px] text-chat-muted">
+                Low
+              </label>
+              <NumberInput id="kv-ram-low" value={draft.kv_ram_low_pct} unit="%" onChange={set("kv_ram_low_pct")} />
+            </span>
+          </span>
+          {ramMarks && <GuardNote testId="kv-ram-marks-error">{ramMarks}</GuardNote>}
+        </Field>
+        <Field id="kv-nvme-high" label="Disk tier" help="The same for the disk, as a share of the disk tier size.">
+          <span className="inline-flex flex-wrap items-center gap-x-4 gap-y-2">
+            <span className="inline-flex items-center gap-2">
+              <span className="text-[12.5px] text-chat-muted">High</span>
+              <NumberInput id="kv-nvme-high" value={draft.kv_nvme_high_pct} unit="%" onChange={set("kv_nvme_high_pct")} />
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <label htmlFor="kv-nvme-low" className="text-[12.5px] text-chat-muted">
+                Low
+              </label>
+              <NumberInput id="kv-nvme-low" value={draft.kv_nvme_low_pct} unit="%" onChange={set("kv_nvme_low_pct")} />
+            </span>
+          </span>
+          {nvmeMarks && <GuardNote testId="kv-nvme-marks-error">{nvmeMarks}</GuardNote>}
+        </Field>
+      </Section>
+
+      <Section title="New keys">
         <Field label="Cache for new keys" help="Existing keys keep their setting. The web chat always shares.">
           <Choice
             name="kv-isolation-default"
@@ -393,6 +574,21 @@ export function PromptCacheTab() {
         </Field>
       </Section>
 
+      <Section title="Prompt shaping" sub="Changes LM Warden would make to prompts only so more of them hit the cache. None ship yet.">
+        <Field
+          label="Prompt shaping for cache reuse"
+          help="Off: LM Warden makes no cache-only changes to any prompt, for all keys and models. Key and model settings (thinking, alias parameters, prompt diet) still apply. No such changes ship yet. A key or a model can also switch it off on its own."
+        >
+          <PromptShapingSwitch
+            label="Prompt shaping for cache reuse"
+            checked={draft.prompt_shaping !== "false"}
+            onChange={(on) => set("prompt_shaping")(on ? "true" : "false")}
+          />
+        </Field>
+      </Section>
+
+      <AdvancedTuning env={env} open={tuningOpen} setOpen={setTuningOpen} />
+
       <div className="flex flex-wrap items-center justify-end gap-3">
         {saveError && (
           <span role="alert" className="text-[12.5px] text-vw-danger-fg">
@@ -404,19 +600,20 @@ export function PromptCacheTab() {
             {notice}
           </span>
         )}
-        {dirty.length > 0 && <span className="text-[12.5px] text-chat-accent">Unsaved</span>}
+        {changes > 0 && <span className="text-[12.5px] text-chat-accent">Unsaved</span>}
         <button
           type="button"
           className={btn()}
-          disabled={dirty.length === 0 || saving}
+          disabled={changes === 0 || saving}
           onClick={() => {
+            env.discard();
             setDraft(snap);
             setSaveError(null);
           }}
         >
           Discard
         </button>
-        <button type="button" className={btn("primary")} disabled={dirty.length === 0 || saving} onClick={() => void save()}>
+        <button type="button" className={btn("primary")} disabled={changes === 0 || saving || !!ramMarks || !!nvmeMarks} onClick={() => void save()}>
           {saving ? "Saving…" : "Save"}
         </button>
       </div>

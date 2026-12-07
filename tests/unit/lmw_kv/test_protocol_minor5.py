@@ -632,12 +632,13 @@ def test_matched_blocks_batched_agrees_with_the_call_per_group_walk() -> None:
             stored[ns] = {k for k in keys if rng.random() < 0.8}
         probes = rng.randint(1, 6)
         one, many = _Stored(stored), _Stored(stored)
-        want = cl.matched_blocks(one.lookup, attn, state, keys, probes, wins, 16)
+        # the batched answer searches the last ``probes`` blocks, then ``DEEP_PROBES`` more
+        want = cl.matched_blocks(one.lookup, attn, state, keys, probes + cl.DEEP_PROBES, wins, 16)
         got = cl.matched_blocks(
             many.lookup, attn, state, keys, probes, wins, 16, lookup_many=many.lookup_many
         )
         assert got == want
-        assert many.calls <= 2
+        assert many.calls <= 3  # attention groups, the last probes, the deeper search
 
 
 def test_matched_blocks_batched_is_a_miss_when_a_call_fails() -> None:

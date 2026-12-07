@@ -1,33 +1,41 @@
-// ServerLaunchSpec — pure argv/env builder for the embedded uvicorn child
-// process (Metal design §3 and §4).
+// ServerLaunchSpec — pure argv/env builder for the embedded server child
+// process (Metal design §3 and §4; the Rust front door, Task 8).
 //
-// The ServerSupervisor spawns one `Process` running the bundled interpreter
-// with `python -I -B -m uvicorn app.main:app`. This type owns only the argv and
-// environment it hands to that `Process` — it does not spawn, wait, or kill.
+// The ServerSupervisor spawns one child: `lmw` (Contents/Resources/bin/lmw),
+// the front door. lmw runs the migrations (LMW_SQL_DIR), starts the bundled
+// interpreter as `LMW_PYTHON_CMD` = `python -I -B -m uvicorn app.main:app`
+// (appending `--host 127.0.0.1 --port <free port>` itself), waits for its
+// /healthz and then listens on VW_LISTEN = `<host>:<port>`, serving /ui from
+// VW_WEBUI_DIR and forwarding the rest. lmw takes no arguments: everything is
+// in the environment. This type owns only the argv and environment it hands to
+// that child — it does not spawn, wait, or kill.
 //
-// The design pins three things here: bind 127.0.0.1 and pass `--host`/`--port`
-// (the app's `bind_host`/`bind_port` config is dead), run the interpreter with
-// `-I` (isolated; never `pip install` at runtime) and `-B` (never write a .pyc
-// into the signed bundle -- PYTHONDONTWRITEBYTECODE would be ignored under -I),
-// and inject VW_DATA_DIR,
+// The design pins three things here: bind 127.0.0.1 unless LAN sharing asks
+// for 0.0.0.0 (the app's `bind_host`/`bind_port` config is dead), run the
+// interpreter with `-I` (isolated; never `pip install` at runtime) and `-B`
+// (never write a .pyc into the signed bundle -- PYTHONDONTWRITEBYTECODE would
+// be ignored under -I), and inject VW_DATA_DIR,
 // VW_HF_CACHE_DIR, VW_COOKIE_SECRET (from Keychain), VW_SHELL_TOKEN (minted
 // per-launch; stripped when absent), VW_PARENT_PID (the belt against a
-// headless child outliving the parent) and VW_WEBUI_DIR (the bundled web UI
-// export the server mounts at /ui; stripped when absent).
+// headless child outliving the parent; lmw passes it on to the Python app,
+// whose watcher also fires when lmw itself dies) and VW_WEBUI_DIR (the bundled
+// web UI export lmw serves at /ui; stripped when absent).
 import Foundation
 
 /// Failure to build a `ServerLaunchSpec` from the given launch inputs.
 enum LaunchSpecError: Error, Equatable {
     case emptyPythonPath
+    case relativeLMWPath(String)
     case invalidPort(Int)
     case relativeDataDir(String)
+    case relativeSQLDir(String)
     case badCookieSecret
     /// The token never rides along with the error, so it can never be logged.
     case badShellToken
     case relativeWebUIDir(String)
 }
 
-/// Pure argv/environment for the embedded uvicorn child.
+/// Pure argv/environment for the embedded server child (`lmw`).
 ///
 /// Built by `ServerLaunchSpec.make`. The server supervisor reads `executable`
 /// and `arguments` for the `Process` and merges `environment` over the child
@@ -41,23 +49,39 @@ struct ServerLaunchSpec: Equatable {
     // LMW_PLATFORM_PROFILE=apple so the app's platform profile is "apple".
     static let platformProfile = "apple"
 
-    /// The variable app/main.py reads to mount the UI export at /ui.
+    /// The variable lmw reads to serve the UI export at /ui.
     static let webuiEnvironmentKey = "VW_WEBUI_DIR"
 
+    /// The interpreter flags and module lmw runs the app with; lmw appends
+    /// `--host 127.0.0.1 --port <p> --no-proxy-headers`.
+    static let pythonArguments = ["-I", "-B", "-m", "uvicorn", "app.main:app"]
+
+    /// lmw settings the shell owns by leaving them unset: an inherited value
+    /// must not pin the child's port or put a limit on its start-up (the
+    /// supervisor's own health polling has none).
+    static let strippedLMWKeys = ["LMW_CHILD_PORT", "LMW_CHILD_READY_TIMEOUT_S"]
+
     /// Build a launch spec, validating inputs in a fixed order (the first
-    /// failure wins): empty `pythonPath` → `emptyPythonPath`; `port` outside
-    /// 1...65535 → `invalidPort`; `dataDir` not absolute → `relativeDataDir`;
-    /// `cookieSecret` shorter than 32 characters or containing whitespace →
-    /// `badCookieSecret`; a non-nil `shellToken` failing `ShellToken.isValid`
+    /// failure wins): empty `pythonPath` → `emptyPythonPath`; `lmwPath` not
+    /// absolute → `relativeLMWPath`; `port` outside 1...65535 →
+    /// `invalidPort`; `dataDir` not absolute → `relativeDataDir`; `sqlDir`
+    /// not absolute → `relativeSQLDir`; `cookieSecret` shorter than 32
+    /// characters or containing whitespace → `badCookieSecret`; a non-nil `shellToken` failing `ShellToken.isValid`
     /// → `badShellToken`; a non-nil `webuiDir` that is not absolute →
     /// `relativeWebUIDir`.
     ///
     /// `webuiDir` is the static UI export (bundle-webui.sh lays it at
-    /// Contents/Resources/webui); the server mounts it at /ui when
-    /// VW_WEBUI_DIR names it. nil leaves the variable out, so the server's
-    /// route table is the Linux one.
+    /// Contents/Resources/webui); lmw serves it at /ui when VW_WEBUI_DIR
+    /// names it. nil leaves the variable out, so there is no /ui.
+    ///
+    /// `lmwPath` is the front door the child runs (bundle-lmw.sh lays it at
+    /// Contents/Resources/bin/lmw); `sqlDir` is the migrations directory lmw
+    /// applies before it starts `pythonPath`; `port` and `host` are where lmw
+    /// listens.
     static func make(
         pythonPath: String,
+        lmwPath: String,
+        sqlDir: String,
         port: Int,
         dataDir: String,
         parentPID: Int32,
@@ -72,11 +96,17 @@ struct ServerLaunchSpec: Equatable {
         if pythonPath.isEmpty {
             throw LaunchSpecError.emptyPythonPath
         }
+        guard lmwPath.hasPrefix("/") else {
+            throw LaunchSpecError.relativeLMWPath(lmwPath)
+        }
         guard (1...65535).contains(port) else {
             throw LaunchSpecError.invalidPort(port)
         }
         guard dataDir.hasPrefix("/") else {
             throw LaunchSpecError.relativeDataDir(dataDir)
+        }
+        guard sqlDir.hasPrefix("/") else {
+            throw LaunchSpecError.relativeSQLDir(sqlDir)
         }
         guard cookieSecret.count >= 32, !cookieSecret.contains(where: { $0.isWhitespace }) else {
             throw LaunchSpecError.badCookieSecret
@@ -94,6 +124,12 @@ struct ServerLaunchSpec: Equatable {
         environment["VW_PARENT_PID"] = String(parentPID)
         environment["VW_COOKIE_SECRET"] = cookieSecret
         environment["PYTHONUNBUFFERED"] = "1"
+        environment["VW_LISTEN"] = "\(host):\(port)"
+        environment["LMW_SQL_DIR"] = sqlDir
+        environment["LMW_PYTHON_CMD"] = ([shellQuoted(pythonPath)] + pythonArguments).joined(separator: " ")
+        for key in strippedLMWKeys {
+            environment.removeValue(forKey: key)
+        }
         // The app's release, for the backend's daily update check
         // (app/updates); a value the caller's environment already pins wins.
         if let buildVersion, !buildVersion.isEmpty, environment["VW_BUILD_VERSION"] == nil {
@@ -113,7 +149,7 @@ struct ServerLaunchSpec: Equatable {
             environment[ServerLaunchSpec.webuiEnvironmentKey] = webuiDir
         } else {
             // nil means "no bundled UI": an inherited VW_WEBUI_DIR must not
-            // make the child mount a directory the app did not choose.
+            // make lmw serve a directory the app did not choose.
             environment.removeValue(forKey: ServerLaunchSpec.webuiEnvironmentKey)
         }
         // Isolated interpreter (§3): PYTHONPATH/PYTHONHOME would reach into a
@@ -121,16 +157,24 @@ struct ServerLaunchSpec: Equatable {
         environment.removeValue(forKey: "PYTHONPATH")
         environment.removeValue(forKey: "PYTHONHOME")
 
-        let arguments = [
-            "-I", "-B", "-m", "uvicorn", "app.main:app",
-            "--host", host,
-            "--port", String(port),
-        ]
         return ServerLaunchSpec(
-            executable: URL(fileURLWithPath: pythonPath),
-            arguments: arguments,
+            executable: URL(fileURLWithPath: lmwPath),
+            arguments: [],
             environment: environment
         )
+    }
+
+    /// `word` as one POSIX shell word, for lmw's shell-split LMW_PYTHON_CMD:
+    /// as-is when it holds only characters no shell treats specially, else in
+    /// single quotes with each embedded `'` written `'\''`. The bundled
+    /// interpreter's path has spaces ("LM Warden.app/.../LM Warden Server").
+    static func shellQuoted(_ word: String) -> String {
+        let plain = CharacterSet(charactersIn:
+            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-+:@%,=")
+        if !word.isEmpty, word.unicodeScalars.allSatisfy({ plain.contains($0) }) {
+            return word
+        }
+        return "'" + word.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
     /// A human-readable description that never exposes the cookie secret or

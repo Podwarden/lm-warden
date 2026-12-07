@@ -1,0 +1,85 @@
+[package]
+name = "lmw"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "lmw"
+path = "src/lib.rs"
+
+[[bin]]
+name = "lmw"
+path = "src/main.rs"
+
+[features]
+# Links the system libsqlite3 by default, so lmw migrates with the same SQLite build the
+# Python app uses in the same image (version and compile options; see
+# tests/contract/test_migrations_parity.py). `bundled-sqlite` compiles rusqlite's own copy
+# instead, for a target with no system SQLite to match (the macOS bundle decides, Task 8).
+bundled-sqlite = ["rusqlite/bundled"]
+# Compiles the web UI static export into the binary, from the directory named by the
+# build-time env LMW_WEBUI_DIR (absolute path). Without it only WebUi::Dir exists.
+embed-ui = ["dep:include_dir", "dep:mime_guess"]
+# The GPU probe's test doubles (gpu::run::FakeRunner, gpu::nvml::FakeNvml), for lmw's own
+# unit and integration tests (enabled through the dev-dependency on lmw below). Never in
+# a release build.
+test-support = []
+# Builds `lmw-probe-url`, a stand-in child for the start-up order test
+# (tests/internal_api.rs). Enabled only through the dev-dependency below, so
+# `cargo build --release --bins` (Dockerfile, bundle-lmw.sh, make lmw-build) never builds it.
+test-helpers = []
+
+[[bin]]
+name = "lmw-probe-url"
+path = "src/bin/lmw-probe-url.rs"
+required-features = ["test-helpers"]
+
+[[test]]
+name = "internal_api"
+path = "tests/internal_api.rs"
+required-features = ["test-helpers"]
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["original-uri", "tokio", "http1"] }
+# The NVML probe's model types on every target; the NVML session itself is used on Linux
+# only (gpu/nvml.rs), elsewhere the reading is always "unavailable". The crate dlopens
+# libnvidia-ml at the first probe, so the binary still starts without the NVIDIA driver.
+lmw_gpu = { path = "../native/lmw_gpu", default-features = false, features = ["serde"] }
+# The Docker Engine API client (engine/docker/client.rs): hyper's low-level HTTP/1.1 client
+# connection over the daemon's unix socket, the bodies, the logs `Stream` and its frame
+# buffer.
+bytes = "1"
+futures-core = "0.3"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "http1", "tokio"] }
+include_dir = { version = "0.7", optional = true }
+libc = "0.2"
+mime_guess = { version = "2", optional = true }
+regex = "1"
+rusqlite = "0.43.0"
+serde = { version = "1", features = ["derive"] }
+# `preserve_order`: the system-info payload keeps the key order of the Python dict it replaces.
+serde_json = { version = "1", features = ["preserve_order"] }
+shell-words = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "process", "net", "time", "io-util", "sync"] }
+tower-http = { version = "0.6", default-features = false, features = ["fs"] }
+
+# The Metal device ceiling (`MTLDevice.recommendedMaxWorkingSetSize`, gpu/apple.rs), on
+# macOS only; elsewhere the reading is always "unavailable".
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLDevice"] }
+
+[dev-dependencies]
+# lmw itself with its test doubles, so the unit tests and tests/*.rs can use them, and the
+# test helper binaries.
+lmw = { path = ".", features = ["test-support", "test-helpers"] }
+bytes = "1"
+http-body = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["server", "http1"] }
+tempfile = "3.27.0"
+tokio = { version = "1", features = ["rt", "macros", "net", "time", "io-util", "sync", "test-util"] }
+tower = { version = "0.5", default-features = false, features = ["util"] }

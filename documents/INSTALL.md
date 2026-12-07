@@ -65,7 +65,11 @@ this document says so instead of quoting it as a constant.
 
 The only edits made to the transcripts are that the installing user's home
 directory is written as `/home/you`, and host addresses are written as
-`YOUR-HOST`. Nothing else has been reworded, tidied or shortened without a `…`.
+`YOUR-HOST`. Nothing else has been reworded, tidied or shortened without a `…`,
+with one exception: those releases still ran a separate `ui` container, which
+was removed after v2026.12.06.2 (the api container serves the UI now). Its
+lines have been taken out of the transcripts, and the counts that included it
+lowered to match.
 
 ---
 
@@ -104,7 +108,6 @@ engine that v2026.11.24.1 brought in: +4.3 GB on the wire, +9.7 GB unpacked):
 | Image | On disk | On the wire |
 |---|---|---|
 | `lm-warden` (api) | ~44 GB | 14.3 GB |
-| `lm-warden-ui` | 313 MB | 75.5 MB |
 | `caddy:2-alpine` | 88.7 MB | 24.3 MB |
 
 The ~44 GB is not a mistake and not a redundant copy you can avoid: the image
@@ -346,7 +349,6 @@ level=info msg="It is recommended that docker daemon be restarted."
 [lm-warden] Starting...
 …
  Container vllm-warden-api-1     Started
- Container vllm-warden-ui-1      Started
  Container vllm-warden-caddy-1   Started
 
 LM Warden is installed in /home/you/lm-warden
@@ -397,6 +399,28 @@ VW_PROMPT_LENS_ENABLED=false
 Re-running the installer is safe: `.env` is kept, only blank secrets are filled
 in, and the override is regenerated.
 
+**Refreshing the stack files on an upgrade.** `make pull` moves you to a new
+release's images, but it does not touch `docker-compose.yml`,
+`deploy/caddy/Caddyfile` or the override. When a release changes them (the
+changelog says so; the release after v2026.12.06.2 removed the `ui` container),
+re-run the new release's installer with `--start` and `--version` set to that
+release:
+
+- in a git checkout: `git pull && ./install.sh --start --version <tag>`;
+- in a directory installed with `--dir` (including [A6](#a6-without-a-clone)):
+  run the new `install.sh` with the same `--dir` and `--start`, from outside
+  that directory (from a fresh clone, or the A6 command again).
+
+Pass it the same `--gpus` you installed with, and set `GPU_REQUEST` again if
+you set it then: the installer does not remember them, and without `--gpus` it
+passes every GPU to the engine (or asks, on a terminal).
+
+It keeps `.env`, rewrites the stack files and the override, brings the stack
+up, restarts Caddy when its Caddyfile changed, and only then removes containers
+the new files no longer have. Without `--start`, a later `make start` does the
+same. `make start`, `make restart` and `make pull` refuse to run on an override
+that still names the old `ui` image, and say to re-run the installer.
+
 ## A4. Check the front door
 
 ```
@@ -420,7 +444,6 @@ $ make status
 NAME                  IMAGE                                    SERVICE   STATUS
 vllm-warden-api-1     …/lm-warden:v2026.09.06.4               api       Up 10 minutes (healthy)
 vllm-warden-caddy-1   caddy:2-alpine                           caddy     Up 10 minutes
-vllm-warden-ui-1      …/lm-warden-ui:v2026.09.06.4            ui        Up 10 minutes
 ```
 
 ### If `make smoke` fails immediately after starting the stack
@@ -482,18 +505,18 @@ still work when piped (the script reads them from the terminal, not stdin); add
 ## A7. Offline / air-gapped install
 
 Nothing in the stack needs the internet at run time except model pulls from
-HuggingFace, and those can be pre-seeded. The transport is three image tarballs
-plus, optionally, a tarball of the model cache; the `make` targets address the
-same image names and volume the stack uses, so nothing is typed twice.
+HuggingFace, and those can be pre-seeded. The transport is one tarball of the
+images plus, optionally, a tarball of the model cache; the `make` targets
+address the same image names and volume the stack uses, so nothing is typed twice.
 
 On a machine **with** internet access:
 
 ```bash
-VERSION=v2026.09.06.2                                   # pick a release from CHANGELOG.md
+VERSION=v2026.12.06.2                                   # pick a release from CHANGELOG.md
 git clone https://github.com/Podwarden/lm-warden.git && cd lm-warden
 
 # 1. Stage an install (no GPU needed here) and save its images:
-#    lm-warden, lm-warden-ui and caddy:2-alpine, all at $VERSION.
+#    lm-warden (at $VERSION) and caddy.
 ./install.sh --dir /tmp/vw-stage --version "$VERSION" --gpus none --yes
 make -C /tmp/vw-stage save-images IMAGES_FILE=/tmp/lm-warden-$VERSION.tar
 
@@ -918,9 +941,11 @@ downloaded but not loaded needs an operator to load it; check `GET /api/models`.
 
 # Path B: build everything from source
 
-Path B produces the same two images from source, with no token, no account and no
-private registry in the build. Every input is public: Docker Hub, PyPI,
-`registry.npmjs.org`, and pinned commits on GitHub.
+Path B builds the same api image from source, with no token, no account and no
+private registry in the build. The web UI is compiled inside it, in the
+`webui-*` stages of the root `Dockerfile`, so `docker compose build` builds one
+image; Caddy is pulled from Docker Hub as it is. Every input is public: Docker
+Hub, PyPI, `registry.npmjs.org`, and pinned commits on GitHub.
 
 The whole sequence is four commands:
 
@@ -975,8 +1000,9 @@ end    07:28:25 PM UTC
 EXIT=0
 ```
 
-**5 minutes 09 seconds, exit 0, both images built** — on 32 threads, against
-the tree as it stood on 2026-09-06, when the llama.cpp compile still targeted
+**5 minutes 09 seconds, exit 0, both images built** (the UI was still a separate
+image then; its stages, marked `ui` below, now run inside the api build) — on 32
+threads, against the tree as it stood on 2026-09-06, when the llama.cpp compile still targeted
 two CUDA architectures. **That default has since widened to all thirteen and
 this number no longer applies — see [the table below](#the-cuda-architecture-list-is-now-the-build-argument-that-decides-this).**
 Where it went at the time:
@@ -1081,14 +1107,13 @@ support.
 ```
 $ docker images --format "{{.Repository}}:{{.Tag}}\t{{.Size}}" | grep 2026.09.06.5
 registry.podwarden.com/podwarden/apps/lm-warden:v2026.09.06.5       28.9GB
-registry.podwarden.com/podwarden/apps/lm-warden-ui:v2026.09.06.5    313MB
 ```
 
 This is intentional — `docker-compose.yml` carries `build:` and the generated
 override carries `image:`, so `make restart` runs what you built — but it means
 `docker images` afterwards is indistinguishable from a registry pull, and
 `make pull` will silently replace your build with the published image. Note which
-of the two you are running.
+one you are running.
 
 ## B3. Seven red `ERROR:` lines in a successful build
 
@@ -1144,7 +1169,6 @@ docker compose down --remove-orphans
 docker compose up -d --no-build --remove-orphans
  …
  Container vllm-warden-api-1     Started
- Container vllm-warden-ui-1      Started
  Container vllm-warden-caddy-1   Started
 RESTART_EXIT=0
 === SMOKE ===
@@ -1161,9 +1185,9 @@ Two separate things are going on, and it is worth understanding both because the
 output tells you neither.
 
 **It is a race.** `docker compose up -d` returns as soon as containers are
-*started*, not when they are healthy. The api reached `healthy` at t+11 s and the
-Next.js ui takes a similar moment to begin listening. `make smoke` runs about a
-second after `make restart` returns, and Caddy's upstream refuses the connection.
+*started*, not when they are healthy. The api reached `healthy` at t+11 s.
+`make smoke` runs about a second after `make restart` returns, and Caddy's
+upstream refuses the connection.
 
 **The error message is curl's, not the target's.** `Error 56` is curl's exit code
 for a receive failure, leaking through `set -e`. The smoke loop is
@@ -1201,9 +1225,11 @@ next stop.
 
 ## B5. Confirming chat-ui really was compiled from GitHub
 
-The UI image compiles [`@podwarden/chat-ui`](https://github.com/Podwarden/chat-ui)
-in its own build stage rather than installing the published tarball. Three things
-in the build log show it happened:
+The api image compiles [`@podwarden/chat-ui`](https://github.com/Podwarden/chat-ui)
+in its own build stage, `webui-chatui` in the root `Dockerfile`, rather than
+installing the published tarball. (The transcripts below come from
+v2026.09.06.5, when this build lived in a separate UI image; the steps and
+messages are the same.) Three things in the build log show it happened:
 
 **The clone, at the pinned commit:**
 
@@ -1213,7 +1239,8 @@ HEAD is now at 83f100f Release v0.1.23
 83f100ff28a412d530d170cc8b9bf7c9787656ab
 ```
 
-which matches `ARG CHATUI_REF` in `frontend/Dockerfile`.
+which matched `ARG CHATUI_REF` at that release. The pin is now `ARG CHATUI_REF` in
+the root `Dockerfile`.
 
 **The compile, and the overlay replacing what `npm ci` installed:**
 
@@ -1241,16 +1268,21 @@ not the pinned 0.1.23. Fix CHATUI_REF or CHATUI_VERSION.
 ERROR: failed to build … did not complete successfully: exit code: 1
 ```
 
+Today the same check runs with `docker build --target webui-deps
+--build-arg CHATUI_REF=<other sha> .` from the repository root.
+
 To build against a fork or an unreleased chat-ui, override the args — no repo
-edit needed:
+edit needed. To build only the UI export and look at it:
 
 ```bash
-docker build -t lm-warden-ui \
+docker buildx build --target webui-export \
   --build-arg CHATUI_REPO=https://github.com/you/chat-ui.git \
   --build-arg CHATUI_REF=<40-char sha> \
   --build-arg CHATUI_VERSION=<version> \
-  frontend/
+  --output type=local,dest=webui-out .
 ```
+
+The same `--build-arg`s on `docker compose build` put that UI into the api image.
 
 `CHATUI_VERSION` must match what `frontend/package.json` depends on, because the
 lockfile supplies that release's dependency closure. The pin is a SHA and not a
@@ -1280,7 +1312,7 @@ Two things were broken in earlier published releases and are fixed from
 `v2026.09.06.5`:
 
 - **The UI image could not be built from a public clone at all.**
-  `frontend/Dockerfile` copied `.npmrc` by name — a file the publish
+  The UI image's Dockerfile copied `.npmrc` by name — a file the publish
   deliberately strips — so the build died at
   `"/.npmrc": not found`, and dropping an empty one in then died at
   `secret npm: not found`. If you see either error, you are on an older tag.
@@ -1417,9 +1449,8 @@ $ make uninstall
 This stops LM Warden and deletes its data volumes (database, HF model cache).
 Type yes to continue: yes
 docker compose down -v --remove-orphans
-[+] down 8/8
+[+] down 7/7
  ✔ Container vllm-warden-caddy-1   Removed                                  0.3s
- ✔ Container vllm-warden-ui-1      Removed                                  0.4s
  ✔ Container vllm-warden-api-1     Removed                                  1.1s
  ✔ Volume vllm-warden_caddy-config Removed                                  0.0s
  ✔ Volume vllm-warden_caddy-data   Removed                                  0.0s
@@ -1463,7 +1494,6 @@ after:   /dev/nvme0n1p2  915G  242G  627G  28% /
 |---|---|
 | `lm-warden:v2026.09.06.4` image | 28.9 GB |
 | `lm-warden:v2026.09.04.2` image | 28.9 GB |
-| `lm-warden-ui` images ×2 | 313 MB each |
 | `vllm/vllm-openai` base image | 28.8 GB |
 | BuildKit cache (if you took Path B) | 31.13 GB |
 | the checkout, **including `.env` with your generated secret** | ~500 KB |

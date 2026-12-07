@@ -14,16 +14,27 @@ export interface LimitsPatch {
 
 /** #348: the key's cap on thinking tokens and what happens at the cap (null = the model's). */
 export interface ReasoningPatch {
-  reasoning_budget: number | null;
-  reasoning_budget_mode: "force_answer" | "stop" | null;
+  reasoning_budget?: number | null;
+  reasoning_budget_mode?: "force_answer" | "stop" | null;
+  /** The holder's own settings (0073), which the admin may set too. */
+  holder_reasoning_budget?: number | null;
+  holder_reasoning_effort?: ReasoningLevel | null;
 }
+
+const REASONING_LEVELS = ["minimal", "low", "medium", "high"] as const;
+type ReasoningLevel = (typeof REASONING_LEVELS)[number];
 
 export interface LimitsCardProps {
   token: Pick<TokenDetail, "id" | "priority"> &
     Partial<
       Pick<
         TokenDetail,
-        "anthropic_relay" | "thinking_policy" | "reasoning_budget" | "reasoning_budget_mode"
+        | "anthropic_relay"
+        | "thinking_policy"
+        | "reasoning_budget"
+        | "reasoning_budget_mode"
+        | "holder_reasoning_budget"
+        | "holder_reasoning_effort"
       >
     >;
   onSave: (patch: LimitsPatch) => Promise<string | null>;
@@ -113,6 +124,46 @@ export function LimitsCard({
       );
     } finally {
       setRbSaving(false);
+    }
+  }
+
+  // The holder's own settings (0073): same clean-form rule.
+  const savedHb = token.holder_reasoning_budget == null ? "" : String(token.holder_reasoning_budget);
+  const savedHe = token.holder_reasoning_effort ?? "";
+  const [hb, setHb] = useState(savedHb);
+  const [he, setHe] = useState<string>(savedHe);
+  const [hSeen, setHSeen] = useState(`${savedHb}|${savedHe}`);
+  const [hSaving, setHSaving] = useState(false);
+  const [hError, setHError] = useState<string | null>(null);
+  if (hSeen !== `${savedHb}|${savedHe}`) {
+    const [seenHb, seenHe] = hSeen.split("|");
+    setHSeen(`${savedHb}|${savedHe}`);
+    if (hb === seenHb && he === seenHe) {
+      setHb(savedHb);
+      setHe(savedHe);
+    }
+  }
+  const hDirty = hb !== savedHb || he !== savedHe;
+  const hNumber = hb.trim() === "" ? null : Number(hb);
+  const hValid = hNumber === null || (Number.isInteger(hNumber) && hNumber >= 1);
+  const holderBudgetId = useId();
+  const holderLevelId = useId();
+
+  async function saveHolder() {
+    if (!onReasoning || !hValid) return;
+    setHSaving(true);
+    setHError(null);
+    try {
+      setHError(
+        await onReasoning({
+          holder_reasoning_budget: hNumber,
+          holder_reasoning_effort: (REASONING_LEVELS as readonly string[]).includes(he)
+            ? (he as ReasoningLevel)
+            : null,
+        }),
+      );
+    } finally {
+      setHSaving(false);
     }
   }
 
@@ -242,7 +293,7 @@ export function LimitsCard({
 
       <div className="mt-[18px] border-t border-chat-rule pt-3.5" data-testid="reasoning-budget">
         <div className="mb-1.5 text-[13px] text-chat-muted">
-          Reasoning budget:{" "}
+          Reasoning cap:{" "}
           <span className="font-semibold text-chat-fg">
             {token.reasoning_budget == null ? "no cap" : `${token.reasoning_budget} tokens`}
           </span>
@@ -304,6 +355,74 @@ export function LimitsCard({
           <div role="alert" className="mt-1 text-[12px] text-vw-danger-fg">{rbError}</div>
         ) : (
           rbDirty && <div className="mt-1 text-[12px] text-chat-accent">Unsaved</div>
+        )}
+      </div>
+
+      <div className="mt-[18px] border-t border-chat-rule pt-3.5" data-testid="holder-reasoning">
+        <div className="mb-1.5 text-[13px] text-chat-muted">
+          Key holder&apos;s own reasoning:{" "}
+          <span className="font-semibold text-chat-fg">
+            {token.holder_reasoning_effort ?? "no level"},{" "}
+            {token.holder_reasoning_budget == null ? "no budget" : `${token.holder_reasoning_budget} tokens`}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor={holderLevelId} className="sr-only">
+            Level when a request names none
+          </label>
+          <select
+            id={holderLevelId}
+            value={he}
+            disabled={!onReasoning}
+            onChange={(e) => {
+              setHe(e.target.value);
+              setHError(null);
+            }}
+            className="rounded border border-chat-rule bg-chat-page px-2 py-1 text-[13px] text-chat-fg"
+          >
+            <option value="">no level</option>
+            {REASONING_LEVELS.map((l) => (
+              <option key={l} value={l}>
+                {l}
+              </option>
+            ))}
+          </select>
+          <label htmlFor={holderBudgetId} className="sr-only">
+            Key holder&apos;s budget (tokens)
+          </label>
+          <input
+            id={holderBudgetId}
+            type="number"
+            min={1}
+            step={1}
+            inputMode="numeric"
+            placeholder="no budget"
+            value={hb}
+            disabled={!onReasoning}
+            onChange={(e) => {
+              setHb(e.target.value);
+              setHError(null);
+            }}
+            className="w-28 rounded border border-chat-rule bg-chat-page px-2 py-1 text-[13px] text-chat-fg"
+          />
+          <button
+            type="button"
+            className={btn("primary")}
+            disabled={!onReasoning || !hDirty || !hValid || hSaving}
+            onClick={saveHolder}
+          >
+            Save holder&apos;s settings
+          </button>
+        </div>
+        <div className="mt-1.5 text-[12px] leading-[1.45] text-chat-dim">
+          The key&apos;s holder sets these on their own Settings page. The level is what a request
+          that names no <code>reasoning_effort</code> gets; the budget can only lower the cap above,
+          and the holder cannot save one above it.
+        </div>
+        {hError ? (
+          <div role="alert" className="mt-1 text-[12px] text-vw-danger-fg">{hError}</div>
+        ) : (
+          hDirty && <div className="mt-1 text-[12px] text-chat-accent">Unsaved</div>
         )}
       </div>
     </section>

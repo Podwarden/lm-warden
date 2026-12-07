@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from app.cobs2.keys import NetworkKey
+from app.kvsig_layer.keys import NetworkKey
 from app.lens.probes import (
     PROBE_ORDER,
     SPAN_CLASSES,
@@ -23,7 +23,7 @@ NOISE, NO_REASONING, TEXT_ONLY, WS = (PROBE_ORDER.index(p) for p in PROBE_ORDER)
 
 @pytest.fixture
 def key() -> NetworkKey:
-    return NetworkKey(epoch=1, key=os.urandom(32))
+    return NetworkKey(1, os.urandom(32))
 
 
 def _img(url: str = "data:image/png;base64,iVBORw0KGgo=") -> dict:
@@ -188,9 +188,10 @@ def test_args8_details():
 
 
 def test_result_hash_is_content_hash_over_the_canonical_parts(key):
-    from app.cobs2.canonical import _content_parts
+    from app.kvsig_layer.canonical import canon_message
     from app.lens.probes import result_hash
 
     for c in ("x", [{"type": "text", "text": "x"}], [], "CANARY-1d4b7e-result"):
-        assert result_hash(_content_parts(c), key, b"s") == content_hash(c, key, b"s")
+        parts = canon_message({"role": "tool", "content": c})["parts"][0]["parts"]
+        assert result_hash(parts, key, b"s") == content_hash(c, key, b"s")
     assert content_hash("x", key, b"s") == content_hash([{"type": "text", "text": "x"}], key, b"s")

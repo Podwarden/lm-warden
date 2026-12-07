@@ -378,7 +378,7 @@ function ConnectView() {
               resetKey={`${client.id}|${mode?.id}|${model?.served_name}`}
               originNote={
                 publicUrl === null
-                  ? "Using this tab's address; set a public URL in Settings › Networking if clients connect from elsewhere."
+                  ? "Using this tab's address; set a public URL in Settings › Website & updates if clients connect from elsewhere."
                   : null
               }
             />

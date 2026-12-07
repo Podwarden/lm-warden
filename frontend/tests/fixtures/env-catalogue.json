@@ -1,0 +1,604 @@
+[
+  {
+    "name": "LMW_KV_WINDOW_CHUNK_TOKENS",
+    "group": "kv-connector",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "LMW_KV_SHADOW_CHUNK_TOKENS",
+    "group": "kv-connector",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "LMW_KV_LOAD_POLICY",
+    "group": "kv-connector",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "LMW_KV_MIN_LOAD_TOKENS",
+    "group": "kv-connector",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "LMW_KV_PREFETCH",
+    "group": "kv-connector",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "LMW_KV_COPY_BATCH",
+    "group": "kv-connector",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "LMW_KV_COPY_BATCH_MB",
+    "group": "kv-connector",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "LMW_KV_COPY_KERNEL",
+    "group": "kv-connector",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "LMW_KV_SAVE_DIRECT",
+    "group": "kv-connector",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "LMW_KV_SAVE_SYNC",
+    "group": "kv-connector",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "LMW_KV_STAGING_MB",
+    "group": "kv-connector",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "LMW_KV_STAGING_BUFS",
+    "group": "kv-connector",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "LMW_KV_STAGING_WAIT_S",
+    "group": "kv-connector",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "LMW_KV_LOOKUP_TIMEOUT_S",
+    "group": "kv-connector",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "LMW_KV_LOOKUP_ASYNC",
+    "group": "kv-connector",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "LMW_KV_LOOKUP_ASYNC_S",
+    "group": "kv-connector",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "LMW_KV_WATCH_S",
+    "group": "kv-connector",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "LMW_KV_GPU_CODEC_MB",
+    "group": "kv-connector",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "LMW_KV_GPU_CODEC_BUFS",
+    "group": "kv-connector",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "LMW_KV_RAM_PACK",
+    "group": "kv-connector",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_LOAD_TIMEOUT_S",
+    "group": "model-loading",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_LOAD_MAX_S",
+    "group": "model-loading",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_WARMUP_PROBE_TIMEOUT_S",
+    "group": "model-loading",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_LOAD_STALL_WARN_S",
+    "group": "model-loading",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_LOAD_STALL_TIMEOUT_S",
+    "group": "model-loading",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_ENGINE_LOG_MAX_BYTES",
+    "group": "model-loading",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_GPU_PROBE",
+    "group": "model-loading",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_REQUEST_MAX_WALL_S",
+    "group": "proxy",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_UPSTREAM_IDLE_S",
+    "group": "proxy",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_NONSTREAM_MAX_S",
+    "group": "proxy",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_PREFILL_TOK_S_HINT",
+    "group": "proxy",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_MAX_REQUEST_BODY_MB",
+    "group": "proxy",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_PROXY_MAX_INFLIGHT",
+    "group": "proxy",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_REMOTE_MEDIA_ALLOWED_DOMAINS",
+    "group": "proxy",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_LENS_RATE_KEY_PER_MIN",
+    "group": "proxy",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_LENS_RATE_ADMIN_PER_MIN",
+    "group": "proxy",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_RUNAWAY_MODE",
+    "group": "runaway-generation",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_RUNAWAY_THINK_BUDGET",
+    "group": "runaway-generation",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_RUNAWAY_REPEAT_MAX",
+    "group": "runaway-generation",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_RUNAWAY_HARD_MAX",
+    "group": "runaway-generation",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_REQUEST_HISTORY_RETENTION_DAYS",
+    "group": "storage-and-retention",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_REQUEST_HISTORY_MAX_ROWS",
+    "group": "storage-and-retention",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_CHAT_QUOTA_USER_BYTES",
+    "group": "storage-and-retention",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_CHAT_QUOTA_FREE_FLOOR_BYTES",
+    "group": "storage-and-retention",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_CHAT_ATTACHMENT_TTL_DAYS",
+    "group": "storage-and-retention",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_CAPTURE_MAX_GB",
+    "group": "storage-and-retention",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_WATCHDOG_CRASH_KEEP",
+    "group": "storage-and-retention",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_WATCHDOG_CRASH_LOG_BYTES",
+    "group": "storage-and-retention",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_STATS_SAMPLER_INTERVAL_S",
+    "group": "monitoring",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_HEADER_METRICS_INTERVAL_S",
+    "group": "monitoring",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_STATS_LIVE_INTERVAL_S",
+    "group": "monitoring",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_WATCHDOG_RESTART_WINDOW_S",
+    "group": "monitoring",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_PRICE_REFRESH",
+    "group": "monitoring",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_BLOCK_SIZE_LEARNER",
+    "group": "monitoring",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_DP_RANK_SCRAPER",
+    "group": "monitoring",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_LANDING_CANONICAL_URL",
+    "group": "network-and-security",
+    "editable": true,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_PROMPT_LENS_ENABLED",
+    "group": "monitoring",
+    "editable": false,
+    "managed_by": "prompt_lens_enabled",
+    "secret": false
+  },
+  {
+    "name": "VW_UPDATE_CHECK",
+    "group": "monitoring",
+    "editable": false,
+    "managed_by": "update_check_enabled",
+    "secret": false
+  },
+  {
+    "name": "VW_WATCHDOG_ENABLED",
+    "group": "monitoring",
+    "editable": false,
+    "managed_by": "watchdog_enabled",
+    "secret": false
+  },
+  {
+    "name": "VW_WATCHDOG_INTERVAL_S",
+    "group": "monitoring",
+    "editable": false,
+    "managed_by": "watchdog_interval_s",
+    "secret": false
+  },
+  {
+    "name": "VW_WATCHDOG_FAILURE_THRESHOLD",
+    "group": "monitoring",
+    "editable": false,
+    "managed_by": "watchdog_failure_threshold",
+    "secret": false
+  },
+  {
+    "name": "VW_WATCHDOG_MAX_RESTARTS",
+    "group": "monitoring",
+    "editable": false,
+    "managed_by": "watchdog_max_restarts",
+    "secret": false
+  },
+  {
+    "name": "VW_FRONTEND_ORIGIN",
+    "group": "network-and-security",
+    "editable": false,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_TRUST_PROXY_ORIGIN",
+    "group": "network-and-security",
+    "editable": false,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_TRUSTED_PROXIES",
+    "group": "network-and-security",
+    "editable": false,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_CONTENT_LOG_ENABLED",
+    "group": "content-logging",
+    "editable": false,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_CONTENT_LOG_TOKENS",
+    "group": "content-logging",
+    "editable": false,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_CONTENT_LOG_PATH",
+    "group": "content-logging",
+    "editable": false,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_CONTENT_LOG_MAX_CHARS",
+    "group": "content-logging",
+    "editable": false,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_CONTENT_LOG_MAX_BYTES",
+    "group": "content-logging",
+    "editable": false,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_COOKIE_SECRET",
+    "group": "install",
+    "editable": false,
+    "managed_by": null,
+    "secret": true
+  },
+  {
+    "name": "VW_JWT_SECRET",
+    "group": "install",
+    "editable": false,
+    "managed_by": null,
+    "secret": true
+  },
+  {
+    "name": "LM_SETUP_CODE",
+    "group": "install",
+    "editable": false,
+    "managed_by": null,
+    "secret": true
+  },
+  {
+    "name": "LM_BOOTSTRAP_ADMIN_USERNAME",
+    "group": "install",
+    "editable": false,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "LM_BOOTSTRAP_ADMIN_PASSWORD",
+    "group": "install",
+    "editable": false,
+    "managed_by": null,
+    "secret": true
+  },
+  {
+    "name": "VW_DATA_DIR",
+    "group": "install",
+    "editable": false,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_HF_CACHE_DIR",
+    "group": "install",
+    "editable": false,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_KV_DIR",
+    "group": "install",
+    "editable": false,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_CAPTURE_DIR",
+    "group": "install",
+    "editable": false,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_CONTAINER_GPU_COUNT",
+    "group": "install",
+    "editable": false,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_ENGINE_DRIVER",
+    "group": "install",
+    "editable": false,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VW_ENGINE_SPAWN",
+    "group": "install",
+    "editable": false,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "LM_ENGINE_IMAGE",
+    "group": "install",
+    "editable": false,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "HF_HUB_OFFLINE",
+    "group": "install",
+    "editable": false,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "VERSION",
+    "group": "install",
+    "editable": false,
+    "managed_by": null,
+    "secret": false
+  },
+  {
+    "name": "WARDEN_PORT",
+    "group": "install",
+    "editable": false,
+    "managed_by": null,
+    "secret": false
+  }
+]

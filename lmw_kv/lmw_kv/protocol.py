@@ -1,4 +1,4 @@
-"""Wire protocol of the KV store daemon, version 1, minor 5.
+"""Wire protocol of the KV store daemon, version 1, minor 12.
 
 One JSON object per line (UTF-8, ``\\n`` terminated) in each direction over a
 Unix stream socket. A request is ``{"op": str, "id": int, ...}``; the reply is
@@ -27,7 +27,7 @@ from collections.abc import Sequence
 from typing import Any
 
 VERSION = 1
-MINOR = 6
+MINOR = 13
 MAX_LINE = 8 << 20  # bytes per request or reply line, and per binary frame payload
 
 #: First minor with binary frames and the batch ops; an adapter that needs them checks it.
@@ -57,6 +57,9 @@ TAG_LEN = 16
 #: tag, depth (-1: none), flags, scope length.
 _SAVE = struct.Struct("<32s32s32s32s16s16siBB")
 _F_TENANT, _F_SCOPE_TAG, _F_POS = 1, 2, 4
+#: Minor 12: a speculative block (a per-chunk window snapshot). An older daemon ignores the bit
+#: and stores it as any other block.
+_F_SPEC = 8
 _U16 = struct.Struct("<H")
 _U32 = struct.Struct("<I")
 
@@ -75,7 +78,8 @@ OPS: dict[str, tuple[str, ...]] = {
     # tenant: ""; tag (minor 2): none, a load that never counts a reload
     "begin_load": ("ns", "keys", "tenant", "tag"),
     "end_load": ("handle", "used"),  # used (minor 2): unknown, no reload
-    "record_hits": ("tag", "ram_tokens", "nvme_tokens", "load_s", "tenant"),  # tenant: ""
+    # tenant: ""; owner (minor 13): "" (the model id whose cost model learns the load)
+    "record_hits": ("tag", "ram_tokens", "nvme_tokens", "load_s", "tenant", "owner"),
     "pop_hits": ("tag",),
     "stats": (),
     # minor 1
@@ -89,9 +93,32 @@ OPS: dict[str, tuple[str, ...]] = {
     "reclaim_nvme": ("bytes", "dead_only", "deadline_s"),
     # minor 6: the load-or-recompute cost model. kind "compute" (a prefill sample: tokens
     # computed, seconds), "ram" or "nvme" (a load sample); both optional ops, fail open
-    "calib_sample": ("kind", "tokens", "seconds"),
+    # minor 13: owner "" (the model id; "" is the shared model, or the one model served)
+    "calib_sample": ("kind", "tokens", "seconds", "owner"),
     # what the scheduler decided to load and skip (tokens), and why
-    "record_decision": ("loaded_ram", "loaded_nvme", "skipped_ram", "skipped_nvme", "why"),
+    "record_decision": ("loaded_ram", "loaded_nvme", "skipped_ram", "skipped_nvme", "why", "owner"),
+    # minor 7: promote the NVMe-only blocks among the keys into RAM in the background (reply
+    # "queued"); tenant: "" (16 bytes). Optional: an older daemon answers unknown_op.
+    "prefetch": ("ns", "keys", "tenant"),
+    # minor 8: the scheduler's shadow measurement of per-chunk window storage (counts since its
+    # last call: lookups, lookups that would have matched more, tokens matched, tokens that
+    # would have matched, the chunk assumed in tokens, whether the feature is on). Optional.
+    # minor 9: keep a conversation's stored blocks warm: pin the blocks among the keys for
+    # ttl_s seconds (0 releases) in the tenant's name, optionally also promoting NVMe-only
+    # ones into RAM (preload). tenant: "" (16 bytes); preload: false. Optional.
+    # With "session" (16 bytes, see scopes.session_tag) and no keys it pins the prefix the
+    # connector last noted for that session (``note_session``) instead.
+    "pin": ("ns", "keys", "tenant", "ttl_s", "preload", "session"),
+    # the connector: where this session's stored prefix ends. tips: hex keys, the deepest last.
+    "note_session": ("session", "tenant", "ns", "tips"),
+    "record_shadow": (
+        "lookups",
+        "lookups_missed",
+        "matched_tokens",
+        "hypothetical_tokens",
+        "chunk_tokens",
+        "feature_on",
+    ),
 }
 
 # fields that appear only in replies
@@ -112,6 +139,7 @@ REPLY_FIELDS = (
     "hits",
     "stats",
     "released",
+    "queued",
     "added",
     "freed",
     "nvme_used",
@@ -217,7 +245,7 @@ def pack_begin_saves(blocks: Sequence[dict[str, Any]]) -> bytes:
     """``begin_saves``: ``u16`` block count, then per block ``ns``, ``key``, ``parent``,
     ``pos`` (32 bytes each), ``tenant``, ``scope_tag`` (16 bytes each), ``depth`` (``i32``,
     -1: none), flags (``u8``: 1 tenant, 2 scope tag, 4 pos given; a field not given is
-    zero bytes), the scope's length (``u8``) and the scope. Each block is a dict with
+    zero bytes; 8, minor 12: speculative, ``spec`` true), the scope's length (``u8``) and the scope. Each block is a dict with
     ``begin_save``'s fields as bytes (``depth`` an int or None)."""
     if len(blocks) > BIN_MAX_ITEMS:
         raise ValueError("too many blocks")
@@ -227,6 +255,8 @@ def pack_begin_saves(blocks: Sequence[dict[str, Any]]) -> bytes:
         scope = b.get("scope") or b""
         depth = b.get("depth")
         flags = (_F_TENANT if tenant else 0) | (_F_SCOPE_TAG if tag else 0) | (_F_POS if pos else 0)
+        if b.get("spec"):
+            flags |= _F_SPEC
         if (
             len(b["ns"]) != KEY_LEN
             or len(b["key"]) != KEY_LEN
@@ -281,6 +311,8 @@ def unpack_begin_saves(payload: bytes) -> list[dict[str, Any]]:
                 b["scope_tag"] = tag
             if flags & _F_POS:
                 b["pos"] = pos
+            if flags & _F_SPEC:
+                b["spec"] = True
             out.append(b)
     except struct.error:
         raise _bad("begin_saves: truncated") from None

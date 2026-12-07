@@ -7,13 +7,16 @@ its argv and answers ``hello`` on the socket, so no test needs /dev/shm.
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import logging
 import os
 import signal
+import socket
 import sys
 import tempfile
 import textwrap
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -47,6 +50,12 @@ FAKE = textwrap.dedent(
                 out = {"op": r["op"], "id": r["id"], "ok": True, "protocol": 1, "minor": 1,
                        "ram_path": d["--ram-path"], "added": 0, "released": 0,
                        "ram_bytes": int(os.environ.get("FAKE_RAM_BYTES", "0"))}
+                if r["op"] == "stats" and os.environ.get("FAKE_OWNERS"):
+                    out["stats"] = {
+                        "by_model": {"m": {"owners": os.environ["FAKE_OWNERS"].split(",")}},
+                        "ram_bytes": int(os.environ.get("FAKE_STATS_RAM", "1")),
+                        "pool_error": os.environ.get("FAKE_STATS_POOL_ERROR") or None,
+                    }
                 if os.environ.get("FAKE_POOL_ERROR"):
                     out["pool_error"] = os.environ["FAKE_POOL_ERROR"]
                 self.wfile.write(json.dumps(out).encode() + b"\\n")
@@ -610,7 +619,7 @@ async def test_a_restarted_daemon_is_a_new_generation_and_is_reported(env, monke
     os.kill(_launches(env)[0]["pid"], signal.SIGKILL)
     await _until(lambda: sup.generation() == 2 and sup.healthy())
     assert heard == [2]
-    assert any("until they are reloaded" in r.getMessage() for r in caplog.records)
+    assert any("until they reattach" in r.getMessage() for r in caplog.records)
     await sup.stop()
 
 
@@ -887,7 +896,7 @@ async def _reap_then_sync(env, monkeypatch, tmp_path, stale_first: bool):
     state = SimpleNamespace(
         kv_store=sup,
         settings=env.settings,
-        cobs2_key=SimpleNamespace(key=NK),
+        kvsig_key=SimpleNamespace(secret=NK),
         kv_sync=PolicySync(window_s=0.05),
     )
     sup.on_healthy(lambda gen: request_sync(state))
@@ -932,6 +941,77 @@ async def test_every_generation_is_synced_before_loads(env, monkeypatch, tmp_pat
     await _reap_then_sync(env, monkeypatch, tmp_path, stale_first=False)
 
 
+def _accepting(path: str) -> bool:
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        s.connect(path)
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
+class _SplitExecutor(ThreadPoolExecutor):
+    """The loop's default executor with two worker threads, chosen deterministically: a
+    ``Client.hello`` submitted once the daemon accepts goes to thread ``late``, everything
+    else to thread ``early``. So the supervisor's start-up probe fails on ``early`` (the
+    socket is not there yet) and succeeds on ``late``, and the policy sync that follows
+    runs on ``early``: what the default executor did now and then (the thread is whichever
+    worker is idle) when ``test_every_generation_is_synced_before_loads`` failed."""
+
+    def __init__(self, sock: str) -> None:
+        super().__init__(max_workers=1, thread_name_prefix="early")
+        self._late = ThreadPoolExecutor(max_workers=1, thread_name_prefix="late")
+        self._sock = sock
+
+    def submit(self, fn, /, *args, **kwargs):
+        # asyncio.to_thread submits functools.partial(ctx.run, func, ...)
+        func = fn.args[0] if isinstance(fn, functools.partial) and fn.args else fn
+        if getattr(func, "__name__", "") == "hello" and _accepting(self._sock):
+            return self._late.submit(fn, *args, **kwargs)
+        return super().submit(fn, *args, **kwargs)
+
+    def shutdown(self, wait=True, **kwargs):
+        self._late.shutdown(wait, **kwargs)
+        super().shutdown(wait, **kwargs)
+
+
+async def test_start_up_probe_failures_do_not_drop_the_first_sync(env, monkeypatch, tmp_path):
+    """A hello that failed while the daemon was still starting put that worker thread's
+    connection of the shared client into back-off; a sync (or any call) that ran on that
+    thread right after the daemon turned healthy was dropped unsent, and the load went
+    ahead without the policy or the retired scopes. A long back-off makes it certain."""
+    from app.kv.policy_sync import PolicySync, request_sync
+
+    monkeypatch.setattr("lmw_kv.client.RETRY_AFTER_S", 60.0)
+    monkeypatch.setattr("lmw_kv.ram.fit_shm", lambda path, wanted: wanted)
+    ops_file = tmp_path / "ops.jsonl"
+    monkeypatch.setenv("FAKE_OPS", str(ops_file))
+    await _seed(env, a="ram")
+    tag = await _seed_retired_key(env)
+    sup = _sup(env)
+    asyncio.get_running_loop().set_default_executor(_SplitExecutor(sup._socket))
+    state = SimpleNamespace(
+        kv_store=sup,
+        settings=env.settings,
+        kvsig_key=SimpleNamespace(secret=NK),
+        kv_sync=PolicySync(window_s=0.05),
+    )
+    sup.on_healthy(lambda gen: request_sync(state))
+    sup.sync_before_loads()
+    try:
+        await sup.start()
+        assert await sup.ensure_running(timeout_s=20) is True
+        pid = _launches(env)[-1]["pid"]
+        mine = [o["req"] for o in _ops(ops_file) if o["pid"] == pid]
+        assert [r["op"] for r in mine] == ["set_policy", "retire_scopes"]
+        assert mine[1]["scope_tags"] == [tag.hex()]
+    finally:
+        await sup.stop()
+        await state.kv_sync.aclose()
+
+
 async def test_a_load_does_not_wait_for_a_sync_that_never_comes(env, monkeypatch):
     monkeypatch.setattr("lmw_kv.ram.fit_shm", lambda path, wanted: wanted)
     await _seed(env, a="ram")
@@ -963,3 +1043,187 @@ async def test_stats_have_their_own_client_with_a_slow_timeout(env, monkeypatch)
     assert stats.timeout_s == 2.0 and hot.timeout_s == 0.05
     await sup.stop()
     assert sup.stats_client() is None
+
+
+async def _set_kv(env, value: str, mid: str = "a") -> None:
+    async with open_db(env.settings.db_path) as db:
+        await db.execute("UPDATE models SET kv_store = ? WHERE id = ?", (value, mid))
+        await db.commit()
+
+
+async def test_daemon_stops_and_frees_its_pool_when_the_last_model_turns_off(env, monkeypatch):
+    monkeypatch.setattr("lmw_kv.ram.fit_shm", lambda path, wanted: wanted)
+    await _seed(env, a="ram")
+    sup = _sup(env, unwanted_polls=2)
+    await sup.start()
+    await _until(sup.healthy)
+    pid = _launches(env)[0]["pid"]
+    pool = Path(env.settings.data_dir) / "lmw-kv.pool"
+    pool.write_bytes(b"x")  # the fake daemon makes none; a SIGKILLed real one leaves one
+    await _set_kv(env, "off")
+    await _until(lambda: not sup.healthy())
+    await _until(lambda: not pool.exists())
+
+    def gone() -> bool:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        return False
+
+    await _until(gone)
+    assert not (Path(env.settings.data_dir) / "lmw-kv.sock").exists()
+    assert len(_launches(env)) == 1  # stopped, not restarted
+    await asyncio.sleep(0.3)
+    assert len(_launches(env)) == 1
+    await sup.stop()
+
+
+async def test_daemon_starts_again_when_a_model_is_turned_back_on(env, monkeypatch):
+    monkeypatch.setattr("lmw_kv.ram.fit_shm", lambda path, wanted: wanted)
+    await _seed(env, a="ram")
+    sup = _sup(env)
+    await sup.start()
+    await _until(sup.healthy)
+    await _set_kv(env, "off")
+    await _until(lambda: not sup.healthy())
+    await _set_kv(env, "ram+nvme")
+    await _until(sup.healthy)
+    assert len(_launches(env)) == 2
+    assert sup.generation() == 2
+    await sup.stop()
+
+
+async def test_daemon_stays_while_an_engine_is_attached(env, monkeypatch):
+    monkeypatch.setattr("lmw_kv.ram.fit_shm", lambda path, wanted: wanted)
+    await _seed(env, a="ram")
+    attached = {"v": True}
+    sup = _sup(env)
+    sup.set_attached_probe(lambda: attached["v"])
+    await sup.start()
+    await _until(sup.healthy)
+    await _set_kv(env, "off")
+    await asyncio.sleep(0.5)  # negative check: several polls pass
+    assert sup.healthy()
+    attached["v"] = False
+    await _until(lambda: not sup.healthy())
+    await sup.stop()
+
+
+async def test_a_flip_back_within_the_grace_keeps_the_daemon(env, monkeypatch):
+    monkeypatch.setattr("lmw_kv.ram.fit_shm", lambda path, wanted: wanted)
+    await _seed(env, a="ram")
+    sup = _sup(env, poll_s=0.2, unwanted_polls=3)
+    await sup.start()
+    await _until(sup.healthy)
+    await _set_kv(env, "off")
+    await asyncio.sleep(0.25)
+    await _set_kv(env, "ram")
+    await asyncio.sleep(1.0)  # negative check: well past the grace
+    assert sup.healthy()
+    assert len(_launches(env)) == 1
+    await sup.stop()
+
+
+async def test_compress_setting_reaches_the_daemon_argv_only_when_on(env, monkeypatch):
+    monkeypatch.setattr("lmw_kv.ram.fit_shm", lambda path, wanted: wanted)
+    await _seed(env, a="ram+nvme")
+    async with open_db(env.settings.db_path) as db:
+        repo = SettingsRepo(db)
+        await repo.set("kv_store_nvme_dir", str(Path(env.settings.data_dir) / "nvme"))
+        await repo.set("kv_store_compress", "zstd")
+    sup = _sup(env)
+    await sup.start()
+    await _until(sup.healthy)
+    assert _launches(env)[0]["args"]["--compress"] == "zstd"
+    await sup.stop()
+
+
+async def test_compress_off_or_junk_adds_no_flag(env, monkeypatch):
+    monkeypatch.setattr("lmw_kv.ram.fit_shm", lambda path, wanted: wanted)
+    await _seed(env, a="ram+nvme")
+    async with open_db(env.settings.db_path) as db:
+        repo = SettingsRepo(db)
+        await repo.set("kv_store_nvme_dir", str(Path(env.settings.data_dir) / "nvme"))
+        await repo.set("kv_store_compress", "not a name!")  # no PATCH could have stored it
+    sup = _sup(env)
+    await sup.start()
+    await _until(sup.healthy)
+    assert "--compress" not in _launches(env)[0]["args"]
+    await sup.stop()
+
+
+async def test_owners_are_read_from_the_new_daemon_after_a_restart_only(env, monkeypatch):
+    monkeypatch.setattr("lmw_kv.ram.fit_shm", lambda path, wanted: wanted)
+    monkeypatch.setenv("FAKE_OWNERS", "a,b")
+    await _seed(env, a="ram")
+    sup = _sup(env, live_s=0.05)
+    await sup.start()
+    await _until(sup.healthy)
+    await asyncio.sleep(0.3)  # negative check: generation 1 never asks
+    assert sup.owners() is None
+    os.kill(_launches(env)[0]["pid"], signal.SIGKILL)
+    await _until(lambda: sup.generation() == 2 and sup.healthy())
+    assert sup.healthy_since() > 0
+    await _until(lambda: sup.owners() == {"a", "b"})
+    await sup.stop()
+
+
+async def test_owners_stop_being_asked_after_the_reattach_window(env, monkeypatch):
+    monkeypatch.setattr("lmw_kv.ram.fit_shm", lambda path, wanted: wanted)
+    monkeypatch.setenv("FAKE_OWNERS", "a")
+    await _seed(env, a="ram")
+    sup = _sup(env, live_s=0.05, reattach_window_s=0.0)
+    await sup.start()
+    await _until(sup.healthy)
+    os.kill(_launches(env)[0]["pid"], signal.SIGKILL)
+    await _until(lambda: sup.generation() == 2 and sup.healthy())
+    await asyncio.sleep(0.4)
+    assert sup.owners() is None  # a zero window: never asked
+    await sup.stop()
+
+
+async def test_a_daemon_without_a_pool_has_nobody_attached_whatever_is_registered(env, monkeypatch):
+    monkeypatch.setattr("lmw_kv.ram.fit_shm", lambda path, wanted: wanted)
+    monkeypatch.setenv("FAKE_OWNERS", "a")
+    monkeypatch.setenv("FAKE_STATS_RAM", "0")
+    monkeypatch.setenv("FAKE_STATS_POOL_ERROR", "RAM pool 24 GiB does not fit /dev/shm 4 GiB")
+    await _seed(env, a="ram")
+    sup = _sup(env, live_s=0.05)
+    await sup.start()
+    await _until(sup.healthy)
+    os.kill(_launches(env)[0]["pid"], signal.SIGKILL)
+    await _until(lambda: sup.generation() == 2 and sup.healthy())
+    await _until(lambda: sup.daemon_pool() is not None)
+    assert sup.daemon_pool() == (False, "RAM pool 24 GiB does not fit /dev/shm 4 GiB")
+    assert sup.owners() is None  # "a" is registered, but the daemon has no RAM to map
+    await sup.stop()
+
+
+@pytest.mark.parametrize(("running", "expected"), [(0, "4"), (2, "2"), (4, "0"), (9, "0")])
+async def test_the_daemon_reserves_memory_only_for_workers_not_running_yet(
+    env, monkeypatch, running, expected
+):
+    monkeypatch.setattr("lmw_kv.ram.fit_shm", lambda path, wanted: wanted)
+    await _seed(env, gpus={"a": [0, 1, 2, 3]}, a="ram")
+    sup = _sup(env)
+    sup.set_running_workers_probe(lambda: running)
+    await sup.start()
+    await _until(sup.healthy)
+    assert _launches(env)[0]["args"]["--engine-workers"] == expected
+    await sup.stop()
+
+
+async def test_a_failing_running_workers_probe_means_a_cold_start(env, monkeypatch):
+    monkeypatch.setattr("lmw_kv.ram.fit_shm", lambda path, wanted: wanted)
+    await _seed(env, gpus={"a": [0, 1]}, a="ram")
+    sup = _sup(env)
+
+    def boom() -> int:
+        raise RuntimeError("x")
+
+    sup.set_running_workers_probe(boom)
+    await sup.start()
+    await _until(sup.healthy)
+    assert _launches(env)[0]["args"]["--engine-workers"] == "2"
+    await sup.stop()

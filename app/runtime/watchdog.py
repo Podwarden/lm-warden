@@ -267,7 +267,28 @@ class RestartBudget:
 
 
 def _gpu_compute_apps() -> list[tuple[int, int]]:
-    """[(pid, used_MiB)] from nvidia-smi. Empty on any failure."""
+    """[(pid, used_MiB)] of every GPU compute process. Empty on any failure.
+
+    NVML first (``app/system/gpu_nvml.py``: about 40 ms, capped at 5 s, and
+    the same driver call nvidia-smi makes); nvidia-smi when NVML is not
+    installed, not loadable, forced off or failing. Neither lists a process
+    whose memory the driver does not report. Behind ``lmw`` the NVML reading is
+    ``lmw``'s (``gpu_nvml.snapshot_blocking`` asks its ``gpu/nvml``).
+    """
+    from app.system import gpu_nvml
+
+    snap = gpu_nvml.snapshot_blocking()
+    if snap is not None:
+        return [(int(a["pid"]), int(a["memory_mib"])) for a in snap.get("apps") or []]
+    return _gpu_compute_apps_nvidia_smi()
+
+
+def _gpu_compute_apps_nvidia_smi() -> list[tuple[int, int]]:
+    """[(pid, used_MiB)] from nvidia-smi. Empty on any failure.
+
+    It keeps its own shell-out behind ``lmw`` too, this MR: the fallback when
+    ``gpu_nvml.snapshot_blocking`` (``lmw``'s ``gpu/nvml`` there) gives None; a
+    stateless read that records no probe health, moving with its owner later."""
     try:
         out = subprocess.run(  # noqa: S603
             ["nvidia-smi", "--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"],
@@ -616,7 +637,7 @@ async def wait_for_gpu_release(
     """
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
-        reapable, _ = _classify_gpu_holders(owned)
+        reapable, _ = await asyncio.to_thread(_classify_gpu_holders, owned)
         if not reapable:
             return True
         await asyncio.sleep(interval_s)
@@ -697,7 +718,9 @@ async def _restart(
         # force-unload kills only the wrapper the driver spawned; the TP workers
         # are its grandchildren and survive, still holding all the VRAM.
         owned = engine_ownership(sup, also_sessions=tuple(doomed_pids))
-        killed = reap_orphan_gpu_holders(owned)
+        # Off the loop: the GPU holder list is a blocking read (NVML, lmw's
+        # internal API behind lmw, or nvidia-smi).
+        killed = await asyncio.to_thread(reap_orphan_gpu_holders, owned)
         if killed and not await wait_for_gpu_release(owned):
             logger.error("watchdog: VRAM still held after killing %s; reloading anyway", killed)
 

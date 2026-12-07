@@ -1,0 +1,17 @@
+{
+  "profile": "linux",
+  "probe_mode": "auto",
+  "nvml": null,
+  "commands": {},
+  "files": {},
+  "uname": {
+    "system": "Linux",
+    "release": "5.15.0-91-generic"
+  },
+  "metal_ceiling": null,
+  "calls": [
+    "gpu/snapshot",
+    "gpu/gpus",
+    "gpu/nvml"
+  ]
+}

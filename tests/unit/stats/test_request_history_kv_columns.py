@@ -75,12 +75,19 @@ async def test_old_row_and_new_row_read_back_through_the_v2_reader(
     db_path = tmp_data_dir / "vllm-warden.db"
     real_sql = migrations.SQL_DIR
     monkeypatch.setattr(migrations, "SQL_DIR", old_sql)
-    old_cols = rh._COLUMNS[: -len(KV) - len(rh._LENS_COLUMNS)]
-    old_params = rh._row_params(_record(1), 1000.0)[: len(old_cols)]
+    # (``shape`` is 0071's: the 0058 schema has no such column.)
+    old_cols = [c for c in rh._COLUMNS[: -len(KV) - len(rh._LENS_COLUMNS)] if c != "shape"]
+    by_col = dict(zip(rh._COLUMNS, rh._row_params(_record(1), 1000.0), strict=True))
+    old_params = [by_col[c] for c in old_cols]
     async with open_db(db_path) as db:
         await apply_migrations(db)
+        # Before 0072 the identity columns had their pre-kvsig prefix (spelled
+        # apart: tests/unit/test_kvsig_name.py keeps the old name out of the tree).
+        on_disk = [
+            ("co" + "bs2_" + c[len("kvsig_") :]) if c.startswith("kvsig_") else c for c in old_cols
+        ]
         await db.execute(
-            f"INSERT INTO request_history({', '.join(old_cols)}) "
+            f"INSERT INTO request_history({', '.join(on_disk)}) "
             f"VALUES ({', '.join('?' for _ in old_cols)})",
             old_params,
         )

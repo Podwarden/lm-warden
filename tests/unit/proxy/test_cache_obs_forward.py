@@ -292,3 +292,149 @@ def test_honours_cache_salt_follows_the_backend():
 
     assert routes._honours_cache_salt(SimpleNamespace(backend="vllm")) is True
     assert routes._honours_cache_salt(SimpleNamespace(backend="llamacpp")) is False
+
+
+# --- #363: the chain describes the engine body (after prompt shaping) --------
+
+KEY_B = "vw_otherkeyB1234567890abcdef123456"
+
+
+def _fn(name, desc):
+    return {"type": "function", "function": {"name": name, "description": desc, "parameters": {}}}
+
+
+def _tooled(q):
+    return {
+        **_body("alice-user-1", q),
+        "tools": [_fn("big", "a large tool definition. " * 120), _fn("ls", "list files")],
+    }
+
+
+def _add_key_b(tmp_data_dir):
+    import sqlite3
+
+    from app.db.repos.tokens import hash_token
+
+    with sqlite3.connect(tmp_data_dir / "vllm-warden.db") as db:
+        db.execute(
+            "INSERT INTO api_tokens(id, name, prefix, hash, scope) VALUES (?, ?, ?, ?, ?)",
+            ("tok2", "key-b", KEY_B[:8], hash_token(KEY_B), "inference"),
+        )
+        db.commit()
+
+
+def _set_diet(tmp_data_dir, token_id, diet):
+    import sqlite3
+
+    with sqlite3.connect(tmp_data_dir / "vllm-warden.db") as db:
+        db.execute(
+            "UPDATE api_tokens SET prompt_diet = ? WHERE id = ?", (json.dumps(diet), token_id)
+        )
+        db.commit()
+
+
+def _spy_chains(client, monkeypatch):
+    """The chain each request matched with (the obs_chain the forward built)."""
+    idx = client.app.state.cache_index
+    orig = idx.match
+    chains = []
+
+    def match(model_id, epoch, chain, *a, **k):
+        if k.get("token_id") is None:
+            chains.append(chain)
+        return orig(model_id, epoch, chain, *a, **k)
+
+    monkeypatch.setattr(idx, "match", match)
+    return chains
+
+
+def _digest(chain):
+    import hashlib
+
+    h = hashlib.sha256()
+    for c in chain.chunks:
+        h.update(c)
+    h.update(str((chain.total_bytes, chain.elem_starts, chain.msg_offset)).encode())
+    for m in chain.message_hashes:
+        h.update(m)
+    return h.hexdigest()
+
+
+def test_chain_is_built_from_the_engine_body(tmp_data_dir, client, monkeypatch):
+    # Key A's diet strips a ~3 KB tool; key B has none; both send the same
+    # client body. A's engine never saw the tool, so B's first request shares
+    # no prefix with A's and the engine serves it nothing from cache. Built from
+    # the client body, B matched A's chain whole and read that as "lost". Now
+    # nothing is reusable; the index still knows A's messages past the tools
+    # element, so the verdict is "diverged" at the tools (-1), not plain "cold".
+    # (A measured C > R is a hit whatever the index says, so the engine's figure
+    # here is the realistic 0.)
+    _ready(client, tmp_data_dir, dp=1)
+    _spy_registry(client)
+    _add_key_b(tmp_data_dir)
+    _set_diet(tmp_data_dir, "tok1", {"strip_tools": ["big"]})
+    chains = _spy_chains(client, monkeypatch)
+    _post(client, _tooled("q1"), resp=_resp(_usage(1000, 0)))
+    _post(
+        client,
+        _tooled("q1"),
+        headers={"Authorization": f"Bearer {KEY_B}"},
+        resp=_resp(_usage(1000, 0)),
+    )
+    a_chain, b_chain = chains
+    assert a_chain.chunks != b_chain.chunks
+    from app.cache_obs.canonical import chain_of
+
+    stripped = _tooled("q1")
+    stripped["tools"] = stripped["tools"][1:]
+    assert a_chain.chunks == chain_of(stripped).chunks
+    _, b_rec = _records(client)
+    assert b_rec["reusable_tokens"] == 0
+    assert b_rec["cache_outcome"] == "diverged" and b_rec["diverged_at"] == -1
+
+
+def test_unshaped_request_chain_unchanged(tmp_data_dir, client, monkeypatch):
+    # No shaping: the chain is the client body's, byte for byte, as before #363.
+    # The digest was computed on the base commit (0c5b6f82) with this body.
+    from app.cache_obs.canonical import chain_of
+
+    _ready(client, tmp_data_dir, dp=1)
+    _spy_registry(client)
+    chains = _spy_chains(client, monkeypatch)
+    body = _tooled("q1")
+    _post(client, body, resp=_resp(_usage(1000, 0)))
+    (got,) = chains
+    assert _digest(got) == _digest(chain_of(body))
+    assert _digest(got) == UNSHAPED_DIGEST
+
+
+UNSHAPED_DIGEST = "8a8d6f676c44518beac4cfc15f1111e45bc5ca6180b29023c08949470094b66b"
+
+
+def test_isolated_key_still_uses_client_salt(tmp_data_dir, client, monkeypatch):
+    # The engine's cache_salt is rewritten after the chain: an isolated key's
+    # chain root is still the client salt's digest.
+    import sqlite3
+
+    from app.cache_obs.canonical import chain_of
+    from app.db.repos.tokens import hash_token
+
+    _ready(client, tmp_data_dir, dp=1)
+    _spy_registry(client)
+    with sqlite3.connect(tmp_data_dir / "vllm-warden.db") as db:
+        db.execute(
+            "INSERT INTO api_tokens(id, name, prefix, hash, scope, kv_isolation, kv_tenant_id) "
+            "VALUES (?, ?, ?, ?, 'inference', 'isolated', 'fam')",
+            ("tokI", "iso", KEY_B[:8], hash_token(KEY_B)),
+        )
+        db.commit()
+    chains = _spy_chains(client, monkeypatch)
+    body = _salted("alice-user-1", "q1", "client-salt")
+    r, seen = _post(
+        client, body, headers={"Authorization": f"Bearer {KEY_B}"}, resp=_resp(_usage(1000, 0))
+    )
+    assert r.status_code == 200, r.text
+    assert json.loads(seen[0].content)["cache_salt"] != "client-salt"  # the engine's own
+    (got,) = chains
+    assert got.chunks == chain_of(body).chunks
+    assert got.chunks != chain_of({**body, "cache_salt": None}).chunks

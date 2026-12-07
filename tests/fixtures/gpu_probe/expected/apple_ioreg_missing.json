@@ -1,0 +1,19 @@
+{
+  "gpu/snapshot": {
+    "gpus": [],
+    "apps": [],
+    "probe_error": "ioreg AGXAccelerator unavailable",
+    "topology": null
+  },
+  "gpu/gpus": [],
+  "apple/capacity": {
+    "memsize": 17179869184,
+    "memsize_usable": null,
+    "wired_limit_mb": null,
+    "device_ceiling": null
+  },
+  "health": {
+    "state": "unknown",
+    "error": null
+  }
+}

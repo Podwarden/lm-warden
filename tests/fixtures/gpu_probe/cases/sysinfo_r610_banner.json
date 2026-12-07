@@ -1,0 +1,36 @@
+{
+  "profile": "linux",
+  "probe_mode": "auto",
+  "nvml": null,
+  "commands": {
+    "nvidia-smi --query-gpu=index,name,memory.total,driver_version --format=csv,noheader,nounits": {
+      "stdout": "0, NVIDIA RTX A4000, 16376, 610.43.02\n",
+      "stderr": "",
+      "exit": 0
+    },
+    "nvidia-smi --version": {
+      "stdout": "",
+      "stderr": "Unrecognized command '--version'\n",
+      "exit": 1
+    },
+    "nvidia-smi": {
+      "stdout": "| NVIDIA-SMI 610.43.02   Driver Version: 610.43.02   CUDA UMD version : 13.3 |\n",
+      "stderr": "",
+      "exit": 0
+    }
+  },
+  "files": {
+    "/proc/cpuinfo": "processor\t: 0\nvendor_id\t: GenuineIntel\nmodel name\t: Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz\nphysical id\t: 0\nsiblings\t: 4\ncore id\t\t: 0\ncpu cores\t: 2\n\nprocessor\t: 1\nvendor_id\t: GenuineIntel\nmodel name\t: Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz\nphysical id\t: 0\nsiblings\t: 4\ncore id\t\t: 0\ncpu cores\t: 2\n\nprocessor\t: 2\nvendor_id\t: GenuineIntel\nmodel name\t: Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz\nphysical id\t: 0\nsiblings\t: 4\ncore id\t\t: 1\ncpu cores\t: 2\n\nprocessor\t: 3\nvendor_id\t: GenuineIntel\nmodel name\t: Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz\nphysical id\t: 0\nsiblings\t: 4\ncore id\t\t: 1\ncpu cores\t: 2\n\nprocessor\t: 4\nvendor_id\t: GenuineIntel\nmodel name\t: Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz\nphysical id\t: 1\nsiblings\t: 4\ncore id\t\t: 0\ncpu cores\t: 2\n\nprocessor\t: 5\nvendor_id\t: GenuineIntel\nmodel name\t: Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz\nphysical id\t: 1\nsiblings\t: 4\ncore id\t\t: 0\ncpu cores\t: 2\n\nprocessor\t: 6\nvendor_id\t: GenuineIntel\nmodel name\t: Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz\nphysical id\t: 1\nsiblings\t: 4\ncore id\t\t: 1\ncpu cores\t: 2\n\nprocessor\t: 7\nvendor_id\t: GenuineIntel\nmodel name\t: Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz\nphysical id\t: 1\nsiblings\t: 4\ncore id\t\t: 1\ncpu cores\t: 2\n\n",
+    "/proc/meminfo": "MemTotal:       65843288 kB\nMemFree:        40123456 kB\nMemAvailable:   52000000 kB\nBuffers:          123456 kB\n",
+    "/etc/os-release": "PRETTY_NAME=\"Ubuntu 22.04.4 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"22.04\"\nVERSION=\"22.04.4 LTS (Jammy Jellyfish)\"\nID=ubuntu\nID_LIKE=debian\n"
+  },
+  "uname": {
+    "system": "Linux",
+    "release": "5.15.0-91-generic"
+  },
+  "metal_ceiling": null,
+  "calls": [
+    "system/info",
+    "system/gpus"
+  ]
+}

@@ -70,6 +70,9 @@ function stub(t: Trends | null = trends(), c: Compare | null = compare('better_c
     vi.fn(async (input: RequestInfo | URL) => {
       const u = String(input);
       urls.push(u);
+      // Answer on a later task, as a server does: a request having been SENT is
+      // not the view having its answer (see the switching test).
+      await new Promise((r) => setTimeout(r, 10));
       if (u.includes('/trends')) return t ? json(t) : json({ detail: 'x' }, 500);
       if (u.includes('/compare')) return c ? json(c) : json({ detail: 'none' }, 404);
       return json({}, 404);
@@ -224,7 +227,9 @@ describe('TrendsView', () => {
     await waitFor(() => expect(urls.some((u) => u.includes('by=day'))).toBe(true));
     fireEvent.click(screen.getByRole('button', { name: 'version' }));
     await waitFor(() => expect(urls.some((u) => u.includes('by=version'))).toBe(true));
-    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'other-model' } });
+    // The Model picker comes with an answer, and a new grouping is a new
+    // request with no answer yet: wait for it to land, not just to be sent.
+    fireEvent.change(await screen.findByLabelText('Model'), { target: { value: 'other-model' } });
     await waitFor(() => expect(urls.some((u) => u.includes('model=other-model'))).toBe(true));
   });
 
@@ -246,7 +251,7 @@ describe('TrendsView', () => {
     await screen.findByTestId('trend-chart');
     await screen.findByTestId('verdict');
     expect(urls.every((u) => u.startsWith('/api/me/prompt-lens/') && !u.includes('key=') && !u.includes('fleet'))).toBe(true);
-    expect(container.textContent).not.toMatch(/\brank|fleet|leaderboard|cobs2|other keys/i);
+    expect(container.textContent).not.toMatch(/\brank|fleet|leaderboard|other keys/i);
     expect(container.textContent).toContain('Only your key');
   });
 

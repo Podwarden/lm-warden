@@ -11,7 +11,7 @@ from contextlib import closing
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 
 from app.auth.jwt import mint_forest
 from app.db.database import open_db
@@ -23,6 +23,7 @@ from app.kv.schemas import KvKeyReport
 from app.proxy.auth import token_allows
 from app.proxy.kv_scope import can_isolate_running
 from app.proxy.model_cache import all_models
+from app.proxy.reasoning_budget import EffortName
 from app.stats.routes_forest import FOREST_TTL_MIN, ForestViewer, _connect, forest_viewer
 from app.tokens import permissions
 from app.tokens import routes_api as tokens
@@ -56,6 +57,9 @@ BACK_TO_SHARING = tokens.BACK_TO_SHARING
 #: A rotated predecessor in its grace window would change its successor's cache too.
 ROTATED = "this key was rotated; change its cache setting on the successor"
 
+#: A holder's budget above the admin's cap.
+OVER_CAP = "the reasoning budget cannot exceed the cap the admin set on this key"
+
 #: The audit row's user for a change the key holder made.
 KEY_HOLDER = "key-holder"
 
@@ -67,8 +71,14 @@ class MeKeyPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str | None = Field(default=None, min_length=1, max_length=64)
     kv_isolation: tokens.KvIsolation | None = None
+    #: The holder's own switch for optional prompt shaping (#363); the admin's is read-only here.
+    prompt_shaping_off: bool | None = None
+    #: The holder's own reasoning settings (0073); null clears. The level is what a request
+    #: that names none gets; the budget may not exceed the admin's cap (``reasoning_budget``).
+    reasoning_effort: EffortName | None = None
+    reasoning_budget: StrictInt | None = Field(default=None, ge=1)
 
-    @field_validator("name", "kv_isolation", mode="before")
+    @field_validator("name", "kv_isolation", "prompt_shaping_off", mode="before")
     @classmethod
     def _not_null(cls, v: object) -> object:
         if v is None:
@@ -128,6 +138,10 @@ async def _detail(request: Request, tid: str) -> dict[str, Any]:
     # Read-only for the holder: the admin sets both (owner decision 2026-11-26).
     out["prompt_lens"] = bool(out.get("prompt_lens", True))
     out["engine_facts"] = bool(out.get("engine_facts", True))
+    # Prompt shaping: the holder's own switch is `prompt_shaping_off`; the admin's shows
+    # read-only as `prompt_shaping_admin_off`.
+    out["prompt_shaping_admin_off"] = bool(out.get("prompt_shaping_off", False))
+    out["prompt_shaping_off"] = bool(out.pop("prompt_shaping_holder_off", False))
     out["models"] = await _models(request, tid)
     return out
 
@@ -148,12 +162,27 @@ async def rename_key(
             raise HTTPException(404)
         if body.kv_isolation is not None and row.rotated_at is not None:
             raise HTTPException(409, ROTATED)
+        sent = body.model_fields_set
+        cap = row.reasoning_budget
+        if (
+            "reasoning_budget" in sent
+            and body.reasoning_budget is not None
+            and cap is not None
+            and body.reasoning_budget > cap
+        ):  # before anything is written: a refused body changes nothing
+            raise HTTPException(422, f"{OVER_CAP} ({cap} tokens)")
         # The O2 refusal is decided inside the transaction (allow_to_sharing).
         change = await tokens.kv_change(
             request, repo, row, isolation=body.kv_isolation, reset=False, allow_to_sharing=False
         )
         if body.name is not None:
             await repo.update(tid, name=body.name.strip())
+        if body.prompt_shaping_off is not None:
+            await repo.update(tid, prompt_shaping_holder_off=body.prompt_shaping_off)
+        if "reasoning_budget" in sent:
+            await repo.update(tid, holder_reasoning_budget=body.reasoning_budget)
+        if "reasoning_effort" in sent:
+            await repo.update(tid, holder_reasoning_effort=body.reasoning_effort)
     await tokens.after_kv_change(request, tid, KEY_HOLDER, change, body.kv_isolation)
     if change.family:
         policy_sync.request_sync(request.app.state)

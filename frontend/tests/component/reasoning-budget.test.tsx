@@ -55,6 +55,29 @@ describe('limits card reasoning budget', () => {
   });
 });
 
+describe('limits card: the key holder\'s own reasoning', () => {
+  afterEach(cleanup);
+
+  it('shows the holder\'s settings and the admin can set them', async () => {
+    const onReasoning = vi.fn().mockResolvedValue(null);
+    render(
+      <LimitsCard
+        token={tokenDetail({ holder_reasoning_budget: 6000, holder_reasoning_effort: 'medium' })}
+        onSave={vi.fn()}
+        onReasoning={onReasoning}
+      />,
+    );
+    expect(screen.getByTestId('holder-reasoning')).toHaveTextContent('medium, 6000 tokens');
+    const save = screen.getByRole('button', { name: /save holder/i });
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/level when a request names none/i), { target: { value: 'high' } });
+    fireEvent.change(screen.getByLabelText(/key holder.s budget/i), { target: { value: '' } });
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(onReasoning).toHaveBeenCalledWith({ holder_reasoning_budget: null, holder_reasoning_effort: 'high' }));
+  });
+});
+
 describe('model settings reasoning budget', () => {
   beforeEach(() => { setAccessToken('jwt'); setCsrfToken('csrf'); });
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });

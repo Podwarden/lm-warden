@@ -1,5 +1,5 @@
 """Record relayed (router passthrough) ``/v1/messages`` requests for the sessions
-pages: cobs2 ids and lineage from the translated body, tools and the reply id
+pages: kvsig ids and lineage from the translated body, tools and the reply id
 from the captured response, timings and the upstream's own usage.
 
 Nothing here touches the relayed byte path beyond one ``list.append`` per chunk
@@ -165,10 +165,10 @@ def assemble_reply(raw: bytes, *, is_sse: bool, encoding: str) -> RelayReply | N
 
 
 def _compute(oai: dict[str, Any], key: Any, secret: str) -> Any:
-    """The cobs2 pure pass over the translated body (worker thread)."""
-    from app.proxy.routes import _cobs2_compute
+    """The kvsig pure pass over the translated body (worker thread)."""
+    from app.proxy.routes import _kvsig_compute
 
-    return _cobs2_compute(oai, key, secret, lens=True)
+    return _kvsig_compute(oai, key, secret, lens=True)
 
 
 def _count_marks(body: bytes) -> int | None:
@@ -186,11 +186,10 @@ def _translate(body: bytes) -> tuple[Any, dict[str, Any]]:
     return req, to_openai_request(req)
 
 
-def _reply_ids(message: dict[str, Any], model: str, key: Any, salt: bytes) -> tuple[Any, Any]:
+def _reply_ids(message: dict[str, Any], model: str, key: Any, salt: bytes) -> Any:
     """The reply's ids exactly as the NEXT request will carry it: translated as
     an assistant message by the same Messages→chat translation."""
-    from app.cobs2.canonical import canonicalize
-    from app.cobs2.ids import ids_for
+    from app.kvsig_layer.ids import reply_ids
     from app.proxy.messages_schemas import MessagesRequest
     from app.proxy.messages_translate import to_openai_request
 
@@ -205,11 +204,8 @@ def _reply_ids(message: dict[str, Any], model: str, key: Any, salt: bytes) -> tu
     msgs = [m for m in oai.get("messages", []) if isinstance(m, dict)]
     last = next((m for m in reversed(msgs) if m.get("role") == "assistant"), None)
     if last is None:
-        return None, None
-    canon = canonicalize({"messages": [last]})
-    if canon is None or not canon.messages:
-        return None, None
-    return ids_for(canon, key, salt), canon
+        return None
+    return reply_ids(last, key, salt)
 
 
 @dataclass
@@ -289,7 +285,7 @@ class RelayRecorder:
     # -- off the stream path -------------------------------------------------
     async def _prepare(self) -> _Prep:
         from app.proxy import forest_fields
-        from app.proxy.routes import _cobs2_link
+        from app.proxy.routes import _kvsig_link
         from app.proxy.routes_messages import anthropic_affinity_key
         from app.proxy.session_id import extract_session
 
@@ -302,7 +298,7 @@ class RelayRecorder:
             logger.debug("relay record: translate failed", exc_info=True)
             return prep
         prep.model_in = req.model
-        if getattr(state, "cobs2_key", None) is not None:
+        if getattr(state, "kvsig_key", None) is not None:
             # Prompt Lens evidence: with kvsig off the lens makes no call (A-5).
             try:
                 prep.marks = await asyncio.to_thread(_count_marks, self._body)
@@ -316,7 +312,7 @@ class RelayRecorder:
             prep.parent_session_key = forest_fields.hkey(secret, sess.parent)
         except Exception:  # noqa: BLE001
             logger.debug("relay record: session failed", exc_info=True)
-        key = getattr(state, "cobs2_key", None)
+        key = getattr(state, "kvsig_key", None)
         try:
             snap = {k: oai[k] for k in ("messages", "tools", "cache_salt") if k in oai}
             prep.pre = await asyncio.to_thread(_compute, snap, key, secret)
@@ -325,9 +321,9 @@ class RelayRecorder:
             prep.pre = None
         if prep.pre is not None:
             try:
-                prep.seen = _cobs2_link(
+                prep.seen = _kvsig_link(
                     prep.pre,
-                    lineage=getattr(state, "cobs2_lineage", None),
+                    lineage=getattr(state, "kvsig_lineage", None),
                     model_id="relay:" + str(req.model),
                     session_key=prep.session_key,
                     parent_session_key=prep.parent_session_key,
@@ -362,10 +358,10 @@ class RelayRecorder:
     async def _record(
         self, status: int, ctype: str, enc: str, t_end: float, wall_end: float
     ) -> None:
-        from app.cobs2.shape import break_index, shape_json
+        from app.kvsig_layer.shape import break_index, shape_json
         from app.proxy import forest_fields
         from app.proxy.request_registry import LiveRequest, finished_record
-        from app.proxy.routes import _COBS2_REPLY_SKETCH_CHARS, _cobs2_text
+        from app.proxy.routes import _KVSIG_REPLY_SKETCH_CHARS, _kvsig_text
         from app.sessions.refs import sess_ref
         from app.utils.client_ip import client_ip
 
@@ -434,21 +430,21 @@ class RelayRecorder:
             ]
         if pre is not None:
             ids = pre.ids
-            live.cobs2_head = ids.head
-            live.cobs2_node = ids.nodes[-1] if ids.nodes else None
-            live.cobs2_conv = obs.conv if obs is not None and obs.conv else pre.conv
-            live.cobs2_toolset = pre.toolset
+            live.kvsig_head = ids.head
+            live.kvsig_node = ids.nodes[-1] if ids.nodes else None
+            live.kvsig_conv = obs.conv if obs is not None and obs.conv else pre.conv
+            live.kvsig_toolset = pre.toolset
             if seen is not None:
-                live.cobs2_compaction_request = seen.compaction
+                live.kvsig_compaction_request = seen.compaction
             if obs is not None:
-                live.cobs2_edge = obs.edge
-                live.cobs2_parent_node = obs.parent
-                live.cobs2_parent_req = obs.parent_req
-                live.cobs2_loose_beyond_exact = obs.loose_match_beyond_exact
-                live.cobs2_session = obs.session
+                live.kvsig_edge = obs.edge
+                live.kvsig_parent_node = obs.parent
+                live.kvsig_parent_req = obs.parent_req
+                live.kvsig_loose_beyond_exact = obs.loose_match_beyond_exact
+                live.kvsig_session = obs.session
             if pre.shape is not None:
                 try:
-                    live.cobs2_shape = shape_json(pre.shape, break_index(obs))
+                    live.kvsig_shape = shape_json(pre.shape, break_index(obs))
                 except Exception:  # noqa: BLE001
                     pass
         if usage:
@@ -478,11 +474,11 @@ class RelayRecorder:
                 )
             except Exception as exc:  # noqa: BLE001
                 logger.warning("relay record: lens failed: %s", type(exc).__name__)
-        if not live.cobs2_session and prep.session_key:
-            live.cobs2_session = prep.session_key
-        if live.cobs2_session:
-            live.cobs2_sess_ref = sess_ref(secret, self._token.id, live.cobs2_session)
-        key = getattr(state, "cobs2_key", None)
+        if not live.kvsig_session and prep.session_key:
+            live.kvsig_session = prep.session_key
+        if live.kvsig_session:
+            live.kvsig_sess_ref = sess_ref(secret, self._token.id, live.kvsig_session)
+        key = getattr(state, "kvsig_key", None)
         if (
             reply is not None
             and reply.complete
@@ -491,11 +487,11 @@ class RelayRecorder:
             and pre is not None
         ):
             try:
-                rids, canon = _reply_ids(reply.message, model, key, pre.salt)
-                if rids is not None and rids.msgs:
-                    live.cobs2_reply_msg = rids.msgs[0]
-                    live.cobs2_reply_loose_msg = rids.loose_msgs[0]
-                    lineage = getattr(state, "cobs2_lineage", None)
+                rids = _reply_ids(reply.message, model, key, pre.salt)
+                if rids is not None:
+                    live.kvsig_reply_msg = rids.msg
+                    live.kvsig_reply_loose_msg = rids.loose_msg
+                    lineage = getattr(state, "kvsig_lineage", None)
                     if lineage is not None and obs is not None and pre.ids.nodes:
                         lineage.remember_reply(
                             model_id="relay:" + model,
@@ -503,10 +499,8 @@ class RelayRecorder:
                             scope=seen.salt if seen is not None else pre.salt,
                             session=obs.session,
                             node=pre.ids.nodes[-1],
-                            reply_ids=rids,
-                            reply_text_loose=_cobs2_text(
-                                canon.messages[0], _COBS2_REPLY_SKETCH_CHARS
-                            ),
+                            reply_msg=rids.msg,
+                            reply_text_loose=_kvsig_text(rids.canon, _KVSIG_REPLY_SKETCH_CHARS),
                         )
             except Exception:  # noqa: BLE001
                 logger.debug("relay record: reply ids failed", exc_info=True)

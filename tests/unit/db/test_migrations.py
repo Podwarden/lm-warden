@@ -83,7 +83,7 @@ async def test_migrations_idempotent(tmp_data_dir):
         # (model_load_history: per-step load durations for "usual" bars) + 0050
         # (models.backend: historical NULL or empty made explicit vllm, Metal design s10). + 0051
         # (thinking_policy on api_tokens and models, request_history.thinking_forced_off) + 0052
-        # (request_history cobs2 L1 ids and divergence causes) + 0053
+        # (request_history kvsig L1 ids and divergence causes) + 0053
         # (sessions pages: session/conversation/shape/toolset/relay columns, toolsets, tool names) + 0054
         # (prompt diet: api_tokens.prompt_diet, request_history.prompt_diet) + 0055 (guard: api_tokens.guard,
         # request_history.guard, guard_events) + 0056 (auth_sessions: sign-ins that can end).
@@ -100,7 +100,10 @@ async def test_migrations_idempotent(tmp_data_dir):
         # + 0068 (reasoning budget: models and api_tokens columns, #348).
         # + 0069 (slot disk tier: three models columns).
         # + 0070 (the cache settings take engine-neutral names).
-        assert count == 69
+        # + 0071 (prompt shaping opt-outs and the shape record, #363).
+        # + 0072 (the identity columns, toolset table and session index take the kvsig name).
+        # + 0073 (the key holder's own reasoning budget and level).
+        assert count == 72
 
 
 async def test_migrations_create_all_v2_tables(tmp_data_dir):

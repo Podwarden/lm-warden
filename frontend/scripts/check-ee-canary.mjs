@@ -5,7 +5,7 @@
 //
 // --present inverts it for the Enterprise build, which must carry the canary
 // (proof that @ee resolved to src/ee and not to the stub): exit 0 when found,
-// exit 1 when absent. frontend/Dockerfile runs one mode or the other.
+// exit 1 when absent. the root Dockerfile's webui-build stage runs one mode or the other.
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';

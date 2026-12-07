@@ -122,8 +122,9 @@ def test_plan_layout_matches_the_swift_launch_path(tmp_path: Path) -> None:
 
 def test_launch_and_scripts_never_write_bytecode() -> None:
     # -B on the server argv: PYTHONDONTWRITEBYTECODE is ignored under -I.
+    # lmw starts the server from LMW_PYTHON_CMD, built from pythonArguments.
     spec = (REPO / "macos" / "Sources" / "LMWarden" / "ServerLaunchSpec.swift").read_text()
-    assert '"-I", "-B", "-m", "uvicorn", "app.main:app",' in spec
+    assert 'pythonArguments = ["-I", "-B", "-m", "uvicorn", "app.main:app"]' in spec
 
 
 def test_plan_pip_is_hash_locked_wheels_only_no_deps(tmp_path: Path) -> None:

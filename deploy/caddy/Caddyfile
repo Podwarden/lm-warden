@@ -1,17 +1,16 @@
 # LM Warden unified-port front-door (issue #155).
 #
 # Caddy listens on :8080 (the sole host-published port) and fans out to
-# the internal api + ui containers. External reverse proxies (e.g.
+# the internal api container. External reverse proxies (e.g.
 # vllm.example.com) point at this listener — no need to expose api:8080
-# and ui:3000 separately to the host.
+# separately to the host.
 #
 # Routing map (see docs/superpowers/specs/2026-05-23-unified-port-architecture-design.md):
 #   GET /            → api:8080 /_landing   (the home page setting: welcome page, or
 #                                            a redirect to /ui/ or a 404 when off)
 #   /_landing/*      → api:8080             (home page assets; 404 in Community)
 #   /robots.txt, /sitemap.xml, /llms.txt, /llms-full.txt → api:8080
-#   /ui/*            → ui:3000              (Next.js basePath '/ui')
-#   /_next/*         → ui:3000              (safety net — Next emits /ui/_next under basePath)
+#   /ui/*            → api:8080             (lmw serves the web UI export)
 #   /api/*           → api:8080
 #   /v1/*            → api:8080             (OpenAI-compatible proxy, flush_interval -1 for SSE)
 #   /healthz         → api:8080             (liveness: 200 while the api is up)
@@ -19,8 +18,8 @@
 #   anything else    → api:8080             (404 in Community; builds that carry
 #                                            lmwarden.com's website serve its pages)
 #
-# Caddy auto-detects WebSocket Upgrade headers, so HMR (`/ui/_next/webpack-hmr`)
-# and the warden's SSE streams work without per-handler websocket directives.
+# Caddy auto-detects WebSocket Upgrade headers, so the warden's SSE streams work
+# without per-handler websocket directives.
 
 {
     # admin API off (default :2019 not published, but be explicit so a future
@@ -83,18 +82,11 @@
         reverse_proxy api:8080
     }
 
-    # Next.js UI (basePath '/ui'). All UI navigation lives here; the empty
-    # path is owned by the landing handler above.
+    # Web UI (served under '/ui'). lmw, the api container's front door, serves
+    # the static export itself (lmw/src/webui.rs); all UI navigation lives here.
+    # The empty path is owned by the landing handler above.
     handle /ui* {
-        reverse_proxy ui:3000
-    }
-
-    # Next.js asset safety net. With basePath '/ui' the framework emits
-    # /ui/_next/* URLs, but keep bare /_next/* routed too so any third-party
-    # asset path that bypasses the basePath transformer (rare, but possible
-    # with custom rewrites or external embeds) still resolves.
-    handle /_next/* {
-        reverse_proxy ui:3000
+        reverse_proxy api:8080
     }
 
     # Backend warden API. flush_interval -1 ensures SSE byte-streaming

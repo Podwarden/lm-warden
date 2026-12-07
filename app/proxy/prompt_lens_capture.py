@@ -4,10 +4,9 @@ Display only: everything here reads a chat body and builds a bounded,
 windowed copy for the Prompt Lens tap. It NEVER touches the forwarded request,
 never logs content, and never raises (any error means no capture).
 
-The head/body split is the canonical form's (``app.cobs2.canonical``): every
-``system`` / ``developer`` message, wherever it sits, is the head; the other
-dict messages are the body, numbered 0.. in order, so a body message's ``i``
-equals its kvsig node index. ``split_head_body`` is the one copy of that
+The head/body split is kvsig's: the LEADING run of ``system`` / ``developer``
+messages is the head; every later message, whatever its role, is the body,
+numbered 0.. in order, so a body message's ``i`` equals its kvsig node index. ``split_head_body`` is the one copy of that
 split; later Prompt Lens passes reuse it.
 """
 
@@ -17,7 +16,7 @@ import json
 import logging
 from typing import Any, NamedTuple
 
-from app.cobs2.canonical import _HEAD_ROLES
+from app.kvsig_layer.canonical import HEAD_ROLES
 
 logger = logging.getLogger(__name__)
 
@@ -73,15 +72,17 @@ def split_head_body(
     messages: list[Any],
 ) -> tuple[list[tuple[int, dict[str, Any]]], list[tuple[int, dict[str, Any]]]]:
     """``(head, body)`` of a chat ``messages`` list, each as ``(raw index,
-    message)`` pairs. Non-dict entries are skipped (the canonical form skips
-    them too), so ``body``'s position is the kvsig node index and the raw index
-    points back into the client's list."""
+    message)`` pairs. A non-dict entry is a body message to kvsig (an opaque
+    one, so the node index stays aligned); here it is an empty dict. ``body``'s
+    position is the kvsig node index and the raw index points back into the
+    client's list."""
     head: list[tuple[int, dict[str, Any]]] = []
     body: list[tuple[int, dict[str, Any]]] = []
     for idx, m in enumerate(messages):
-        if not isinstance(m, dict):
-            continue
-        (head if _role(m) in _HEAD_ROLES else body).append((idx, m))
+        if not body and isinstance(m, dict) and _role(m) in HEAD_ROLES:
+            head.append((idx, m))
+        else:
+            body.append((idx, m if isinstance(m, dict) else {}))
     return head, body
 
 

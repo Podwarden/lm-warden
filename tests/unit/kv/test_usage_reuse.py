@@ -232,7 +232,7 @@ async def test_admin_top_rows_name_the_charged_key_and_cap_keys_seen(db):  # noq
 
 def test_admin_usage_route_asks_each_model_for_its_top_ten(tmp_data_dir, client):
     _plain, admin = _routes(client, tmp_data_dir)
-    nk = client.app.state.cobs2_key.key
+    nk = client.app.state.kvsig_key.secret
     c = _TopClient(_reuse_stats(nk), _admin_rows(nk))
     client.app.state.kv_store = _Sup(c)
     r = client.get("/api/kv/usage", headers=admin)
@@ -337,7 +337,7 @@ def test_reuse_not_available_with_a_minor1_daemon(tmp_data_dir, client):
     """A minor 1 daemon: no ``reuse`` in stats and ``unknown_op`` for ``top_reused``. The
     reuse fields read "not available" (null) and every other figure is as before."""
     plaintext, admin = _routes(client, tmp_data_dir)
-    nk = client.app.state.cobs2_key.key
+    nk = client.app.state.kvsig_key.secret
     old = client.get("/api/kv/usage", headers=admin).json()
     old_key = client.get("/api/tokens/tok1/cache", headers=admin).json()
     k = _forest_login(client, plaintext)

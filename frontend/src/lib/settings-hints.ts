@@ -10,135 +10,141 @@ export interface FieldHint {
    *  settings tabs never set it and keep showing `hint`. */
   short?: string;
   restart: RestartKind;
+  /** Shown after a number in the settings tabs. */
+  unit?: string;
 }
 
 export const RUNTIME_HINTS: Record<string, FieldHint> = {
   admin_username: {
     label: 'Admin username',
-    hint: 'The single operator account. Used for the login page.',
+    hint: 'The account you sign in with.',
     restart: 'none',
   },
   admin_password: {
     label: 'Admin password',
-    hint: 'Updates the bcrypt hash. All sessions invalidated on change. At least 12 characters (at most 72 bytes).',
+    hint: 'Changing it signs everyone out. At least 12 characters (at most 72 bytes).',
     restart: 'none',
   },
   hf_token: {
     label: 'Hugging Face token',
-    hint: 'Passed to vLLM via `HF_TOKEN` env. Required for gated repos (Llama, gpt-oss, Mistral, etc.). New value applies to next model load.',
+    hint: 'Needed for gated or private models such as Llama. Used at the next model load.',
     restart: 'model-reload',
   },
   default_gpu_indices: {
     label: 'Default GPU indices',
-    hint: 'Pre-selected when adding a new model. Check the GPUs to include by default.',
+    hint: 'The GPUs ticked by default when you add a model.',
     restart: 'none',
   },
   default_token_expiration_days: {
-    label: 'Default token expiration',
-    hint: 'Pre-fills the new-token dialog. Affects new tokens only.',
+    label: 'New keys expire after',
+    hint: 'Pre-fills the new-key dialog. Existing keys are unaffected.',
     restart: 'none',
+    unit: 'days',
   },
   rotation_grace_hours: {
-    // #185 — this value is stored and validated but nothing reads it: the
-    // rotate route's default is a Pydantic literal and the dialog's is its
-    // own useState. The old hint described a behaviour the product does not
-    // have. Not wired up here deliberately — a 0 saved in settings would
-    // PRE-SELECT immediate revoke in the rotate dialog, which is the footgun
-    // #185 exists to close, arriving through the settings door. Tracked
-    // separately alongside `default_token_expiration_days`, which is inert
-    // in exactly the same way.
-    label: 'Rotation grace window',
-    hint: 'Not yet wired up — rotation currently defaults to 24h and the rotate dialog is where you choose the grace window (or revoke the old token immediately).',
+    // #185 — stored and validated but nothing reads it: the rotate dialog is where the grace
+    // window is chosen. Not wired up deliberately: a 0 saved here would PRE-SELECT immediate
+    // revoke in that dialog, the footgun #185 exists to close.
+    label: 'Old key keeps working after rotation',
+    hint: 'Not used yet. You choose the grace period in the rotate dialog.',
     restart: 'none',
+    unit: 'hours',
   },
   session_access_ttl_minutes: {
-    label: 'Session access TTL',
-    hint: 'How long a login JWT stays valid before refresh. Short = safer. Existing tokens keep their original TTL.',
+    label: 'Stay signed in for',
+    hint: 'How long a sign-in lasts before the browser renews it. Shorter is safer.',
     restart: 'warden-restart',
+    unit: 'minutes',
   },
   session_refresh_ttl_days: {
-    label: 'Session refresh TTL',
-    hint: 'How long until forced re-login. Existing refresh cookies keep their original TTL.',
+    label: 'Ask to sign in again after',
+    hint: 'The longest a browser stays signed in without you signing in again.',
     restart: 'warden-restart',
+    unit: 'days',
   },
   sse_ticket_ttl_seconds: {
-    label: 'SSE ticket TTL',
-    hint: 'How long a single SSE connect ticket is valid. SSE streams stay open after auth; only the initial connect needs the ticket.',
+    label: 'Live-update tickets last',
+    hint: 'How long a live-update connection may wait before it starts. Open streams are not cut off.',
     restart: 'none',
+    unit: 'seconds',
   },
   vllm_version: {
     label: 'vLLM version',
-    hint: 'vLLM Python package version. Warden container rebuild required (image baked at build time).',
+    hint: 'The vLLM version engines start with. Changing it needs a new image.',
     restart: 'warden-restart',
   },
   log_retention_lines: {
-    label: 'Log retention',
-    hint: 'Per-model log buffer size kept in memory + on disk. Applied to new lines after change.',
+    label: 'Log lines shown in the console',
+    hint: 'How many recent lines of each log the console keeps.',
     restart: 'none',
+    unit: 'lines',
   },
   home_page_mode: {
     label: 'Home page',
-    hint: 'What the address of this warden (`/`) shows. Built-in: a short welcome page that links to the console. Off: no page; the root follows the option below. New installs start on Built-in; existing installs keep what they had.',
+    hint: 'What the address of this warden shows. Built-in is a short welcome page that links to the console.',
     restart: 'none',
   },
   home_page_off_action: {
     label: 'When the home page is off',
-    hint: 'What `/` answers while the home page is Off: open the console, or a plain 404.',
+    hint: 'What the address answers while the home page is off.',
     restart: 'none',
   },
   prompt_lens_enabled: {
     label: 'Prompt Lens',
-    hint: 'Captures prompts and replies in memory so requests can be watched live: key holders see their own, admins see all. Nothing goes to disk unless a key keeps captures. Applies at once, no restart. Turning it off ends open Prompt Lens views and clears what memory holds; kept captures already on disk stay until that key\'s Keep captures switch is turned off. While it is off, admins can still open the captures kept on disk (read-only, on the key\'s page); key holders cannot.',
+    hint: 'Lets you watch requests live: key holders see their own, admins see all. Prompts and replies are kept in memory only, and turning it off clears them. Captures a key keeps on disk stay, and only admins can still open them.',
     restart: 'none',
   },
   update_check_enabled: {
-    label: 'Check for updates',
-    hint: 'Once a day, ask lmwarden.com for new releases and security advisories (CVEs). The check sends only the version, edition, platform and a random install ID — nothing about your models, prompts or traffic. VW_UPDATE_CHECK=0 turns it off for good, whatever this says.',
+    label: 'Check for updates daily',
+    hint: 'Asks lmwarden.com once a day for new releases and security advisories. It sends only the version, edition, platform and a random install ID.',
     restart: 'none',
   },
   watchdog_enabled: {
-    label: 'Engine watchdog',
-    hint: 'Probes each loaded engine\'s own /health and restarts it when it stops answering. The warden\'s exit watcher only sees the `vllm serve` wrapper, which can outlive a dead EngineCore — when that happens the model still reads "loaded", /v1/models still returns 200, and every generation fails until someone notices. Leave on unless you are debugging a live crash and want the scene preserved.',
+    label: 'Watch engines and restart them',
+    hint: 'Restarts an engine that stops answering. Turn off only to keep a crashed engine as it is for debugging.',
     restart: 'none',
   },
   watchdog_restore_on_boot: {
-    label: 'Reload model after warden restart',
-    hint: 'The engine is a child of the warden process, so restarting the warden takes the engine down with it. When enabled, any model that was serving at that moment is loaded again with its stored settings. Models that were mid-pull, deliberately unloaded, or failed on their own merits are left alone.',
+    label: 'Restore models on boot',
+    hint: 'After the warden restarts, loads again the models that were serving.',
     restart: 'none',
   },
   watchdog_interval_s: {
-    label: 'Watchdog probe interval (seconds)',
-    hint: 'How often each loaded engine is probed. 5–3600.',
+    label: 'Check every',
+    hint: 'How often each loaded engine is checked.',
     restart: 'none',
+    unit: 'seconds',
   },
   watchdog_failure_threshold: {
-    label: 'Failures before restart',
-    hint: 'Consecutive failed probes before the engine is declared dead. 2–20. With the default 30s interval, 3 means roughly 90 seconds — long enough that a GC pause or a momentary hang does not trigger a restart.',
+    label: 'Restart after',
+    hint: 'How many checks in a row must fail before the engine is restarted.',
     restart: 'none',
+    unit: 'failed checks',
   },
   watchdog_max_restarts: {
-    label: 'Max automatic restarts per hour',
-    hint: 'Crash-loop guard. After this many automatic restarts within an hour the model is left failed so the evidence survives and a human can look. Set to 0 to detect and record crashes without ever restarting automatically.',
+    label: 'Most automatic restarts',
+    hint: 'After this many in the window below, the model is left failed so you can look. 0 never restarts automatically.',
     restart: 'none',
+    unit: 'per window',
   },
   public_url: {
     label: 'Public URL',
-    hint: 'External base URL used in client-facing snippets (curl examples, OpenAI client configs). Leave unset to use the browser address bar — that\'s the right default unless this warden sits behind a reverse proxy whose external URL differs from what your browser sees.',
+    hint: 'Used in example commands and client settings. Leave blank to use the address in your browser, unless this warden sits behind a proxy with a different public address.',
     restart: 'none',
   },
   analytics_ga4_id: {
     label: 'Google Analytics 4 measurement ID',
-    hint: 'Starts with G-. Find it in Google Analytics under Admin → Data streams → your web stream. When set, every page of the public website loads Google’s tag and shows a cookie banner; analytics cookies are set only after a visitor accepts. Leave empty to load nothing from Google.',
+    hint: 'Starts with G-. When set, the public website loads Google’s tag and shows a cookie banner. Leave blank to load nothing from Google.',
     restart: 'none',
   },
   analytics_google_ads_id: {
     label: 'Google Ads tag ID',
-    hint: 'Starts with AW-. Optional: needed for Google Ads conversion tracking and remarketing on the same tag. If you link Google Analytics to Google Ads and import conversions from it, you can leave this empty.',
+    hint: 'Starts with AW-. Optional, for Google Ads conversion tracking.',
     restart: 'none',
   },
   search_console_verification: {
     label: 'Search Console verification',
-    hint: 'The content value from Google Search Console’s HTML-tag verification method (the part inside content="…"). Adds one meta tag to the home page; loads nothing.',
+    hint: 'The content value of Google Search Console’s HTML-tag method. Adds one meta tag to the home page.',
     restart: 'none',
   },
 };
@@ -146,10 +152,9 @@ export const RUNTIME_HINTS: Record<string, FieldHint> = {
 // ---------------------------------------------------------------------------
 // Per-tab key sets for the #154 settings redesign.
 //
-// The /settings page is split into five tabs: General → Networking →
-// Sessions & Tokens → Maintenance → Model. The first four are backed by
-// these RUNTIME_HINTS keys; the fifth (Model) is a navigation pivot with
-// no fields of its own.
+// The /settings page has nine tabs (spec 2026-12-06-settings-tabs-design.md). The runtime
+// settings below are placed in them by these arrays; the environment-backed fields come from
+// @/lib/env-fields.
 //
 // Each tab imports its own slice in declared render order. The
 // `settings-tab-membership.test.ts` contract test pins that:
@@ -161,59 +166,60 @@ export const RUNTIME_HINTS: Record<string, FieldHint> = {
 // ---------------------------------------------------------------------------
 
 export const RUNTIME_GENERAL_KEYS = [
-  // Identity
+  // Admin account
   'admin_username',
   'admin_password',
   // Hugging Face
   'hf_token',
-  // Defaults for new models
+  // Defaults for models
   'default_gpu_indices',
-  // Privacy
-  'prompt_lens_enabled',
 ] as const;
 
+// Website & updates: public address and home page (spec 2026-11-04: the home page keys are drawn
+// by HomePageField, not RuntimeField).
 export const RUNTIME_NETWORKING_KEYS = [
-  // Public access
   'public_url',
-  // Home page (spec 2026-11-04): rendered by HomePageField, not RuntimeField.
   'home_page_mode',
   'home_page_off_action',
 ] as const;
 
-// Update check (spec 2026-11-20): its own section of the Networking tab.
+// Update check (spec 2026-11-20): its own section of Website & updates.
 export const RUNTIME_UPDATE_KEYS = ['update_check_enabled'] as const;
 
-// Website analytics (spec 2026-10-07 §8): rendered as a second section of
-// the Networking tab, saved by the same Save button.
+// Website analytics (spec 2026-10-07 §8): a section of Website & updates, saved by the same Save.
 export const RUNTIME_ANALYTICS_KEYS = [
   'analytics_ga4_id',
   'analytics_google_ads_id',
   'search_console_verification',
 ] as const;
 
-export const RUNTIME_SESSIONS_KEYS = [
-  // Browser session
+// Access & security.
+export const RUNTIME_ACCESS_KEYS = [
+  // Browser sign-in
   'session_access_ttl_minutes',
   'session_refresh_ttl_days',
-  // Token defaults
+  'sse_ticket_ttl_seconds',
+  // API keys
   'default_token_expiration_days',
   'rotation_grace_hours',
-  // Streaming
-  'sse_ticket_ttl_seconds',
 ] as const;
 
-export const RUNTIME_MAINTENANCE_KEYS = [
-  // vLLM runtime
+// Models & engines.
+export const RUNTIME_MODELS_KEYS = [
+  // Engine
   'vllm_version',
   // Logs
   'log_retention_lines',
-  // Engine watchdog
+  // Watchdog
   'watchdog_enabled',
   'watchdog_restore_on_boot',
   'watchdog_interval_s',
   'watchdog_failure_threshold',
   'watchdog_max_restarts',
 ] as const;
+
+// Privacy & data.
+export const RUNTIME_PRIVACY_KEYS = ['prompt_lens_enabled'] as const;
 
 export const MODEL_HINTS: Record<string, FieldHint> = {
   served_model_name: {
@@ -262,6 +268,12 @@ export const MODEL_HINTS: Record<string, FieldHint> = {
     label: 'Spill threshold',
     hint: 'Requests in flight on a replica before new conversations spill to the least-loaded one instead of their pinned replica. Leave blank for auto: `max_num_seqs / 4` (64 with vLLM\'s default of 256). Lower favours balance, higher favours cache hits. Takes effect immediately, no reload.',
     short: 'In-flight requests before new conversations move to the least-loaded replica. Blank = auto (max_num_seqs ÷ 4).',
+    restart: 'none',
+  },
+  prompt_shaping: {
+    label: 'Prompt shaping for cache reuse',
+    hint: 'Changes LM Warden would make to prompts for this model only so more of them hit the prompt cache (such as reordering). None ship yet. Off: no such changes for this model; the key\'s and the model\'s own settings (thinking, alias parameters, prompt diet) still apply. A key or the install can also switch shaping off; it runs only when all are on. Takes effect on the next request, no reload.',
+    short: 'Off: no cache-only changes to this model\'s prompts; its other settings still apply. Takes effect on the next request.',
     restart: 'none',
   },
   thinking_policy: {

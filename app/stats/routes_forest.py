@@ -139,7 +139,8 @@ async def forest_viewer(request: Request) -> ForestViewer:
             request.state.session_id = claims.get("sid")
             request.state.session_exp = claims.get("exp")
             return ForestViewer(token_id=row.id)
-    await require_jwt(request)
+    # The username (or admin token owner) for a route that needs it (app/chat2/identity.py).
+    request.state.jwt_subject = await require_jwt(request)
     return ForestViewer(token_id=None)
 
 

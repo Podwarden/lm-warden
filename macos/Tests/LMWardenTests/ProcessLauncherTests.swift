@@ -219,6 +219,47 @@ final class ProcessLauncherTests: XCTestCase {
         waitForExpectations(timeout: 5)
     }
 
+    /// lmw starts the Python server in a process group of its own, which
+    /// killpg on lmw's group does not reach, and a SIGKILLed lmw cannot stop
+    /// it. kill() therefore SIGKILLs the group of every direct child of the
+    /// launched process first: no server outlives a hard stop. `set -m` gives
+    /// the background job its own group, as lmw's `process_group(0)` does.
+    func testKillReachesAChildInItsOwnGroup() {
+        let spec = ServerLaunchSpec(
+            executable: URL(fileURLWithPath: "/bin/sh"),
+            arguments: ["-c", "set -m; /bin/sleep 60 & echo $!; wait"],
+            environment: [:]
+        )
+        let launcher = SystemProcessLauncher()
+        let collected = OutputCollector()
+        let exitExpectation = expectation(description: "exit")
+        exitExpectation.assertForOverFulfill = false
+
+        let process: LaunchedProcess
+        do {
+            process = try launcher.launch(spec, onOutput: { collected.append($0) }, onExit: { _ in
+                exitExpectation.fulfill()
+            })
+        } catch {
+            XCTFail("launch failed: \(error)")
+            return
+        }
+
+        let grandchild = waitForChildPid(collected)
+        guard grandchild != -1 else {
+            process.kill()
+            waitForExpectations(timeout: 5)
+            XCTFail("could not read the grandchild pid from output: \(collected.text)")
+            return
+        }
+        defer { Darwin.kill(grandchild, SIGKILL) }
+        XCTAssertEqual(Darwin.getpgid(grandchild), grandchild, "the grandchild must lead a group of its own")
+        process.kill()
+        let gone = waitForGrandchildGone(grandchild)
+        XCTAssertTrue(gone, "grandchild \(grandchild) in its own group still alive after kill()")
+        waitForExpectations(timeout: 5)
+    }
+
     /// terminate() signals the WHOLE process group (killpg, SIGTERM): a
     /// grandchild with the default TERM disposition dies to the group signal.
     func testTerminateReachesGrandchild() {

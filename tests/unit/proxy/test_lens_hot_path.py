@@ -128,9 +128,9 @@ def _two_turns(client, plaintext, sys1, sys2, headers=SESSION):
 
 def test_kvsig_off_makes_zero_lens_calls(tmp_data_dir, client, monkeypatch):
     plaintext = _ready_gm(client, tmp_data_dir)
-    client.app.state.cobs2_key = None
+    client.app.state.kvsig_key = None
     calls = _spy(monkeypatch, "app.lens.causes.evaluate")
-    probes = _spy(monkeypatch, "app.lens.probes.message_probes")
+    probes = _spy(monkeypatch, "app.lens.probes.message_probes_canon")
     digests = _spy(monkeypatch, "app.lens.probes.sys_line_digests")
     remember = _spy(monkeypatch, "app.lens.heads.RecentHeads.remember")
     _post(client, plaintext, BODY, SESSION)
@@ -152,7 +152,7 @@ def _cold_memos():
 
 _FAULT_TARGETS = [
     "app.lens.causes.evaluate",
-    "app.lens.probes.message_probes",
+    "app.lens.probes.message_probes_canon",
     "app.lens.probes.sys_line_digests",
     "app.lens.probes.tool_def_hashes",
     "app.lens.heads.RecentHeads.remember",
@@ -188,15 +188,15 @@ def test_fault_in_lens_leaves_response_byte_identical(tmp_data_dir, client, monk
     _post(client, plaintext, warm, {"X-Session-Id": "33333333-3333-4333-8333-333333333333"})
     # The reference: the faulted request's own body with the lens out of the
     # path (kvsig off: no lens call at all).
-    key = client.app.state.cobs2_key
-    client.app.state.cobs2_key = None
+    key = client.app.state.kvsig_key
+    client.app.state.kvsig_key = None
     ref = _post(
         client,
         plaintext,
         _fresh_body("faulted"),
         {"X-Session-Id": "4" * 8 + "-4444-4444-8444-" + "4" * 12},
     )
-    client.app.state.cobs2_key = key
+    client.app.state.kvsig_key = key
     from app.lens import hot
 
     hot.clear_memos()
@@ -220,7 +220,7 @@ def test_fault_in_lens_leaves_response_byte_identical(tmp_data_dir, client, monk
     assert again.headers["content-type"] == ref.headers["content-type"]
     rows = _rows(tmp_data_dir, 3)
     # The kvsig ids still land: only the lens fields may drop.
-    assert rows[2]["cobs2_head"] is not None and rows[2]["cobs2_edge"] == "new"
+    assert rows[2]["kvsig_head"] is not None and rows[2]["kvsig_edge"] == "new"
 
 
 def test_fault_in_evaluate_drops_only_the_lens_fields(tmp_data_dir, client, monkeypatch):
@@ -229,7 +229,7 @@ def test_fault_in_evaluate_drops_only_the_lens_fields(tmp_data_dir, client, monk
     _two_turns(client, plaintext, _sys("You help.", "dir /w/1"), _sys("You help.", "dir /w/2"))
     _, row = _rows(tmp_data_dir, 2)
     assert all(row[c] is None for c in LENS_COLS)
-    assert row["cobs2_edge"] == "continue"
+    assert row["kvsig_edge"] == "continue"
 
 
 # ---- the stored cause ---------------------------------------------------------------
@@ -368,7 +368,7 @@ def test_tool_loop_body_without_parent_is_not_a_new_conversation(tmp_data_dir, c
     ]
     _post(client, plaintext, {"model": "qwen", "messages": loop}, SESSION)
     (row,) = _rows(tmp_data_dir, 1)
-    assert row["cobs2_edge"] == "new"
+    assert row["kvsig_edge"] == "new"
     assert row["lens_cause"] is None and row["lens_break"] is None
     # M2: unattributed, so every lens field is null (other_breaks too).
     assert all(row[c] is None for c in LENS_COLS[:7]), {c: row[c] for c in LENS_COLS}
@@ -410,7 +410,7 @@ def test_anthropic_tool_loop_body_without_parent_is_not_a_new_conversation(tmp_d
         headers={"X-Session-Id": "c" * 8 + "-cccc-4ccc-8ccc-" + "c" * 12},
     )
     a, b = _rows(tmp_data_dir, 2)
-    assert a["cobs2_edge"] == "new"
+    assert a["kvsig_edge"] == "new"
     assert a["lens_cause"] is None and a["lens_break"] is None
     assert b["lens_cause"] == "new_conversation"
 
@@ -502,7 +502,7 @@ def test_canary_never_reaches_a_log_when_the_lens_fails(tmp_data_dir, client, ca
         raise RuntimeError(f"quoting the prompt {CANARY}")
 
     monkeypatch.setattr("app.lens.causes.evaluate", boom_quoting)
-    monkeypatch.setattr("app.lens.probes.message_probes", boom_quoting)
+    monkeypatch.setattr("app.lens.probes.message_probes_canon", boom_quoting)
     _two_turns(
         client,
         plaintext,
@@ -587,7 +587,7 @@ def test_fallback_is_only_for_a_first_turn_body(tmp_data_dir, client):
     }
     _post(client, plaintext, body, {"X-Session-Id": "7" * 8 + "-7777-4777-8777-" + "7" * 12})
     _, row = _rows(tmp_data_dir, 2)
-    assert row["cobs2_edge"] == "new"
+    assert row["kvsig_edge"] == "new"
     assert (row["lens_cause"], row["lens_break"], row["lens_span_line"]) == (None, None, None)
 
 
@@ -924,8 +924,8 @@ def _results_body(contents, user="go on"):
 
 
 def _expected_repeat(body, repeated_chars, prompt_tokens=40):
-    from app.cobs2.canonical import canonicalize
-    from app.cobs2.shape import _parts_chars
+    from app.kvsig_layer.canonical import canonicalize
+    from app.kvsig_layer.shape import _parts_chars
 
     canon = canonicalize(body)
     total = sum(_parts_chars(m["parts"]) for m in canon.head + canon.messages) + sum(
@@ -955,7 +955,7 @@ def test_tool_error_heuristic_on_openai_results(tmp_data_dir, client):
     plaintext = _ready_gm(client, tmp_data_dir)
     body = _results_body(["Traceback (most recent call last):\n  boom", "all good"])
     _post(client, plaintext, body, SESSION)
-    client.app.state.cobs2_key = None
+    client.app.state.kvsig_key = None
     _post(client, plaintext, body, {"X-Session-Id": "b" * 8 + "-bbbb-4bbb-8bbb-" + "b" * 12})
     on, off = _rows(tmp_data_dir, 2)
     assert [x[2] for x in json.loads(on["tools_in"])] == [True, False]
@@ -1005,7 +1005,7 @@ def test_lint_runs_once_per_toolset(tmp_data_dir, client, monkeypatch):
 
 def test_kvsig_off_stores_no_layer3_fields(tmp_data_dir, client, monkeypatch):
     plaintext = _ready_gm(client, tmp_data_dir)
-    client.app.state.cobs2_key = None
+    client.app.state.kvsig_key = None
     spies = [
         _spy(monkeypatch, t)
         for t in (
@@ -1044,7 +1044,7 @@ def test_fault_in_the_verdicts_keeps_the_rest(tmp_data_dir, client, monkeypatch)
     assert row["calls_bad"] is None
     # The other fields are their own steps.
     assert row["max_tokens_req"] == 77 and row["calls_n"] == 5
-    assert row["tools_lint"] is not None and row["cobs2_head"] is not None
+    assert row["tools_lint"] is not None and row["kvsig_head"] is not None
 
 
 def test_canary_args_and_results_never_reach_a_column_or_log(tmp_data_dir, client, caplog):
@@ -1118,7 +1118,7 @@ def test_the_header_names_the_version_and_wins(tmp_data_dir, client):
 
 def test_kvsig_off_stores_no_version_and_computes_nothing(tmp_data_dir, client, monkeypatch):
     plaintext = _ready_gm(client, tmp_data_dir)
-    client.app.state.cobs2_key = None
+    client.app.state.kvsig_key = None
     calls = _spy(monkeypatch, "app.lens.versions.version_id")
     _versioned(client, plaintext, ("You help.",), headers={**SESSION, "X-Prompt-Version": "v4"})
     (row,) = _rows(tmp_data_dir, 1)

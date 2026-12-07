@@ -21,6 +21,7 @@ export const K = {
   },
   shell: {
     nav: [
+      { href: "/key/chat", label: "Chat" },
       { href: "/key", label: "Overview" },
       { href: "/key/stats", label: "Stats" },
       { href: "/key/prompt-lens", label: "Prompt Lens" },
@@ -64,6 +65,23 @@ export const K = {
     priority: "Priority",
     thinking: "Thinking",
     thinkingValues: { client: "As the client asks", off: "Off for this key", on: "On for this key" } as Record<string, string>,
+    reasoning: "Reasoning",
+    reasoningByYou: "you can change this",
+    reasoningLevel: "Level when a request names none",
+    reasoningLevelNone: "None (the request decides)",
+    reasoningLevels: {
+      minimal: "Minimal (256 tokens)",
+      low: "Low (1,024 tokens)",
+      medium: "Medium (4,096 tokens)",
+      high: "High (16,384 tokens)",
+    } as Record<string, string>,
+    reasoningBudget: "Thinking budget, tokens",
+    reasoningBudgetHint: (cap: number | null) =>
+      cap == null
+        ? "Empty: no budget of your own. The lowest of your budget, the level and the request's own wins."
+        : `At most ${cap.toLocaleString("en-US")} (the administrator's cap). Empty: the cap applies.`,
+    reasoningCap: (cap: number) => `Administrator's cap: ${cap.toLocaleString("en-US")} tokens`,
+    reasoningSave: "Save reasoning",
     relay: "Relay to Anthropic",
     yes: "Allowed",
     no: "Not allowed",

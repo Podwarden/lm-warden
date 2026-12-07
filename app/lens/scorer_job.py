@@ -54,10 +54,10 @@ class ScorerJob:
 
     def _candidates(self, db: sqlite3.Connection, lo: float, hi: float) -> list[tuple[str, str]]:
         got = db.execute(
-            "SELECT token_id, cobs2_session, MAX(finished_at) AS m FROM request_history"
-            " WHERE token_id IS NOT NULL AND cobs2_session IS NOT NULL"
+            "SELECT token_id, kvsig_session, MAX(finished_at) AS m FROM request_history"
+            " WHERE token_id IS NOT NULL AND kvsig_session IS NOT NULL"
             " AND finished_at > ? AND finished_at <= ?"
-            " GROUP BY token_id, cobs2_session ORDER BY m DESC LIMIT ?",
+            " GROUP BY token_id, kvsig_session ORDER BY m DESC LIMIT ?",
             (lo, hi, MAX_CANDIDATES),
         ).fetchall()
         return [(str(t), str(s)) for t, s, _m in got]

@@ -3,46 +3,35 @@
 import { useState } from "react";
 import { Tabs } from "@/components/ui/tabs";
 import { GeneralTab } from "@/components/settings/general-tab";
-import { NetworkingTab } from "@/components/settings/networking-tab";
-import { SessionsTab } from "@/components/settings/sessions-tab";
-import { MaintenanceTab } from "@/components/settings/maintenance-tab";
-import { ModelTab } from "@/components/settings/model-tab";
-import { AdminTokensTab } from "@/components/settings/admin-tokens-tab";
-import { GuardPlatformTab } from "@/components/settings/guard-tab";
+import { AccessTab } from "@/components/settings/access-tab";
+import { ModelsTab } from "@/components/settings/models-tab";
+import { RequestsTab } from "@/components/settings/requests-tab";
 import { PromptCacheTab } from "@/components/settings/prompt-cache-tab";
+import { PrivacyTab } from "@/components/settings/privacy-tab";
+import { WebsiteTab } from "@/components/settings/website-tab";
 import { PricesTab } from "@/components/settings/prices-tab";
+import { AdvancedTab } from "@/components/settings/advanced-tab";
 import ee from "@/lib/extensions";
 import { useEdition, hasFeature } from "@/lib/edition";
 
 // ---------------------------------------------------------------------------
-// Settings — six-tab shell (#154)
-// ---------------------------------------------------------------------------
+// Settings: nine tabs (spec docs/superpowers/specs/2026-12-06-settings-tabs-design.md).
 //
-// Pre-redesign: a single 581-line Runtime tab + Model tab. The new IA
-// splits Runtime by user task — what an operator is actually trying to
-// do — so each pane stays under one screen-height.
-//
-// Tab order is the spec's:
-//   General → Networking → Sessions & Tokens → Maintenance → Model → Prompt cache → Access Tokens
-//   → Sensitive data (the guard's platform default) → Prices
-//
-// Each of the four runtime sub-tabs owns its own useRuntimeSettings()
-// instance — SWR dedupes the GET across tabs, so we still issue exactly
-// one /api/settings/runtime fetch per page load.
+// Operators change LM Warden's behaviour here like any other option; environment variable
+// names appear only in small print on values that are set on the host. Extension tabs
+// (e.g. "Home page" in the Enterprise edition) are appended after the core ones.
 // ---------------------------------------------------------------------------
 
 const CORE_TABS: { id: string; label: string }[] = [
   { id: "general", label: "General" },
-  { id: "networking", label: "Networking" },
-  { id: "sessions", label: "Sessions & Tokens" },
-  { id: "maintenance", label: "Maintenance" },
-  { id: "model", label: "Model" },
-  // Plan 2: the KV cache store (sizes, eviction policy, new keys' isolation).
+  { id: "access", label: "Access & security" },
+  { id: "models", label: "Models & engines" },
+  { id: "requests", label: "Requests & limits" },
   { id: "prompt-cache", label: "Prompt cache" },
-  { id: "admin-tokens", label: "Access Tokens" },
-  { id: "guard", label: "Sensitive data" },
-  // #347: public list prices, daily refresh, per-price overrides.
+  { id: "privacy", label: "Privacy & data" },
+  { id: "website", label: "Website & updates" },
   { id: "prices", label: "Prices" },
+  { id: "advanced", label: "Advanced" },
 ];
 
 export default function SettingsPage() {
@@ -71,14 +60,14 @@ export default function SettingsPage() {
         onTabChange={(id) => setActiveTab(id)}
       >
         {activeTab === "general" && <GeneralTab />}
-        {activeTab === "networking" && <NetworkingTab />}
-        {activeTab === "sessions" && <SessionsTab />}
-        {activeTab === "maintenance" && <MaintenanceTab />}
-        {activeTab === "model" && <ModelTab />}
+        {activeTab === "access" && <AccessTab />}
+        {activeTab === "models" && <ModelsTab />}
+        {activeTab === "requests" && <RequestsTab />}
         {activeTab === "prompt-cache" && <PromptCacheTab />}
-        {activeTab === "admin-tokens" && <AdminTokensTab />}
-        {activeTab === "guard" && <GuardPlatformTab />}
+        {activeTab === "privacy" && <PrivacyTab />}
+        {activeTab === "website" && <WebsiteTab />}
         {activeTab === "prices" && <PricesTab />}
+        {activeTab === "advanced" && <AdvancedTab />}
         {EeTab && <EeTab />}
       </Tabs>
     </div>

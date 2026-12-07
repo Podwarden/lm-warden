@@ -102,6 +102,15 @@ class TokenRow:
     # what happens at the cap (None = the model's mode). Appended last, per the rule above.
     reasoning_budget: int | None = None
     reasoning_budget_mode: str | None = None
+    # Prompt shaping opt-outs (0071, #363): the admin's and the holder's own switch, each
+    # 1 = optional shaping off for this key. Appended last, per the rule above.
+    prompt_shaping_admin_off: int = 0
+    prompt_shaping_holder_off: int = 0
+    # The holder's own reasoning settings (0073), under the admin's reasoning_budget cap:
+    # a budget (None = none) and the level a request that names none gets (None = none).
+    # Appended last, per the rule above.
+    holder_reasoning_budget: int | None = None
+    holder_reasoning_effort: str | None = None
 
 
 _SELECT_COLS = (
@@ -110,7 +119,9 @@ _SELECT_COLS = (
     "rate_limit_tps, priority, paused_at, created_by, anthropic_relay, "
     "thinking_policy, prompt_diet, capture_until, guard, godmode_self_view, "
     "kv_isolation, kv_tenant_id, kv_epoch, kv_max_pct_ram, kv_max_pct_nvme, keep_captures, "
-    "prompt_lens, engine_facts, reasoning_budget, reasoning_budget_mode"
+    "prompt_lens, engine_facts, reasoning_budget, reasoning_budget_mode, "
+    "prompt_shaping_admin_off, prompt_shaping_holder_off, "
+    "holder_reasoning_budget, holder_reasoning_effort"
 )
 
 #: The values ``api_tokens.kv_isolation`` may hold.
@@ -141,6 +152,10 @@ _POLICY_COLS = (
     "engine_facts",
     "reasoning_budget",
     "reasoning_budget_mode",
+    "prompt_shaping_admin_off",
+    "prompt_shaping_holder_off",
+    "holder_reasoning_budget",
+    "holder_reasoning_effort",
 )
 
 
@@ -748,6 +763,10 @@ class TokenRepo:
         engine_facts: "bool | _Unset" = _UNSET,
         reasoning_budget: "int | None | _Unset" = _UNSET,
         reasoning_budget_mode: "str | None | _Unset" = _UNSET,
+        prompt_shaping_admin_off: "bool | _Unset" = _UNSET,
+        prompt_shaping_holder_off: "bool | _Unset" = _UNSET,
+        holder_reasoning_budget: "int | None | _Unset" = _UNSET,
+        holder_reasoning_effort: "str | None | _Unset" = _UNSET,
     ) -> bool:
         """PATCH-style update for the operator-editable fields.
 
@@ -815,6 +834,18 @@ class TokenRepo:
         if not isinstance(reasoning_budget_mode, _Unset):
             sets.append("reasoning_budget_mode = ?")
             params.append(reasoning_budget_mode)
+        if not isinstance(prompt_shaping_admin_off, _Unset):
+            sets.append("prompt_shaping_admin_off = ?")
+            params.append(int(prompt_shaping_admin_off))
+        if not isinstance(prompt_shaping_holder_off, _Unset):
+            sets.append("prompt_shaping_holder_off = ?")
+            params.append(int(prompt_shaping_holder_off))
+        if not isinstance(holder_reasoning_budget, _Unset):
+            sets.append("holder_reasoning_budget = ?")
+            params.append(holder_reasoning_budget)
+        if not isinstance(holder_reasoning_effort, _Unset):
+            sets.append("holder_reasoning_effort = ?")
+            params.append(holder_reasoning_effort)
         if keep_captures is True:
             # On: a fresh generation, unless it is already on (keeps its own).
             sets.append(

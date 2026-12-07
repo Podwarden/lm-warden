@@ -2,7 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { UseRuntimeSettingsResult } from "@/components/settings/hooks/use-runtime-settings";
+import type { ShellControls } from "@/components/settings/use-env-draft";
 
 // ---------------------------------------------------------------------------
 // SettingsTabShell — the common chrome each of the four runtime tabs wears:
@@ -25,7 +25,7 @@ import type { UseRuntimeSettingsResult } from "@/components/settings/hooks/use-r
 
 interface SettingsTabShellProps {
   title: string;
-  controls: UseRuntimeSettingsResult;
+  controls: ShellControls;
   children: React.ReactNode;
 }
 

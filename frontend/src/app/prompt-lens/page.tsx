@@ -51,7 +51,7 @@ function AdminPromptLens() {
         <p>
           Prompt Lens shows what clients send and what the model answers, as it happens. Turn it on in{" "}
           <Link href="/settings" className="text-chat-accent underline">
-            Settings, General, Privacy
+            Settings, Privacy & data
           </Link>
           .
         </p>

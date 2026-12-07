@@ -183,3 +183,28 @@ async def apply_migrations(db: aiosqlite.Connection) -> None:
                 await db.rollback()
             raise
         await db.commit()
+
+
+async def verify_migrations(db: aiosqlite.Connection) -> None:
+    """Check that every ``*.sql`` file is recorded in ``schema_migrations``; change nothing.
+
+    Under lmw (``VW_MIGRATIONS_BY_LMW=1``) the Rust front door runs the migrations
+    before it starts this app, so the app must not run them a second time: it only
+    refuses to start on a database lmw left short. Raises ``RuntimeError`` naming
+    every missing file.
+    """
+    cur = await db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'"
+    )
+    if await cur.fetchone() is None:
+        applied: set[str] = set()
+    else:
+        cur = await db.execute("SELECT filename FROM schema_migrations")
+        applied = {row[0] for row in await cur.fetchall()}
+    missing = sorted(p.name for p in SQL_DIR.glob("*.sql") if p.name not in applied)
+    if missing:
+        raise RuntimeError(
+            "VW_MIGRATIONS_BY_LMW=1, but the database is missing these migrations: "
+            + ", ".join(missing)
+            + ". lmw applies them before it starts the app; check its log."
+        )

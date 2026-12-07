@@ -165,6 +165,7 @@ def test_a_load_writes_no_manifest_under_the_store_lock(
     h = s.begin_load(ns_id, keys, tenant=T2)
     assert len(h.slots) == 3
     s.end_load(h.id)
+    s.flush()  # the journal thread writes them, not the load
     assert writes == [3]  # one batch, after the lock was let go
     assert {e.tenant for k in keys for e in m.get(ns_id, k)} == {T2}
     assert not s._tenant_dirty
@@ -182,11 +183,13 @@ def test_a_tenant_change_waits_while_the_namespace_is_ram_only(
     s.register_namespace(_ns(), GROUPS, owner="b", model=M1, nvme=False)
     h = s.begin_load(ns_id, [_k("x")], tenant=T2)  # the RAM copy
     s.end_load(h.id)
+    s.flush()
     m = s._manifests[ns_id]
     assert {e.tenant for e in m.get(ns_id, _k("x"))} == {T1}  # not written while off
     assert s.release_owner("b") == 0
     h = s.begin_load(ns_id, [_k("x")], tenant=T2)
     s.end_load(h.id)
+    s.flush()
     assert {e.tenant for e in m.get(ns_id, _k("x"))} == {T2}
 
 
@@ -261,6 +264,7 @@ def test_last_user_pays_in_ram_and_on_nvme(
     s.end_load(h.id)
     assert s.usage("ram") == {(M1, T2): 2 * SLOT}
     assert s.usage("nvme") == {(M1, T2): 2 * BLOCK_ON_DISK}
+    s.flush()
     m = s._manifests[ns_id]
     assert {e.tenant for k in keys for e in m.get(ns_id, k)} == {T2}
 

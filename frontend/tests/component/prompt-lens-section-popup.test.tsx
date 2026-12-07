@@ -336,7 +336,7 @@ describe('SectionPopup: dialog', () => {
     expect(head.textContent).toMatch(/qwen3/);
     expect(head.textContent).toMatch(/Live/);
     expect(head.textContent).not.toMatch(/dana|tok1/);
-    expect(document.body.textContent).not.toMatch(/cobs2|god[ -]?mode/i);
+    expect(document.body.textContent).not.toMatch(/god[ -]?mode/i);
   });
 
   it('header: the admin sees the key', async () => {

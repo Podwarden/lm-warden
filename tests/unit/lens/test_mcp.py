@@ -327,7 +327,7 @@ def test_wait_wakes_when_a_request_lands(env: Env) -> None:  # noqa: F811
     def land() -> None:
         time.sleep(0.4)
         rows = [
-            dataclasses.replace(r, finished_at=later, cobs2_session=None)
+            dataclasses.replace(r, finished_at=later, kvsig_session=None)
             for r in session_rows(A, "reqw", turns=1)
         ]  # noqa: E501
         put_rows(env.db, rows[:1], secret=env.secret)

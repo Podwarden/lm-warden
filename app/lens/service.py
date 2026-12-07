@@ -180,13 +180,13 @@ def _find_row(
 
 def _rows_of(db: sqlite3.Connection, secret: str, row: store.Row) -> list[store.Row]:
     """The request's session as the sessions page reads it (bounded by MAX_TURNS)."""
-    if not row.cobs2_session:
+    if not row.kvsig_session:
         return [row]
-    got = _session_rows(db, secret, row.token_id, row.cobs2_session, anchor=row.id, seg=None)
+    got = _session_rows(db, secret, row.token_id, row.kvsig_session, anchor=row.id, seg=None)
     rows = got[0] if got is not None and got[0] else [row]
     if not any(r.id == row.id for r in rows):
         rows = store.rows_around(
-            db, row.token_id, row.cobs2_session, row.finished_at, MAX_TURNS // 2
+            db, row.token_id, row.kvsig_session, row.finished_at, MAX_TURNS // 2
         )[0]
     return rows or [row]
 
@@ -197,7 +197,7 @@ def _for_key_holder(
     """The own lens (``own_lens``: no fleet figure, no lineage to another key's
     request) and no admin-only cause."""
     owned = {r.id for r in rows}
-    ext = {r.cobs2_parent_req for r in rows if r.cobs2_parent_req} - owned
+    ext = {r.kvsig_parent_req for r in rows if r.kvsig_parent_req} - owned
     if ext:
         owned |= store.owned_ids(db, token_id, ext)
     out = []
@@ -278,12 +278,12 @@ def cross_sessions(
         return {}
     marks = ", ".join("?" * len(lines))
     got = db.execute(
-        "SELECT lens_span_line, COUNT(DISTINCT cobs2_session) FROM ("
-        "  SELECT lens_cause, lens_span_line, cobs2_session FROM request_history"
+        "SELECT lens_span_line, COUNT(DISTINCT kvsig_session) FROM ("
+        "  SELECT lens_cause, lens_span_line, kvsig_session FROM request_history"
         "  WHERE token_id = ? AND finished_at >= ? AND finished_at < ?"
         "  ORDER BY finished_at DESC LIMIT ?)"
         f" WHERE lens_cause IN (?, ?) AND lens_span_line IN ({marks})"
-        " AND cobs2_session IS NOT NULL AND cobs2_session <> ?"
+        " AND kvsig_session IS NOT NULL AND kvsig_session <> ?"
         " GROUP BY lens_span_line",
         (
             token,
@@ -292,7 +292,7 @@ def cross_sessions(
             MAX_CROSS_ROWS,
             *_SYS_CAUSES,
             *lines,
-            row.cobs2_session or "",
+            row.kvsig_session or "",
         ),
     ).fetchall()
     return {int(ln): int(n) for ln, n in got if isinstance(ln, int) and isinstance(n, int)}
@@ -576,7 +576,7 @@ def newest_version(rows: Sequence[store.Row]) -> str | None:
 def session_units(
     db: sqlite3.Connection, secret: str, token_id: str | None, sess: str
 ) -> list[tuple[str, list[store.Row]]]:
-    """The session units of a cobs2 session as the sessions page names them:
+    """The session units of a kvsig session as the sessions page names them:
     one ``(session id, rows)`` for a harness session's whole tree, one per
     idle-separated segment for a fallback session."""
     if is_fallback(sess):

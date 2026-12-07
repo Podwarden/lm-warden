@@ -14,18 +14,25 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
-from app.cache_obs import canonical as _cobs_canonical
-from app.cobs2.canonical import _HEAD_ROLES, Canon, canonicalize, loose_message, loose_text
-from app.cobs2.ids import HeadPartIds, Ids, conv_id, head_part_ids, ids_for, scope_salt
-from app.cobs2.keys import NetworkKey
-from app.cobs2.lineage import Lineage, Observation, key_scope
-from app.cobs2.reply import ReplyCapture
-from app.cobs2.shape import Toolset, break_index, dead_weight_of, shape_json, shape_of, toolset_of
 from app.db.database import open_db
 from app.db.repos.models import ModelRow
 from app.db.repos.tokens import TokenRow
 from app.guard import proxy as guard_proxy
 from app.guard.placeholders import RestoreMap
+from app.kv.warm import config_of as kv_warm_config
+from app.kvsig_layer.canonical import HEAD_ROLES, canonicalize, loose_message, loose_text
+from app.kvsig_layer.ids import HeadPartIds, Ids, head_part_ids, ids_for, reply_ids, scope_salt
+from app.kvsig_layer.keys import NetworkKey
+from app.kvsig_layer.lineage import Lineage, Observation, key_scope
+from app.kvsig_layer.reply import ReplyCapture
+from app.kvsig_layer.shape import (
+    Toolset,
+    break_index,
+    dead_weight_of,
+    shape_json,
+    shape_of,
+    toolset_of,
+)
 from app.lens import hot as lens_hot
 from app.lens import reply_verdicts
 from app.lens import versions as lens_versions
@@ -34,9 +41,8 @@ from app.lens.heads import RecentHeads
 from app.models.context_window import effective_context_window
 from app.models.parallelism import spill_threshold_for
 from app.proxy import content_log, forest_fields, prompt_lens_switch, remote_media
-from app.proxy.alias_overrides import apply_alias_params
 from app.proxy.aliases import first_loaded_target, resolve_alias
-from app.proxy.auth import require_bearer, token_allows
+from app.proxy.auth import CHAT_AS_HEADER, require_bearer, token_allows
 from app.proxy.capture import capturing
 from app.proxy.dp_affinity import KV_MAX_AGE_S, RANK_HEADER, client_rank
 from app.proxy.dp_affinity import conversation_key as _dp_affinity_key
@@ -61,7 +67,6 @@ from app.proxy.kv_scope import (
 )
 from app.proxy.live_tokens import LiveOutCounter
 from app.proxy.model_cache import all_aliases, all_models, model_by_served_name
-from app.proxy.prompt_diet import apply_diet, parse_diet
 from app.proxy.prompt_lens import PromptLensHub
 from app.proxy.prompt_lens_capture import (
     BodyLayout,
@@ -85,15 +90,18 @@ from app.proxy.reasoning_budget import (
     resolve_for_request,
     strip_request_fields,
 )
-from app.proxy.request_id import REQUEST_ID_HEADER, with_request_id
+from app.proxy.request_id import REQUEST_ID_HEADER, SHAPING_HEADER, with_request_id
 from app.proxy.request_registry import LiveRequest, finished_record
 from app.proxy.runaway import RunawayDetector
 from app.proxy.scheduler import model_admission_cap
 from app.proxy.session_id import SessionInfo, extract_session
-from app.proxy.thinking_policy import (
-    apply_thinking_off,
-    apply_thinking_on,
-    effective_policy,
+from app.proxy.shaping import (
+    ShapeContext,
+    ShapeRecord,
+    header_value,
+    request_opted_out,
+    resolve_opt_out,
+    shape,
 )
 from app.proxy.unavailable import explain as explain_unavailable
 from app.proxy.unavailable import may_see
@@ -1155,79 +1163,46 @@ def _cached_reporting(model: Any) -> str:
         return "usage"
 
 
-#: cobs2 hot-path bounds (task 5 fix round 1). Huge contexts are the product:
+#: kvsig hot-path bounds (task 5 fix round 1). Huge contexts are the product:
 #: the cap stays MAX_CHAIN_BYTES (2 MiB), and the costs that scale with one big
 #: message are bounded instead.
 #: Bodies over this are canonicalised and hashed in a worker thread.
-_COBS2_THREAD_BYTES = 256 * 1024
+_KVSIG_THREAD_BYTES = 256 * 1024
 #: The compaction-fingerprint scan reads this much of each end of the last
 #: user message (the summarize prompt is short and sits at one end).
-_COBS2_SCAN_CHARS = 32 * 1024
+_KVSIG_SCAN_CHARS = 32 * 1024
 #: Sketch input prefix: the sketch reads the first 2000 shingles (~2000 words).
-_COBS2_SKETCH_CHARS = 64 * 1024
+_KVSIG_SKETCH_CHARS = 64 * 1024
 #: The reply's prefix, roomier: a leading <analysis> block is stripped first.
-_COBS2_REPLY_SKETCH_CHARS = 256 * 1024
+_KVSIG_REPLY_SKETCH_CHARS = 256 * 1024
 
 
-def _cobs2_raw_text(msg: dict[str, Any]) -> str:
+def _kvsig_raw_text(msg: dict[str, Any]) -> str:
     return " ".join(p["v"] for p in msg["parts"] if p.get("t") == "text")
 
 
-def _cobs2_text(msg: dict[str, Any], limit: int | None = None) -> str:
+def _kvsig_text(msg: dict[str, Any], limit: int | None = None) -> str:
     """The text parts of a canonical message, loose-transformed, without
     reasoning. With ``limit``, a message longer than that is cut to its first
     ``limit`` characters BEFORE the (linear-time) loose transform."""
     if limit is not None:
-        raw = _cobs2_raw_text(msg)
+        raw = _kvsig_raw_text(msg)
         if len(raw) > limit:
             return loose_text(raw[:limit])
     return " ".join(p["v"] for p in loose_message(msg)["parts"] if p.get("t") == "text")
 
 
-def _cobs2_scan_text(msg: dict[str, Any]) -> str:
+def _kvsig_scan_text(msg: dict[str, Any]) -> str:
     """Loose text for the compaction-fingerprint scan: the whole message when
-    short, else only its first and last ``_COBS2_SCAN_CHARS`` characters."""
-    raw = _cobs2_raw_text(msg)
-    if len(raw) <= 2 * _COBS2_SCAN_CHARS:
-        return _cobs2_text(msg)
-    return loose_text(raw[:_COBS2_SCAN_CHARS]) + " " + loose_text(raw[-_COBS2_SCAN_CHARS:])
+    short, else only its first and last ``_KVSIG_SCAN_CHARS`` characters."""
+    raw = _kvsig_raw_text(msg)
+    if len(raw) <= 2 * _KVSIG_SCAN_CHARS:
+        return _kvsig_text(msg)
+    return loose_text(raw[:_KVSIG_SCAN_CHARS]) + " " + loose_text(raw[-_KVSIG_SCAN_CHARS:])
 
 
-def _cobs2_size_over(canon: Canon, limit: int) -> bool:
-    """True when the canonical form's strings exceed ``limit`` UTF-8 bytes.
-
-    Characters first (a lower bound on bytes, and a UTF-8 character is at most
-    4 bytes): only a form between ``limit / 4`` and ``limit`` characters is
-    encoded to count its bytes."""
-    strs: list[str] = [t for t in canon.tools if isinstance(t, str)]
-    media = 0
-
-    def walk(ps: list[dict[str, Any]]) -> None:
-        nonlocal media
-        for p in ps:
-            t = p.get("t")
-            if t in ("text", "reasoning"):
-                strs.append(p["v"])
-            elif t == "tool_call":
-                strs.append(p["name"])
-                strs.append(p["args"])
-            elif t == "tool_result":
-                walk(p["parts"])
-            else:
-                media += 64
-
-    for m in (*canon.head, *canon.messages):
-        walk(m["parts"])
-    chars = media + sum(len(x) for x in strs)
-    if chars > limit:
-        return True
-    if chars * 4 <= limit:
-        return False
-    return media + sum(len(x.encode("utf-8", "surrogatepass")) for x in strs) > limit
-
-
-class _Cobs2Pre:
-    """The pure part of the cobs2 pass (safe in a worker thread)."""
+class _KvsigPre:
+    """The pure part of the kvsig pass (safe in a worker thread)."""
 
     __slots__ = ("ids", "salt", "scan_text", "first", "conv", "shape", "toolset", "gm", "lens")
 
@@ -1259,8 +1234,8 @@ class _Cobs2Pre:
         self.lens = lens
 
 
-class _Cobs2Seen:
-    """What ``_forward`` keeps from the cobs2 pass for the finish. ``salt`` is the
+class _KvsigSeen:
+    """What ``_forward`` keeps from the kvsig pass for the finish. ``salt`` is the
     LINEAGE scope (``key_scope``: cache_salt digest narrowed to the API key), so
     ``remember_reply`` lands in the same per-key scope as the observe."""
 
@@ -1275,13 +1250,13 @@ class _Cobs2Seen:
         self.lens: lens_hot.LensState | None = None
 
 
-def _cobs2_compute(
+def _kvsig_compute(
     body_json: Any,
     key: NetworkKey | None,
     secret: str | None = None,
     prompt_lens: bool = False,
     lens: bool = False,
-) -> _Cobs2Pre | None:
+) -> _KvsigPre | None:
     """Canonical form, size cap, ids and the bounded fingerprint text. Pure;
     runs in a worker thread for a big body (the id memo is locked).
 
@@ -1293,12 +1268,15 @@ def _cobs2_compute(
     in this same pass; None when they fail, which fails only the lens fields.
 
     None when there is nothing to hash, no key, or the canonical form is over
-    ``MAX_CHAIN_BYTES`` UTF-8 bytes (ids_for is then never run). Raises on a
+    ``MAX_CHAIN_BYTES`` canonical bytes (kvsig then returns no form, so no ids
+    are hashed). Raises on a
     bug; the caller fails open."""
     if key is None or not isinstance(body_json, dict):
         return None
+    # kvsig canonicalises and enforces the size cap (MAX_CHAIN_BYTES of
+    # canonical CBOR): None over it, so ids are never hashed for a capped body.
     canon = canonicalize(body_json)
-    if canon is None or _cobs2_size_over(canon, _cobs_canonical.MAX_CHAIN_BYTES):
+    if canon is None:
         return None
     salt = scope_salt(body_json)
     ids = ids_for(canon, key, salt)
@@ -1306,36 +1284,33 @@ def _cobs2_compute(
     # Only a request whose LAST message is the user's can be the summarize
     # call: in a tool loop the last user message is an earlier human prompt.
     last_user = msgs[-1] if msgs and msgs[-1]["role"] == "user" else None
-    scan = _cobs2_scan_text(last_user) if last_user is not None else ""
+    scan = _kvsig_scan_text(last_user) if last_user is not None else ""
     # Sessions pages: each field fails alone (None), never the ids.
     conv: str | None = None
     shape: dict[str, Any] | None = None
     toolset: Toolset | None = None
-    try:
-        conv = conv_id(ids, key, salt)
-    except Exception:  # noqa: BLE001
-        logger.debug("cobs2: conv id failed", exc_info=True)
+    conv = ids.conv  # kvsig: loose system messages + first body message with content
     try:
         shape = shape_of(canon)
     except Exception:  # noqa: BLE001
-        logger.debug("cobs2: shape failed", exc_info=True)
+        logger.debug("kvsig: shape failed", exc_info=True)
     if shape is not None:
         # Dead weight (sessions pages): its own field; a failure drops only it.
         try:
             shape["dw"] = dead_weight_of(canon, ids)
         except Exception:  # noqa: BLE001
-            logger.debug("cobs2: dead weight failed", exc_info=True)
+            logger.debug("kvsig: dead weight failed", exc_info=True)
     if secret is not None:
         try:
             toolset = toolset_of(body_json.get("tools"), canon.tools, secret)
         except Exception:  # noqa: BLE001
-            logger.debug("cobs2: toolset failed", exc_info=True)
+            logger.debug("kvsig: toolset failed", exc_info=True)
     gm: tuple[HeadPartIds, BodyLayout] | None = None
     if prompt_lens:
         try:
             layout = body_layout(body_json)
             if layout is not None:
-                gm = (head_part_ids(canon, key, salt, ids.head), layout)
+                gm = (head_part_ids(ids), layout)
         except Exception as exc:  # noqa: BLE001 -- display only
             # The type only: an exception's text could quote the body.
             _gm_log.warning("prompt_lens kvsig layout failed: %s", type(exc).__name__)
@@ -1346,14 +1321,14 @@ def _cobs2_compute(
         except Exception as exc:  # noqa: BLE001 -- the lens never fails the pass
             # The type only: an exception's text could quote the body.
             _gm_log.warning("lens: prepare failed: %s", type(exc).__name__)
-    return _Cobs2Pre(ids, salt, scan, msgs[0] if msgs else None, conv, shape, toolset, gm, lens_pre)
+    return _KvsigPre(ids, salt, scan, msgs[0] if msgs else None, conv, shape, toolset, gm, lens_pre)
 
 
 def _gm_kvsig(
     body_json: Any,
     key: NetworkKey | None,
-    pre: _Cobs2Pre | None,
-    seen: _Cobs2Seen | None,
+    pre: _KvsigPre | None,
+    seen: _KvsigSeen | None,
     failed: str | None,
     *,
     chain: Any,
@@ -1363,7 +1338,7 @@ def _gm_kvsig(
     lens: LensVerdict | None = None,
 ) -> dict[str, Any]:
     """The kvsig event body for ``_forward`` (G3), or why there is none:
-    ``not_chat`` (no ``messages`` list), ``no_key`` (no cobs2 key), ``error``
+    ``not_chat`` (no ``messages`` list), ``no_key`` (no kvsig key), ``error``
     (the compute or the layout failed), ``over_cap`` (the canonical form is
     over the chain cap, so no ids were hashed)."""
     reason: str | None = None
@@ -1414,38 +1389,36 @@ def _gm_kvsig(
     )
 
 
-def _cobs2_key_ids(body_json: Any, key: NetworkKey | None) -> Ids | None:
+def _kvsig_key_ids(body_json: Any, key: NetworkKey | None) -> Ids | None:
     """Ids over the head, the tools and the FIRST body message only: what the
     replica key reads (``loose_head``, ``loose_nodes[0]``), whatever the body's
-    size. Equal to the full compute's values: the head is every system /
-    developer message, and nothing before the first body message sets a
-    tool-call reference. Pure; None when there is nothing to hash."""
+    size. Equal to the full compute's values: the head is the leading run of
+    system / developer messages, and nothing before the first body message
+    sets a tool-call reference. Pure; None when there is nothing to hash."""
     if key is None or not isinstance(body_json, dict):
         return None
     msgs = body_json.get("messages")
     if not isinstance(msgs, list):
         return None
     keep: list[Any] = []
-    have_first = False
     for m in msgs:
-        if not isinstance(m, dict):
-            continue
-        if m.get("role") in _HEAD_ROLES:
-            keep.append(m)
-        elif not have_first:
-            keep.append(m)
-            have_first = True
+        keep.append(m)
+        # kvsig's head is the LEADING run of system/developer messages; the
+        # first message after it (of any kind) is body message 0.
+        if not (isinstance(m, dict) and m.get("role") in HEAD_ROLES):
+            break
     prefix: dict[str, Any] = {"messages": keep}
-    if "tools" in body_json:
-        prefix["tools"] = body_json["tools"]
+    for k in ("tools", "functions"):
+        if k in body_json:
+            prefix[k] = body_json[k]
     canon = canonicalize(prefix)
     if canon is None:
         return None
     return ids_for(canon, key, scope_salt(body_json))
 
 
-def _cobs2_link(
-    pre: _Cobs2Pre,
+def _kvsig_link(
+    pre: _KvsigPre,
     *,
     lineage: Lineage | None,
     model_id: str,
@@ -1457,7 +1430,7 @@ def _cobs2_link(
     lens_heads: RecentHeads | None = None,
     lens_parents: lens_hot.ParentHeads | None = None,
     render_order: RenderOrder = "sys_first",
-) -> _Cobs2Seen:
+) -> _KvsigSeen:
     """The lineage step, on the event loop. The first message's sketch text is
     built lazily, only when the body collapsed.
 
@@ -1479,7 +1452,7 @@ def _cobs2_link(
             ids=pre.ids,
             last_user_text_loose=pre.scan_text,
             first_body_text_loose=(
-                (lambda: _cobs2_text(first, _COBS2_SKETCH_CHARS)) if first is not None else ""
+                (lambda: _kvsig_text(first, _KVSIG_SKETCH_CHARS)) if first is not None else ""
             ),
             token_scope=token_scope,
             inflight_heads=inflight_heads,
@@ -1487,7 +1460,7 @@ def _cobs2_link(
             conv=pre.conv,
             probes_for=lp.probes_at if lp is not None else None,
         )
-    seen = _Cobs2Seen(pre.ids, obs, scope, compaction)
+    seen = _KvsigSeen(pre.ids, obs, scope, compaction)
     if lp is not None:
         pre.lens = None
         if obs is not None:
@@ -1510,7 +1483,7 @@ def _cobs2_link(
     return seen
 
 
-def _cobs2_observe(
+def _kvsig_observe(
     body_json: Any,
     *,
     key: NetworkKey | None,
@@ -1520,12 +1493,12 @@ def _cobs2_observe(
     parent_session_key: str | None,
     token_scope: str | None,
     inflight_heads: Any,
-) -> _Cobs2Seen | None:
-    """``_cobs2_compute`` then ``_cobs2_link``, in the calling thread."""
-    pre = _cobs2_compute(body_json, key)
+) -> _KvsigSeen | None:
+    """``_kvsig_compute`` then ``_kvsig_link``, in the calling thread."""
+    pre = _kvsig_compute(body_json, key)
     if pre is None:
         return None
-    return _cobs2_link(
+    return _kvsig_link(
         pre,
         lineage=lineage,
         model_id=model_id,
@@ -1565,7 +1538,7 @@ async def _guard_inspect(
     raw_len: int,
     affinity_key: str | None,
 ) -> guard_proxy.Outcome:
-    """Run the key's guard on the client's body (off the loop for big bodies, like cobs2)."""
+    """Run the key's guard on the client's body (off the loop for big bodies, like kvsig)."""
     state = request.app.state
     secret = guard_proxy.shared_secret(state)
     seen = guard_proxy.shared_seen(state)
@@ -1690,8 +1663,8 @@ def _kv_isolation_preflight(
     salt_rewrite = (
         can_isolate_backend(launched) if launched is not None else _honours_cache_salt(model)
     )
-    key_obj = getattr(request.app.state, "cobs2_key", None)
-    nk = getattr(key_obj, "key", None) if key_obj is not None else None
+    key_obj = getattr(request.app.state, "kvsig_key", None)
+    nk = getattr(key_obj, "secret", None) if key_obj is not None else None
     if isinstance(nk, bytes):
         _warned_no_network_key = False
     elif not _warned_no_network_key:
@@ -1816,10 +1789,10 @@ _CACHE_TIER_PATHS = frozenset({"/v1/chat/completions", "/v1/completions", "/comp
 
 
 def _cache_session(
-    token: Any, model: Any, cobs2_kw: dict[str, Any], forest_kw: dict[str, Any], dp_key: str | None
+    token: Any, model: Any, kvsig_kw: dict[str, Any], forest_kw: dict[str, Any], dp_key: str | None
 ) -> str | None:
     """The session a request belongs to, scoped to its key and model (a hash, never the raw id)."""
-    raw = cobs2_kw.get("cobs2_session") or forest_kw.get("session_key") or dp_key
+    raw = kvsig_kw.get("kvsig_session") or forest_kw.get("session_key") or dp_key
     return session_hash(str(token.id), str(model.id), str(raw)) if raw else None
 
 
@@ -1906,6 +1879,16 @@ async def _forward_body(
 ) -> Response:
     """``_forward``'s work; ``gm_slot`` receives the request's ``_GmEnd`` (Prompt Lens on)."""
     wire_sanitized = False
+    # Why optional (cache) prompt shaping is off for this request, if it is (#363). Computed up
+    # front so even an early reply (the guard's block) can say so in X-LMW-Prompt-Shaping.
+    opt_out = resolve_opt_out(
+        install_on=getattr(request.app.state, "prompt_shaping_on", True),
+        model_on=getattr(model, "prompt_shaping", True),
+        key_admin_off=getattr(token, "prompt_shaping_admin_off", False),
+        key_holder_off=getattr(token, "prompt_shaping_holder_off", False),
+        request_off=request_opted_out(request.headers),
+    )
+    shaping_hdr = header_value(ShapeRecord(), opt_out)  # replaced once shape() has run
     body = await request.body()
     client_body = body  # debug capture: the request as _forward got it (translated, if it was)
     body_json = json.loads(body) if body else {}
@@ -1918,7 +1901,7 @@ async def _forward_body(
     # Per-key KV isolation (app/proxy/kv_scope.py), first half: the request's identity and
     # every refusal, decided HERE, before the live row and the admission slot exist, so a
     # refused request holds neither. The engine's cache_salt is rewritten just before the
-    # upstream send, after cobs2 and cache observation read the client's own salt.
+    # upstream send, after kvsig and cache observation read the client's own salt.
     kv_ident, kv_nk, salt_rewrite = _kv_isolation_preflight(
         request, model, token, body_json, variant
     )
@@ -1928,7 +1911,7 @@ async def _forward_body(
     kv_secrets: list[bytes] = []
     kv_capture_salt: Any = _KEEP_SALT
     # Sensitive data guard (app/guard/proxy.py), before anything reads the body: everything below
-    # (Prompt Lens, cobs2, capture, history, the engine) sees the sanitized body. Off for this key:
+    # (Prompt Lens, kvsig, capture, history, the engine) sees the sanitized body. Off for this key:
     # one attribute read, and the path is byte-identical.
     g_out: guard_proxy.Outcome | None = None
     # The router (app/router/data_plane.py) already scanned and sanitized a /v1/messages body:
@@ -1951,15 +1934,19 @@ async def _forward_body(
                 request, g_guard, token, body_json, len(body), affinity_key
             )
         except guard_proxy.GuardFailed as e:
-            return guard_proxy.failed_reply(e.reason)
+            failed = guard_proxy.failed_reply(e.reason)
+            failed.headers[SHAPING_HEADER] = shaping_hdr
+            return failed
         if g_out.action == "block":
             blocked_id = uuid4().hex
             _guard_log(request, g_out.events, blocked_id)
             await _record_blocked(request, model, token, path, body_json, g_out, blocked_id)
-            return with_request_id(
+            blocked = with_request_id(
                 guard_proxy.block_reply(g_out, stream=bool(body_json.get("stream")), path=path),
                 blocked_id,
             )
+            blocked.headers[SHAPING_HEADER] = shaping_hdr
+            return blocked
         if g_out.action == "sanitize":
             body_json = g_out.body
             body = json.dumps(body_json).encode()
@@ -2103,7 +2090,7 @@ async def _forward_body(
         )
         # G1: the structured capture (roles, tools, tool calls and results),
         # windowed and bounded. A big body is walked off the loop, like the
-        # cobs2 ids; nothing is held yet, so a cancellation here leaks nothing.
+        # kvsig ids; nothing is held yet, so a cancellation here leaks nothing.
         # G9: the WIDE capture for the section store (tool results and the
         # prompt on expand), in the same pass: one window per message as wide
         # as the whole budget, so a tool result is whole up to it.
@@ -2114,7 +2101,7 @@ async def _forward_body(
             settings.prompt_lens_max_prompt_chars,
             settings.prompt_lens_section_prompt_chars if gm_sections is not None else None,
         )
-        if len(body) > _COBS2_THREAD_BYTES:
+        if len(body) > _KVSIG_THREAD_BYTES:
             gm_parts, gm_wide = await asyncio.to_thread(gm_parts_fn)
         else:
             gm_parts, gm_wide = gm_parts_fn()
@@ -2157,7 +2144,7 @@ async def _forward_body(
     forest_kw: dict[str, Any] = {}
     # Prompt Lens layer 3 (analysis plan Task 1.4) runs only with kvsig on (a
     # network key): with it off the lens makes zero calls and its fields stay None.
-    lens_l3 = getattr(request.app.state, "cobs2_key", None) is not None
+    lens_l3 = getattr(request.app.state, "kvsig_key", None) is not None
     try:
         _secret = request.app.state.settings.cookie_secret
         _skey = forest_fields.hkey(_secret, session_id)
@@ -2294,60 +2281,60 @@ async def _forward_body(
     queued_s = _monotonic() - _queue_start
     slot_released = False
 
-    # cobs2 L1 (spec section 6): content ids over the body as the client sent
+    # kvsig L1 (spec section 6): content ids over the body as the client sent
     # it (the runaway mutation above only touches stream fields; the ones below
     # touch none of these). Hashed HERE, after admission and before the replica
     # routing below, so the conversation key can come from the ids (spec 8.1).
     # A big body is hashed in a worker thread. FAIL-OPEN: any error means no
     # ids. A cancellation while waiting on the thread releases the slot and
     # the queued row (no rank is held yet). Ids and digests only.
-    cobs2_pre: _Cobs2Pre | None = None
+    kvsig_pre: _KvsigPre | None = None
     # The ids the replica key reads. The full compute's when it ran, else
     # (size cap, or an error) the same values from the head, the tools and
     # message 0 alone, so the key never flips with the body's size.
-    cobs2_key_ids: Ids | None = None
+    kvsig_key_ids: Ids | None = None
     # G3: why the kvsig event has no parts when the compute gave none.
     gm_kv_reason: str | None = None
-    cobs2_key = None
+    kvsig_key = None
     try:
         try:
-            cobs2_key = getattr(request.app.state, "cobs2_key", None)
+            kvsig_key = getattr(request.app.state, "kvsig_key", None)
             if (
-                cobs2_key is not None
+                kvsig_key is not None
                 and isinstance(body_json, dict)
                 and isinstance(body_json.get("messages"), list)
             ):
-                cobs2_snap = {
+                kvsig_snap = {
                     k: body_json[k] for k in ("messages", "tools", "cache_salt") if k in body_json
                 }
-                cobs2_secret = request.app.state.settings.cookie_secret
+                kvsig_secret = request.app.state.settings.cookie_secret
                 # Message 0 alone can only be over the thread bound if the body is.
-                cobs2_off_loop = len(body) > _COBS2_THREAD_BYTES
+                kvsig_off_loop = len(body) > _KVSIG_THREAD_BYTES
                 try:
-                    if cobs2_off_loop:
-                        cobs2_pre = await asyncio.to_thread(
-                            _cobs2_compute, cobs2_snap, cobs2_key, cobs2_secret, gm_on, True
+                    if kvsig_off_loop:
+                        kvsig_pre = await asyncio.to_thread(
+                            _kvsig_compute, kvsig_snap, kvsig_key, kvsig_secret, gm_on, True
                         )
                     else:
-                        cobs2_pre = _cobs2_compute(cobs2_snap, cobs2_key, cobs2_secret, gm_on, True)
+                        kvsig_pre = _kvsig_compute(kvsig_snap, kvsig_key, kvsig_secret, gm_on, True)
                 except Exception:  # noqa: BLE001 — identity must never fail a request
-                    cobs2_pre = None
+                    kvsig_pre = None
                     gm_kv_reason = "error"
-                    logger.debug("cobs2: ids failed", exc_info=True)
-                if cobs2_pre is not None:
-                    cobs2_key_ids = cobs2_pre.ids
+                    logger.debug("kvsig: ids failed", exc_info=True)
+                if kvsig_pre is not None:
+                    kvsig_key_ids = kvsig_pre.ids
                 elif (
                     affinity_source is not None
                     or (getattr(model, "data_parallel_size", 1) or 1) <= 1
                 ):
                     pass  # no replica key to derive: never hash a capped body
-                elif cobs2_off_loop:
-                    cobs2_key_ids = await asyncio.to_thread(_cobs2_key_ids, cobs2_snap, cobs2_key)
+                elif kvsig_off_loop:
+                    kvsig_key_ids = await asyncio.to_thread(_kvsig_key_ids, kvsig_snap, kvsig_key)
                 else:
-                    cobs2_key_ids = _cobs2_key_ids(cobs2_snap, cobs2_key)
+                    kvsig_key_ids = _kvsig_key_ids(kvsig_snap, kvsig_key)
         except Exception:  # noqa: BLE001 — routing must never fail a request
-            cobs2_key_ids = None
-            logger.debug("cobs2: key ids failed; today's key", exc_info=True)
+            kvsig_key_ids = None
+            logger.debug("kvsig: key ids failed; today's key", exc_info=True)
     except BaseException:
         # Cancelled while waiting on the hashing thread. Accepted: the request
         # never reaches request history (it was not served), only the slot and
@@ -2369,14 +2356,14 @@ async def _forward_body(
     # The replica key from the ids: the conversation keeps its rank when a
     # reminder or date changes in the head or first message. Only when the
     # key was derived here (a route-supplied key is used verbatim).
-    if cobs2_key_ids is not None and affinity_source is None:
+    if kvsig_key_ids is not None and affinity_source is None:
         try:
             dp_key, dp_key_source = _dp_affinity_key(
                 body_json,
                 request.headers,
                 token.id,
                 explicit=affinity_key,
-                cobs2_ids=cobs2_key_ids,
+                kvsig_ids=kvsig_key_ids,
             )
         except Exception:  # noqa: BLE001 — routing must never fail a request
             logger.debug("dp-routing: could not derive an ids affinity key", exc_info=True)
@@ -2491,40 +2478,12 @@ async def _forward_body(
     except Exception:  # noqa: BLE001 — display metadata must never fail a request
         mem_key = None
         logger.debug("live-stats: could not derive session/cache estimate", exc_info=True)
-    # Cache observation (app/cache_obs): match BEFORE forward so a request never
-    # matches itself; observed in _deregister. FAIL-OPEN like the block above.
-    cache_index = getattr(request.app.state, "cache_index", None)
-    obs_chain = None
-    obs_epoch = ""
-    obs_all = obs_own = None
-    iso_star_frac: float | None = None
-    try:
-        if cache_index is not None:
-            from app.cache_obs.canonical import chain_of
-
-            obs_chain = chain_of(body_json, honour_salt=_honours_cache_salt(model))
-            if obs_chain is not None:
-                gen = getattr(request.app.state.supervisor, "get_generation", None)
-                obs_epoch = f"{variant.id if variant else ''}:{gen(model.id) if gen else 0}"
-                obs_all = cache_index.match(model.id, obs_epoch, obs_chain)
-                obs_own = cache_index.match(model.id, obs_epoch, obs_chain, token_id=token.id)
-                if kv_ident.isolated:
-                    # An isolated key can be served by its own blocks only: its fleet
-                    # figure is its own lens. The operator lens (what sharing would have
-                    # served) is kept for the admin-only isolation cost.
-                    if obs_chain.total_bytes > 0:
-                        iso_star_frac = obs_all.best_bytes / obs_chain.total_bytes
-                    obs_all = obs_own
-    except Exception:  # noqa: BLE001 — observation must never fail a request
-        obs_chain = obs_all = obs_own = None
-        iso_star_frac = None
-        logger.debug("cache-obs: match failed", exc_info=True)
-    cobs2_seen: _Cobs2Seen | None = None
-    cobs2_kw: dict[str, Any] = {}
+    kvsig_seen: _KvsigSeen | None = None
+    kvsig_kw: dict[str, Any] = {}
     # Prompt Lens layer 1 (analysis plan Task 1.3): set after the link, read by
     # the kvsig event and, with the outcome, at the finish. None = no lens.
     lens_state: lens_hot.LensState | None = None
-    cobs2_lineage = getattr(request.app.state, "cobs2_lineage", None)
+    kvsig_lineage = getattr(request.app.state, "kvsig_lineage", None)
     # Set once the engine has actually processed the prompt (a 2xx, and either
     # a finished non-stream body or a first streamed frame). Anything earlier --
     # refused connection, 4xx/5xx, cancelled before the engine ran -- leaves the
@@ -2573,60 +2532,68 @@ async def _forward_body(
         body_json["model"] = engine_id
         body = json.dumps(body_json).encode()
 
-    # Thinking policy (spec 2026-10-25 §17.3): a token or model set to "off"
-    # forces chat_template_kwargs.enable_thinking=false. An alias's policy takes
-    # the model's place (D4c); the key still wins. Runs on the final (already
-    # translated, for /v1/messages and /v1/responses) chat body. "client"
-    # forwards the bytes untouched. Fail open: any error forwards the body as
-    # it was.
+    # Prompt shaping (#363): thinking policy, alias params, Inkling effort, prompt diet, in that
+    # order, each fail-open (see app/proxy/shaping.py). Runs on the final
+    # (already translated) chat body; lineage and the recorded shape were
+    # computed on the client's body above.
     alias = getattr(request.state, "lmw_alias", None)
-    thinking_forced_off = False
-    try:
-        policy = effective_policy(
-            getattr(token, "thinking_policy", None),
-            getattr(model, "thinking_policy", None),
-            getattr(alias, "thinking_policy", None),
-        )
-        if policy == "off":
-            if apply_thinking_off(body_json):
-                body = json.dumps(body_json).encode()
-            # Marked for every chat body under an effective "off", even when the
-            # body already carried enable_thinking=false (translated
-            # /v1/messages and /v1/responses do): the flag means "policy forced
-            # it", so the post-deploy check reads 1 on every turn.
-            if isinstance(body_json.get("messages"), list):
-                thinking_forced_off = True
-        elif policy == "on":
-            if apply_thinking_on(body_json):
-                body = json.dumps(body_json).encode()
-    except Exception:
-        logger.debug("thinking policy: could not apply, forwarding unchanged", exc_info=True)
+    res = shape(body, body_json, ShapeContext(token, model, alias, opt_out))
+    # An applied rule may have changed what the cache chain reads (a diet; rules
+    # declare it as touches_chain). Policy rules that only rewrite
+    # chat_template_kwargs or sampling params (thinking, alias params, Inkling
+    # effort) never do, so they cost no second chain. Refined below to "did change".
+    pre_shape_body = body
+    shaped = res.record.chain_touched
+    shaping_hdr = header_value(res.record, opt_out)
+    body, body_json = res.body, res.body_json
+    thinking_forced_off = res.record.thinking_forced_off
+    diet_cut: str | None = res.record.diet
+    shape_rec: str | None = res.record.json()
 
-    # Alias parameter overrides (D4c): applied on the final chat/completions body
-    # right after the thinking policy, inside the same fail-open try (an error
-    # forwards the body unchanged and logs at debug).
+    # Cache observation (app/cache_obs): match BEFORE forward so a request never
+    # matches itself; observed in _deregister. FAIL-OPEN like the estimate above.
+    # Built from the ENGINE body (after shaping, #363): a prompt diet changes what
+    # the engine caches. The priority / model-id pin above never reach the chain
+    # (it reads tools, messages / prompt and cache_salt only), and the cache_salt
+    # is still the client's here: the engine's own is set just before the send.
+    cache_index = getattr(request.app.state, "cache_index", None)
+    obs_chain = None
+    obs_epoch = ""
+    obs_all = obs_own = None
+    iso_star_frac: float | None = None
     try:
-        if alias is not None and alias.params:
-            if apply_alias_params(body_json, alias.params):
-                body = json.dumps(body_json).encode()
-    except Exception:
-        logger.debug("alias params: could not apply, forwarding unchanged", exc_info=True)
+        if cache_index is not None:
+            from app.cache_obs.canonical import chain_of
 
-    # Prompt diet (2026-10-28): the key's opt-in cut of unused tools and carried
-    # reasoning, on the final chat body. Lineage and the recorded shape were
-    # computed on the client's body above. Fail open: the body as it was.
-    diet_cut: str | None = None
-    try:
-        diet = parse_diet(getattr(token, "prompt_diet", None))
-        if diet is not None:
-            trial = json.loads(body)
-            cut = apply_diet(trial, diet)
-            if cut is not None:
-                body_json = trial
-                body = json.dumps(body_json).encode()
-                diet_cut = cut.json()
-    except Exception:
-        logger.debug("prompt diet: could not apply, forwarding unchanged", exc_info=True)
+            obs_chain = chain_of(body_json, honour_salt=_honours_cache_salt(model))
+            if obs_chain is not None:
+                gen = getattr(request.app.state.supervisor, "get_generation", None)
+                obs_epoch = f"{variant.id if variant else ''}:{gen(model.id) if gen else 0}"
+                obs_all = cache_index.match(model.id, obs_epoch, obs_chain)
+                obs_own = cache_index.match(model.id, obs_epoch, obs_chain, token_id=token.id)
+                if kv_ident.isolated:
+                    # An isolated key can be served by its own blocks only: its fleet
+                    # figure is its own lens. The operator lens (what sharing would have
+                    # served) is kept for the admin-only isolation cost.
+                    if obs_chain.total_bytes > 0:
+                        iso_star_frac = obs_all.best_bytes / obs_chain.total_bytes
+                    obs_all = obs_own
+    except Exception:  # noqa: BLE001 — observation must never fail a request
+        obs_chain = obs_all = obs_own = None
+        iso_star_frac = None
+        logger.debug("cache-obs: match failed", exc_info=True)
+    if shaped and obs_chain is not None:
+        # A chain-touching rule applied: compare with the pre-stage chain, so a
+        # diet whose cut the chain does not read keeps Prompt Lens's marks. With
+        # no chain (no cache index) the rule's declaration stands. Fail open to shaped.
+        try:
+            from app.cache_obs.canonical import chain_of
+
+            pre_chain = chain_of(json.loads(pre_shape_body), honour_salt=_honours_cache_salt(model))
+            shaped = pre_chain != obs_chain
+        except Exception:  # noqa: BLE001 — dropping the marks is the safe side
+            shaped = True
+            logger.debug("cache-obs: pre-shape chain failed", exc_info=True)
 
     # Debug capture (app/proxy/capture.py): only while the key's window is open.
     cap_store = getattr(request.app.state, "capture_store", None)
@@ -2763,50 +2730,47 @@ async def _forward_body(
         ReplyCapture() if is_chat_path and isinstance(body_json.get("messages"), list) else None
     )
 
-    def _set_cobs2_reply() -> None:
+    def _set_kvsig_reply() -> None:
         # Fail-open: hashing the generated reply must never affect the response.
-        if reply_cap is None or live_req is None or live_req.cobs2_reply_msg is not None:
+        if reply_cap is None or live_req is None or live_req.kvsig_reply_msg is not None:
             return
         # A truncated reply (reaped, disconnected, upstream error, engine error
         # frame) must not get an id: it was not the message the client keeps.
         if live_req.orphan or live_req.finish_reason == "error" or not reply_cap.complete:
             return
         try:
-            key = getattr(request.app.state, "cobs2_key", None)
+            key = getattr(request.app.state, "kvsig_key", None)
             msg = reply_cap.message()
             if key is None or msg is None:
                 return
-            canon = canonicalize({"messages": [msg]})
-            if canon is None:
+            rids = reply_ids(msg, key, scope_salt(body_json))
+            if rids is None:
                 return
-            ids = ids_for(canon, key, scope_salt(body_json))
-            if ids.msgs:
-                live_req.cobs2_reply_msg = ids.msgs[0]
-                live_req.cobs2_reply_loose_msg = ids.loose_msgs[0]
+            live_req.kvsig_reply_msg = rids.msg
+            live_req.kvsig_reply_loose_msg = rids.loose_msg
         except Exception:  # noqa: BLE001
-            logger.debug("cobs2: reply ids failed", exc_info=True)
+            logger.debug("kvsig: reply ids failed", exc_info=True)
             return
         # Link the reply to the request's last node, in the request's session,
         # with its loose text sketched in memory (never stored). Fail-open.
         try:
-            seen = cobs2_seen
+            seen = kvsig_seen
             if (
-                ids.msgs
-                and seen is not None
+                seen is not None
                 and seen.obs is not None
                 and seen.ids.nodes
-                and cobs2_lineage is not None
+                and kvsig_lineage is not None
             ):
-                cobs2_lineage.remember_reply(
+                kvsig_lineage.remember_reply(
                     model_id=model.id,
                     scope=seen.salt,
                     session=seen.obs.session,
                     node=seen.ids.nodes[-1],
-                    reply_ids=ids,
-                    reply_text_loose=_cobs2_text(canon.messages[0], _COBS2_REPLY_SKETCH_CHARS),
+                    reply_msg=rids.msg,
+                    reply_text_loose=_kvsig_text(rids.canon, _KVSIG_REPLY_SKETCH_CHARS),
                 )
         except Exception:  # noqa: BLE001
-            logger.debug("cobs2: remember reply failed", exc_info=True)
+            logger.debug("kvsig: remember reply failed", exc_info=True)
 
     def _set_lens_reply() -> None:
         # Prompt Lens layer 3 (spec 8.1): the reply's counts and a verdict per
@@ -2854,7 +2818,7 @@ async def _forward_body(
             logger.debug("cache: settle failed", exc_info=True)
 
     async def _deregister() -> None:
-        _set_cobs2_reply()
+        _set_kvsig_reply()
         _set_lens_reply()
         _release_dp_rank()
         if live_req is not None:
@@ -2951,8 +2915,8 @@ async def _forward_body(
                         sizes.drops_last_block(model.id, obs_epoch) if sizes is not None else False
                     ),
                     match_unit=sizes.match_unit(model.id, obs_epoch) if sizes is not None else None,
-                    cobs2_edge=live_req.cobs2_edge,
-                    loose_match_beyond_exact=live_req.cobs2_loose_beyond_exact,
+                    kvsig_edge=live_req.kvsig_edge,
+                    loose_match_beyond_exact=live_req.kvsig_loose_beyond_exact,
                 )
         except Exception:  # noqa: BLE001 — bookkeeping must never fail a request
             logger.debug("cache-obs: observe failed", exc_info=True)
@@ -2999,6 +2963,7 @@ async def _forward_body(
                     kv_client(request.app.state, model),
                     now=_monotonic(),
                     iso_star_frac=iso_star_frac,
+                    app_state=request.app.state,
                 )
         except Exception:  # noqa: BLE001 — bookkeeping must never fail a request
             logger.debug("stats: could not record finished request", exc_info=True)
@@ -3008,13 +2973,13 @@ async def _forward_body(
             pass
 
     try:
-        # cobs2: the lineage step on the loop, over the ids hashed right after
-        # admission. FAIL-OPEN: any error leaves every cobs2 field None.
+        # kvsig: the lineage step on the loop, over the ids hashed right after
+        # admission. FAIL-OPEN: any error leaves every kvsig field None.
         try:
-            if cobs2_pre is not None:
-                cobs2_seen = _cobs2_link(
-                    cobs2_pre,
-                    lineage=cobs2_lineage,
+            if kvsig_pre is not None:
+                kvsig_seen = _kvsig_link(
+                    kvsig_pre,
+                    lineage=kvsig_lineage,
                     model_id=model.id,
                     session_key=forest_kw.get("session_key"),
                     parent_session_key=forest_kw.get("parent_session_key"),
@@ -3022,62 +2987,62 @@ async def _forward_body(
                         request.app.state.settings.cookie_secret, token.id
                     ),
                     inflight_heads=[
-                        o.cobs2_head
+                        o.kvsig_head
                         for o in (registry.snapshot() if registry is not None else ())
                         if o is not live_req
                         and o.token_id == token.id
                         and o.model_row_id == model.id
-                        and o.cobs2_head
+                        and o.kvsig_head
                     ],
                     request_id=request_id,
                     lens_heads=getattr(request.app.state, "lens_heads", None),
                     lens_parents=getattr(request.app.state, "lens_parents", None),
                 )
-                c_ids, c_obs = cobs2_seen.ids, cobs2_seen.obs
-                cobs2_kw = {
-                    "cobs2_head": c_ids.head,
-                    "cobs2_node": c_ids.nodes[-1] if c_ids.nodes else None,
-                    "cobs2_parent_node": c_obs.parent if c_obs is not None else None,
-                    "cobs2_edge": c_obs.edge if c_obs is not None else None,
-                    "cobs2_compaction_request": cobs2_seen.compaction,
-                    "cobs2_loose_beyond_exact": bool(
+                c_ids, c_obs = kvsig_seen.ids, kvsig_seen.obs
+                kvsig_kw = {
+                    "kvsig_head": c_ids.head,
+                    "kvsig_node": c_ids.nodes[-1] if c_ids.nodes else None,
+                    "kvsig_parent_node": c_obs.parent if c_obs is not None else None,
+                    "kvsig_edge": c_obs.edge if c_obs is not None else None,
+                    "kvsig_compaction_request": kvsig_seen.compaction,
+                    "kvsig_loose_beyond_exact": bool(
                         c_obs is not None and c_obs.loose_match_beyond_exact
                     ),
                     # The lane's conv: inherited from the parent when this
                     # continues one (a harness may rewrite the first message).
-                    "cobs2_conv": (
-                        c_obs.conv if c_obs is not None and c_obs.conv else cobs2_pre.conv
+                    "kvsig_conv": (
+                        c_obs.conv if c_obs is not None and c_obs.conv else kvsig_pre.conv
                     ),
-                    "cobs2_toolset": cobs2_pre.toolset,
-                    "cobs2_parent_req": c_obs.parent_req if c_obs is not None else None,
+                    "kvsig_toolset": kvsig_pre.toolset,
+                    "kvsig_parent_req": c_obs.parent_req if c_obs is not None else None,
                 }
                 if c_obs is not None:
-                    cobs2_kw["cobs2_session"] = c_obs.session
-                if cobs2_pre.shape is not None:
+                    kvsig_kw["kvsig_session"] = c_obs.session
+                if kvsig_pre.shape is not None:
                     try:
-                        cobs2_kw["cobs2_shape"] = shape_json(cobs2_pre.shape, break_index(c_obs))
+                        kvsig_kw["kvsig_shape"] = shape_json(kvsig_pre.shape, break_index(c_obs))
                     except Exception:  # noqa: BLE001 -- one field, never the row
-                        logger.debug("cobs2: shape json failed", exc_info=True)
-            # R7: no cobs2 lineage (over the cap, an error, a non-chat path):
+                        logger.debug("kvsig: shape json failed", exc_info=True)
+            # R7: no kvsig lineage (over the cap, an error, a non-chat path):
             # the row still joins its harness session, as a lineage-unknown turn.
-            if not cobs2_kw.get("cobs2_session") and forest_kw.get("session_key"):
-                cobs2_kw["cobs2_session"] = forest_kw["session_key"]
-            if cobs2_kw.get("cobs2_session"):
-                cobs2_kw["cobs2_sess_ref"] = sess_ref(
-                    request.app.state.settings.cookie_secret, token.id, cobs2_kw["cobs2_session"]
+            if not kvsig_kw.get("kvsig_session") and forest_kw.get("session_key"):
+                kvsig_kw["kvsig_session"] = forest_kw["session_key"]
+            if kvsig_kw.get("kvsig_session"):
+                kvsig_kw["kvsig_sess_ref"] = sess_ref(
+                    request.app.state.settings.cookie_secret, token.id, kvsig_kw["kvsig_session"]
                 )
-            if cobs2_kw:
+            if kvsig_kw:
                 if live_req is not None:
-                    for _k, _v in cobs2_kw.items():
+                    for _k, _v in kvsig_kw.items():
                         setattr(live_req, _k, _v)
         except Exception:  # noqa: BLE001 — identity must never fail a request
-            cobs2_seen = None
-            cobs2_kw = {}
-            logger.debug("cobs2: ids or lineage failed", exc_info=True)
+            kvsig_seen = None
+            kvsig_kw = {}
+            logger.debug("kvsig: ids or lineage failed", exc_info=True)
         # Prompt Lens layer 1: the structural verdict at admission (the kvsig
         # event's lens block). FAIL-OPEN, and the type only in the log.
         try:
-            lens_state = cobs2_seen.lens if cobs2_seen is not None else None
+            lens_state = kvsig_seen.lens if kvsig_seen is not None else None
             if lens_state is not None:
                 lens_state.admit(prompt_tokens)
         except Exception as exc:  # noqa: BLE001 -- the lens never fails a request
@@ -3086,7 +3051,7 @@ async def _forward_body(
         if gm_on:
             # G3: the prompt map, once the request is admitted (a queued
             # request shows none yet). Ids and sizes only: the content passes
-            # ran in the cobs2 compute; this one walks ids. Fail open.
+            # ran in the kvsig compute; this one walks ids. Fail open.
             try:
                 _gm_publish(
                     hub,
@@ -3101,24 +3066,28 @@ async def _forward_body(
                         # from here on (request_end repeats it). Own timing: a
                         # key holder may see it.
                         "queued_s": _s3(queued_s),
+                        # A shaped request's chain is the engine body's, but the parts
+                        # layout is the client body's (kvsig pre-pass): its matches
+                        # would land on the wrong parts, so it carries none (#363).
                         **_gm_kvsig(
                             body_json,
-                            cobs2_key,
-                            cobs2_pre,
-                            cobs2_seen,
+                            kvsig_key,
+                            kvsig_pre,
+                            kvsig_seen,
                             gm_kv_reason,
-                            chain=obs_chain,
-                            match_all=obs_all,
-                            match_own=obs_own,
+                            chain=None if shaped else obs_chain,
+                            match_all=None if shaped else obs_all,
+                            match_own=None if shaped else obs_own,
                             prompt_tokens=prompt_tokens,
                             lens=lens_state.adm if lens_state is not None else None,
                         ),
+                        **({"shaped": True} if shaped else {}),
                     },
                 )
             except Exception as exc:  # noqa: BLE001 -- display only
                 _gm_log.warning("prompt_lens kvsig failed: %s", type(exc).__name__)
-            if cobs2_pre is not None:
-                cobs2_pre.gm = None  # published: the request holds no layout
+            if kvsig_pre is not None:
+                kvsig_pre.gm = None  # published: the request holds no layout
         if live_req is not None:
             # Admitted: the clock for elapsed / TTFT starts now.
             live_req.started_monotonic = _monotonic()
@@ -3128,6 +3097,7 @@ async def _forward_body(
             live_req.queued_s = queued_s
             live_req.thinking_forced_off = thinking_forced_off
             live_req.prompt_diet = diet_cut
+            live_req.shape = shape_rec
             live_req.cache_est_tokens = cache_est_tokens
             live_req.cache_est_raw_tokens = cache_est_raw_tokens
             live_req.est_decayed = est_decayed
@@ -3178,7 +3148,8 @@ async def _forward_body(
                 dp_rank=dp_rank,
                 thinking_forced_off=thinking_forced_off,
                 prompt_diet=diet_cut,
-                **cobs2_kw,
+                shape=shape_rec,
+                **kvsig_kw,
                 phase="prefill" if client_wants_stream else "waiting",
                 is_stream=client_wants_stream,
             )
@@ -3204,7 +3175,7 @@ async def _forward_body(
     try:
         # KV-cache tiers: LM Warden's own kv_transfer_params, for a model with kv_store on
         # only, and the engine's cache_salt (per-key isolation, every vLLM model). Set here,
-        # after the cobs2 ids, the lineage link and the cache-obs chain were computed over
+        # after the kvsig ids, the lineage link and the cache-obs chain were computed over
         # the client's body, so none of them can change; lmw_req is the request id the
         # connector records its hits under. Inside this try: any raise releases the slot
         # and the live row. One re-serialisation, only when something changed.
@@ -3214,10 +3185,15 @@ async def _forward_body(
                 set_kv_params(
                     body_json,
                     req_id=request_id,
-                    conv=cobs2_kw.get("cobs2_conv"),
-                    session=cobs2_kw.get("cobs2_session"),
+                    conv=kvsig_kw.get("kvsig_conv"),
+                    session=kvsig_kw.get("kvsig_session"),
                     tenant=kv_ident.tenant.hex(),
                     scope=kv_ident.scope.hex(),
+                    warm=(
+                        (kvsig_kw.get("kvsig_sess_ref") or "")
+                        if kv_warm_config(request.app.state).enabled
+                        else ""
+                    ),
                 )
                 kv_changed = True
             except Exception:  # noqa: BLE001 — the tier is an optimisation
@@ -3260,7 +3236,7 @@ async def _forward_body(
                     RequestCtx(
                         model=model,
                         epoch=f"{variant.id if variant else ''}:{_gen(model.id) if _gen else 0}",
-                        session=_cache_session(token, model, cobs2_kw, forest_kw, dp_key),
+                        session=_cache_session(token, model, kvsig_kw, forest_kw, dp_key),
                         prompt_tokens=int(prompt_tokens or 0),
                         client=client,
                         base_url=f"http://{host}:{port}",
@@ -3298,6 +3274,7 @@ async def _forward_body(
                 "content-length",
                 "x-api-key",
                 "x-lmwarden-key",
+                CHAT_AS_HEADER,
                 "cookie",
             )
         }
@@ -3373,7 +3350,11 @@ async def _forward_body(
         # Verified finding #4: the engine accepted the request and then never answered.
         await _deregister()
         await _release_slot()
-        raise HTTPException(status_code=504, detail="upstream engine stalled") from exc
+        raise HTTPException(
+            status_code=504,
+            detail="upstream engine stalled",
+            headers={SHAPING_HEADER: shaping_hdr},
+        ) from exc
     except httpx.ConnectError as exc:
         # The engine's port refused the connection (crashed, or not yet
         # restarted after a crash). That is an UPSTREAM availability fault,
@@ -3385,7 +3366,11 @@ async def _forward_body(
         # failure so the next request for this engine is admitted.
         await _deregister()
         await _release_slot()
-        raise HTTPException(status_code=502, detail="upstream engine unreachable") from exc
+        raise HTTPException(
+            status_code=502,
+            detail="upstream engine unreachable",
+            headers={SHAPING_HEADER: shaping_hdr},
+        ) from exc
     except BaseException:
         # On send failure release the slot immediately so the next priority
         # waiter is not blocked. Re-raise to FastAPI.
@@ -3871,6 +3856,7 @@ async def _forward_body(
             headers={
                 "content-type": resp.headers.get("content-type", "text/event-stream"),
                 REQUEST_ID_HEADER: request_id,
+                SHAPING_HEADER: shaping_hdr,
             },
         )
         if gm is not None:
@@ -4056,7 +4042,9 @@ async def _forward_body(
             if g_restore.restored:
                 _guard_log(request, g_out.restored_events(now=time.time()), request_id)
         return JSONResponse(
-            out, status_code=resp.status_code, headers={REQUEST_ID_HEADER: request_id}
+            out,
+            status_code=resp.status_code,
+            headers={REQUEST_ID_HEADER: request_id, SHAPING_HEADER: shaping_hdr},
         )
 
     try:
@@ -4135,7 +4123,11 @@ async def _forward_body(
         # request_max_wall_s. The ``finally`` below tears down the upstream
         # socket (vLLM aborts + frees KV) and releases the slot; surface a
         # clean 504 to the still-connected client rather than a raw 500.
-        raise HTTPException(status_code=504, detail="upstream request timed out") from None
+        raise HTTPException(
+            status_code=504,
+            detail="upstream request timed out",
+            headers={SHAPING_HEADER: shaping_hdr},
+        ) from None
     finally:
         # Close the upstream response/client in ``finally`` so a client
         # disconnect — which raises CancelledError out of ``resp.aread()``
@@ -4233,6 +4225,7 @@ async def _forward_body(
         headers={
             "content-type": resp.headers.get("content-type", "application/json"),
             REQUEST_ID_HEADER: request_id,
+            SHAPING_HEADER: shaping_hdr,
         },
     )
 

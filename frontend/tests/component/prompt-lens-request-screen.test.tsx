@@ -405,17 +405,6 @@ describe('RequestScreen: pop-up and naming', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('never renders the word cobs2', () => {
-    for (const scope of ['key', 'admin'] as const) {
-      for (const r of [finished(), live(), finished({ stream: false })]) {
-        const { container, unmount } = render(<Screen r={r} scope={scope} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Show Prompt by role' }));
-        expect(container.textContent).not.toMatch(/cobs2/i);
-        unmount();
-      }
-    }
-  });
-
   it('stacks the columns on a phone', () => {
     render(<Screen r={finished()} scope="admin" phone />);
     expect(screen.getByTestId('rs-cols').className).not.toContain('grid-cols-2');

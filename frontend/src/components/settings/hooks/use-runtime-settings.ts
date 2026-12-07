@@ -247,7 +247,7 @@ interface PatchResponse {
   requires_restart_kinds?: string[];
 }
 
-function restartBannerLines(kinds: string[]): string[] {
+export function restartBannerLines(kinds: string[]): string[] {
   const out: string[] = [];
   if (kinds.includes("model-reload")) {
     out.push(

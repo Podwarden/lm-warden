@@ -111,6 +111,9 @@ def test_new_columns_are_appended_last():
     from app.db.repos.models import _MODEL_COLS
 
     cols = [c.strip() for c in _MODEL_COLS.split(",")]
+    # 0071 appended the prompt shaping switch (#363).
+    assert cols[-1:] == ["prompt_shaping"]
+    cols = cols[:-1]
     # 0069 appended the slot disk tier; 0068 the reasoning budget (#348); what is below is checked without them.
     assert cols[-3:] == ["cache_tier", "cache_min_tokens", "cache_max_gb"]
     cols = cols[:-3]

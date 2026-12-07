@@ -39,13 +39,16 @@ VW_APP="vllm-warden"
 VW_LOG_TAG="lm-warden"
 VW_SOURCE_URL="${VW_SOURCE_URL:-https://github.com/Podwarden/lm-warden/archive/refs/heads/main.tar.gz}"
 VW_REGISTRY="${VW_REGISTRY:-registry.podwarden.com/podwarden/apps}"
-# Release image names. Renamed from vllm-warden{,-ui} and then llm-warden{,-ui}
-# in 2026-09; CI still publishes every release under both legacy names too
-# (until 2026-12-31), so a host that already holds any of VW_IMAGE_API_LEGACY
-# (a space-separated list) is an existing install.
+# Release image name. The api image was renamed from vllm-warden and then
+# llm-warden in 2026-09, and a host that already holds any of
+# VW_IMAGE_API_LEGACY (a space-separated list) is an existing install. There
+# is no ui image any more: since v2026.12.06.2 the api image serves the web UI.
 VW_IMAGE_API="lm-warden"
-VW_IMAGE_UI="lm-warden-ui"
 VW_IMAGE_API_LEGACY="llm-warden vllm-warden"
+# The oldest release this tree's stack files can run. From v2026.12.06.2 the
+# api image serves the web UI itself and docker-compose.yml has no ui service,
+# so an older api image behind these files would serve no UI at all.
+VW_MIN_RELEASE="v2026.12.06.2"
 COMPOSE_MIN_MAJOR=2
 COMPOSE_MIN_MINOR=24
 # Free space the stack needs on the Docker data root, in GB (10^9 bytes, the
@@ -210,6 +213,40 @@ if [ -z "$DIR" ]; then
     DIR="$HOME/$VW_APP"
   fi
 fi
+
+# ---------------------------------------------------------------------------
+# release floor: refuse releases older than these stack files
+# ---------------------------------------------------------------------------
+
+# is_calver TAG: true for a release tag, vYYYY.MM.DD.N (the v optional).
+# latest and dev tags (dev-<sha>, ci-<id>) are not, and always pass.
+# Fields are bounded (4-digit year, then 1-4 digits) so that no field can
+# overflow test(1)'s integers; anything longer is not a release tag.
+is_calver() { printf '%s\n' "$1" | grep -Eq '^v?[0-9]{4}\.[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$'; }
+
+# calver_field TAG N: field N of a CalVer tag as a plain decimal (leading
+# zeros dropped, so no shell reads 08 as octal).
+calver_field() {
+  _cf=$(printf '%s\n' "${1#v}" | cut -d. -f"$2" | sed 's/^0*//')
+  printf '%s\n' "${_cf:-0}"
+}
+
+# calver_lt A B: true when CalVer A is older than CalVer B.
+calver_lt() {
+  for _ci in 1 2 3 4; do
+    _ca=$(calver_field "$1" "$_ci"); _cb=$(calver_field "$2" "$_ci")
+    [ "$_ca" -eq "$_cb" ] || { [ "$_ca" -lt "$_cb" ]; return; }
+  done
+  return 1
+}
+
+# release_too_old TAG
+release_too_old() { is_calver "$1" && calver_lt "$1" "$VW_MIN_RELEASE"; }
+
+too_old_message() {
+  err "$1 is older than $VW_MIN_RELEASE, the oldest release these stack files can run:"
+  err "releases before $VW_MIN_RELEASE need that release's stack files: \`git checkout $1 && ./install.sh --version $1\`"
+}
 
 # ---------------------------------------------------------------------------
 # preflight: docker, compose >= 2.24, free disk, GPUs, nvidia runtime
@@ -875,10 +912,6 @@ write_override() {
     echo "      timeout: 10s"
     echo "      retries: 10"
     echo "      start_period: 60s"
-    echo "  ui:"
-    echo "    image: $VW_REGISTRY/$VW_IMAGE_UI:\${VERSION:-latest}"
-    echo "    pull_policy: missing"
-    echo "    restart: unless-stopped"
     echo "  caddy:"
     echo "    ports: !override"
     echo "      - \"\${WARDEN_PORT:-8080}:8080\""
@@ -888,10 +921,64 @@ write_override() {
 }
 
 # ---------------------------------------------------------------------------
+# start: Caddy must never route to a ui container that is already gone
+# ---------------------------------------------------------------------------
+
+# Releases before v2026.12.06.2 ran a separate ui container, and their
+# Caddyfile sends /ui to it. Caddy reads its bind-mounted Caddyfile only when
+# the container starts, so the running one keeps those routes even after the
+# file on disk has changed. Hence three steps:
+#   1. up without --remove-orphans: the api is updated, an old ui keeps serving;
+#   2. if the running Caddy's Caddyfile is not the one on disk, recreate Caddy
+#      (a reload would not see a file replaced by git pull, a new inode);
+#   3. up --remove-orphans: the old ui container goes.
+# make start and make pull (make/operator.mk) do the same.
+#
+# Step 2 has two triggers. The exec comparison sees the file the container
+# had mounted at its start: a bind-mounted file is pinned to its inode, so
+# once the file on disk is replaced (git pull, or the mv into --dir below)
+# the container still shows the old text. That is also what lets make start
+# and make pull catch a Caddyfile this script wrote without --start. A write
+# into the same inode would defeat it (the container would show the new text
+# while Caddy serves the old routes), so the copy below never does one, and
+# it sets CADDYFILE_CHANGED=1 as well, a second trigger for this run.
+CADDYFILE_CHANGED=0
+compose_up() {
+  docker compose up -d --no-build || return 1
+  if [ -n "$(docker compose ps -q caddy 2>/dev/null)" ]; then
+    # </dev/null: exec forwards stdin, which is this script under curl | sh.
+    if [ "$CADDYFILE_CHANGED" = 1 ] \
+       || ! docker compose exec -T caddy cat /etc/caddy/Caddyfile </dev/null 2>/dev/null | cmp -s - deploy/caddy/Caddyfile; then
+      log "The running Caddy has an older Caddyfile; recreating it."
+      docker compose up -d --no-deps --force-recreate caddy || return 1
+    fi
+  fi
+  docker compose up -d --no-build --remove-orphans
+}
+
+# ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------
 
 printf '\n%s%sLM Warden%s %sinstaller%s\n\n' "$C_BOLD" "$C_GREEN" "$C_OFF" "$C_DIM" "$C_OFF" >&2
+
+# Before preflight, which may install packages or restart Docker, and before
+# anything is copied or written. --check writes nothing and checks the host
+# only, so it is not refused.
+if [ "$CHECK_ONLY" -eq 0 ]; then
+  if [ -n "$VERSION_FLAG" ]; then
+    if release_too_old "$VERSION_FLAG"; then
+      too_old_message "$VERSION_FLAG"; die "Nothing was written."
+    fi
+  elif [ -f "$DIR/.env" ]; then
+    _kept=$(cd "$DIR" && env_get VERSION)
+    if [ -n "$_kept" ] && release_too_old "$_kept"; then
+      err "VERSION=$_kept in $DIR/.env:"
+      too_old_message "$_kept"
+      die "To upgrade instead, re-run with --version $VW_MIN_RELEASE or newer (or --version latest). Nothing was written."
+    fi
+  fi
+fi
 
 log "Checking this host..."
 preflight_docker || exit 1
@@ -959,7 +1046,15 @@ if [ "$DIR" != "$SRC" ]; then
   log "Installing into $DIR ..."
   mkdir -p "$DIR/deploy/caddy"
   cp "$SRC/docker-compose.yml" "$DIR/docker-compose.yml"
-  cp "$SRC/deploy/caddy/Caddyfile" "$DIR/deploy/caddy/Caddyfile"
+  # Missing counts as changed; see compose_up for why this is needed.
+  cmp -s "$SRC/deploy/caddy/Caddyfile" "$DIR/deploy/caddy/Caddyfile" 2>/dev/null || CADDYFILE_CHANGED=1
+  # A new file renamed into place, not cp over the old one: the running Caddy
+  # keeps the inode it mounted, so the exec comparison in compose_up and in
+  # make start / make pull sees that it is stale.
+  if ! { cp "$SRC/deploy/caddy/Caddyfile" "$DIR/deploy/caddy/.Caddyfile.new" \
+         && mv -f "$DIR/deploy/caddy/.Caddyfile.new" "$DIR/deploy/caddy/Caddyfile"; }; then
+    die "Could not write $DIR/deploy/caddy/Caddyfile."
+  fi
   cp "$SRC/.env.example" "$DIR/.env.example"
   cp "$SRC/make/operator.mk" "$DIR/Makefile"
   cp "$SRC/install.sh" "$DIR/install.sh" && chmod +x "$DIR/install.sh"
@@ -1044,7 +1139,7 @@ STARTED=0
 if [ -z "$INCOMPLETE" ]; then
   if [ "$START" = 1 ] || { [ -z "$START" ] && interactive && ask_yn "Start LM Warden now?" y; }; then
     log "Starting..."
-    docker compose up -d --no-build --remove-orphans
+    compose_up
     STARTED=1
   fi
 fi

@@ -1,0 +1,16 @@
+{
+  "profile": "linux",
+  "probe_mode": "auto",
+  "nvml": null,
+  "commands": {},
+  "files": {},
+  "uname": {
+    "system": "Linux",
+    "release": "6.1.0-18-amd64"
+  },
+  "metal_ceiling": null,
+  "calls": [
+    "system/info",
+    "system/gpus"
+  ]
+}

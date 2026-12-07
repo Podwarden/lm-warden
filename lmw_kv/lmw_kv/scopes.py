@@ -66,6 +66,19 @@ def scope_tag(scope: bytes) -> bytes:
     return hashlib.sha256(b"lmw-scope-tag\x00" + scope).digest()[:SCOPE_TAG_BYTES]
 
 
+SESSION_TAG_BYTES = 16
+
+
+def session_tag(tenant: bytes, session: str) -> bytes:
+    """16-byte handle of one tenant's session, for the keep-warm ops: the connector notes where a
+    session's prefix ends under it, and the api asks to keep it warm under the same tag. Bound
+    to the tenant, so one key cannot name another's session; the session id itself never
+    reaches the daemon."""
+    return hashlib.sha256(
+        b"lmw-session\x00v1\x00" + tenant + b"\x00" + session.encode("utf-8", "surrogatepass")
+    ).digest()[:SESSION_TAG_BYTES]
+
+
 def gpu_cache_salt(network_key: bytes, scope: bytes, client_salt: str) -> str:
     """Engine `cache_salt` for a request: `"lmw1:"` plus 64 hex chars.
 

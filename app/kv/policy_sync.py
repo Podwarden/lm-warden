@@ -3,8 +3,9 @@
 The daemon starts with ``{"mode": "lru"}``, no weights and only the retired tags it kept
 on NVMe. Every daemon generation (the first included) gets, from the api:
 
-- ``set_policy``: the runtime settings ``kv_evict_policy``, ``kv_idle_ram_min`` and
-  ``kv_idle_nvme_h``, each ``kv_store`` model's ``kv_store_weight`` (the model row id is
+- ``set_policy``: the runtime settings ``kv_evict_policy``, ``kv_idle_ram_min``,
+  ``kv_idle_nvme_h`` and the watermarks ``kv_ram_high_pct``, ``kv_ram_low_pct``,
+  ``kv_nvme_high_pct`` and ``kv_nvme_low_pct``, each ``kv_store`` model's ``kv_store_weight`` (the model row id is
   the engine's owner name) and each live key family's weight (``priority + 1``) and caps.
 - ``retire_scopes``: every scope tag nobody may use again (spec 4.5). That is the
   ``kv_retired_scopes`` table plus what the key rows imply: every epoch before a
@@ -31,6 +32,7 @@ from typing import Any
 
 import aiosqlite
 
+from app.kv import warm
 from app.kv.isolation import TagFor, tag_for
 
 log = logging.getLogger(__name__)
@@ -39,7 +41,26 @@ log = logging.getLogger(__name__)
 EVICT_POLICY_KEY = "kv_evict_policy"
 IDLE_RAM_KEY = "kv_idle_ram_min"
 IDLE_NVME_KEY = "kv_idle_nvme_h"
-POLICY_SETTING_KEYS = (EVICT_POLICY_KEY, IDLE_RAM_KEY, IDLE_NVME_KEY)
+#: Watermarks (percent of a tier): past ``*_high`` the daemon evicts in the background down
+#: to ``*_low``; high 100 turns it off for that tier. Defaults 90 and 80.
+RAM_HIGH_KEY = "kv_ram_high_pct"
+RAM_LOW_KEY = "kv_ram_low_pct"
+NVME_HIGH_KEY = "kv_nvme_high_pct"
+NVME_LOW_KEY = "kv_nvme_low_pct"
+DEFAULT_HIGH_PCT = 90
+DEFAULT_LOW_PCT = 80
+HIGH_PCT_BOUNDS = (50, 100)
+LOW_PCT_BOUNDS = (1, 99)
+POLICY_SETTING_KEYS = (
+    *warm.SETTING_KEYS,
+    EVICT_POLICY_KEY,
+    IDLE_RAM_KEY,
+    IDLE_NVME_KEY,
+    RAM_HIGH_KEY,
+    RAM_LOW_KEY,
+    NVME_HIGH_KEY,
+    NVME_LOW_KEY,
+)
 EVICT_POLICIES = ("lru", "fair")
 DEFAULT_EVICT_POLICY = "lru"
 DEFAULT_IDLE_RAM_MIN = 120
@@ -72,6 +93,17 @@ def _bounded(raw: str | None, bounds: tuple[int, int], default: int) -> int:
     except ValueError:
         return default
     return v if bounds[0] <= v <= bounds[1] else default
+
+
+def watermarks(runtime: Mapping[str, str], high_key: str, low_key: str) -> tuple[int, int]:
+    """``(high, low)`` of one tier from the runtime settings, a bad or missing value being the
+    default. A low mark not below the high one (a stored pair the PATCH would refuse) is
+    ten points under it, so the daemon is never sent a document it refuses."""
+    high = _bounded(runtime.get(high_key), HIGH_PCT_BOUNDS, DEFAULT_HIGH_PCT)
+    low = _bounded(runtime.get(low_key), LOW_PCT_BOUNDS, DEFAULT_LOW_PCT)
+    if high < 100 and low >= high:
+        low = max(LOW_PCT_BOUNDS[0], high - 10)
+    return high, low
 
 
 def _wire_int(v: Any) -> int:
@@ -127,10 +159,20 @@ async def build_policy(
                 "max_ram_pct": None if max_ram is None else _wire_int(max_ram),
                 "max_nvme_pct": None if max_nvme is None else _wire_int(max_nvme),
             }
+    ram_high, ram_low = watermarks(runtime, RAM_HIGH_KEY, RAM_LOW_KEY)
+    nvme_high, nvme_low = watermarks(runtime, NVME_HIGH_KEY, NVME_LOW_KEY)
+    wc = warm.parse_config(runtime)
     return {
+        "pin_max_pct": wc.pin_pct,
+        "pin_max_ttl_s": wc.max_ttl_min * 60,
+        "pin_floor_mb": wc.floor_mb if wc.enabled else 0,
         "mode": mode,
         "idle_ram_s": idle_ram * 60,
         "idle_nvme_s": idle_nvme * 3600,
+        "ram_high_pct": ram_high,
+        "ram_low_pct": ram_low,
+        "nvme_high_pct": nvme_high,
+        "nvme_low_pct": nvme_low,
         "owners": owners,
         "tenants": tenants,
     }
@@ -217,8 +259,8 @@ def _daemon_minor(sup: Any, client: Any, generation: int) -> int | None:
 
 
 def _network_key(app_state: Any) -> bytes | None:
-    key_obj = getattr(app_state, "cobs2_key", None)
-    nk = getattr(key_obj, "key", None) if key_obj is not None else None
+    key_obj = getattr(app_state, "kvsig_key", None)
+    nk = getattr(key_obj, "secret", None) if key_obj is not None else None
     return nk if isinstance(nk, bytes) else None
 
 
@@ -258,6 +300,7 @@ async def sync_daemon(app_state: Any) -> bool:
         now = sqlite_utc_now()
         async with open_db(app_state.settings.db_path) as db:
             runtime = await SettingsRepo(db).get_many(list(POLICY_SETTING_KEYS))
+            app_state.kv_warm = warm.parse_config(runtime)  # what the proxy and the hook read
             policy = await build_policy(db, runtime, nk or b"", now)
             tags = await retired_tags(db, tf, now)
         applied = await asyncio.to_thread(client.set_policy, policy)

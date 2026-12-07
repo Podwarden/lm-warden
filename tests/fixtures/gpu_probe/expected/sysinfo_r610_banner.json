@@ -1,0 +1,44 @@
+{
+  "system/info": {
+    "cpu": {
+      "model": "Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz",
+      "physical_cores": 4,
+      "threads": 8
+    },
+    "ram": {
+      "total_mb": 64300
+    },
+    "gpus": [
+      {
+        "index": 0,
+        "name": "NVIDIA RTX A4000",
+        "vram_total_mb": 16376,
+        "driver_version": "610.43.02",
+        "cuda_version": "13.3"
+      }
+    ],
+    "os": {
+      "name": "Ubuntu",
+      "version": "22.04.4 LTS (Jammy Jellyfish)",
+      "kernel": "5.15.0-91-generic"
+    },
+    "docker": {
+      "version": null,
+      "runtime": null,
+      "available": false
+    }
+  },
+  "system/gpus": [
+    {
+      "index": 0,
+      "name": "NVIDIA RTX A4000",
+      "vram_total_mb": 16376,
+      "driver_version": "610.43.02",
+      "cuda_version": "13.3"
+    }
+  ],
+  "health": {
+    "state": "unknown",
+    "error": null
+  }
+}

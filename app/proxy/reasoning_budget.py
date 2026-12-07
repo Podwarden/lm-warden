@@ -2,6 +2,8 @@
 
 Three layers, effective budget = min(every layer that is set). A request can only
 lower the budget, never exceed the key's or the model's; unset = no limit there.
+The key's layer is the admin's cap and the holder's own budget, the lower of the two
+(0073). A request that names no level gets the holder's default level, if set.
 
 What happens when the budget is spent is the *mode* (the key's if set, else the
 model's, default ``force_answer``):
@@ -135,6 +137,19 @@ def resolve(
     return Applied(best[0], mode, best[1])
 
 
+def key_budget(token: Any) -> int | None:
+    """The key's budget: the admin's cap and the holder's own (0073), whichever is lower."""
+    vals = [
+        v
+        for v in (
+            getattr(token, "reasoning_budget", None),
+            getattr(token, "holder_reasoning_budget", None),
+        )
+        if valid_budget(v)
+    ]
+    return min(vals) if vals else None
+
+
 def resolve_for_request(
     model: Any, token: Any, body: dict[str, Any], alias: Any = None
 ) -> Applied | None:
@@ -156,10 +171,17 @@ def resolve_for_request(
     if isinstance(params, dict) and "reasoning_effort" in params:
         apply_alias_params(probe, {"reasoning_effort": params["reasoning_effort"]})
     table = effort_table(getattr(model, "reasoning_effort_budgets", None))
+    asked = request_budget(probe, table)
+    if not probe:
+        # The holder's own level (0073) stands in for a request that names no level and no
+        # budget. Budget only: nothing is added to the body.
+        asked = request_budget(
+            {"reasoning_effort": getattr(token, "holder_reasoning_effort", None)}, table
+        )
     return resolve(
         model_budget=getattr(model, "reasoning_budget", None),
-        key_budget=getattr(token, "reasoning_budget", None),
-        request_budget=request_budget(probe, table),
+        key_budget=key_budget(token),
+        request_budget=asked,
         model_mode=getattr(model, "reasoning_budget_mode", None),
         key_mode=getattr(token, "reasoning_budget_mode", None),
     )

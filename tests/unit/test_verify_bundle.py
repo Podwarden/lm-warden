@@ -435,3 +435,50 @@ def test_bad_option_and_missing_entitlements_dir_exit_2(tmp_path: Path) -> None:
         )
         assert res.returncode == 2, (extra, res.returncode, res.stderr)
         assert "verify-bundle.sh:" in res.stderr or "usage" in res.stderr, res.stderr
+
+
+@needs_codesign
+def test_require_lmw_fails_without_the_front_door(tmp_path: Path) -> None:
+    # Task 8: the shell launches Contents/Resources/bin/lmw; a bundle without
+    # it (or without lmw-migrate) must not pass `--require-lmw`.
+    app, plain = _sign_then_verify(tmp_path)
+    assert plain.returncode == 0, plain.stderr
+    res = subprocess.run(
+        ["bash", str(_verify_bundle()), str(app), "--require-lmw"],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert res.returncode == 1, f"rc={res.returncode}\n{res.stdout}\n{res.stderr}"
+    assert (
+        "verify-bundle.sh: lmw missing or not Mach-O: LM Warden.app/Contents/Resources/bin/lmw"
+        in res.stderr
+    ), res.stderr
+
+
+@needs_codesign
+def test_require_lmw_passes_with_both_signed_without_entitlements(tmp_path: Path) -> None:
+    # sign-bundle.sh signs lmw and lmw-migrate like any other nested Mach-O:
+    # hardened runtime, no entitlements; verify-bundle.sh holds them to that.
+    app = _build_fixture_app(tmp_path)
+    bin_dir = app / "Contents" / "Resources" / "bin"
+    bin_dir.mkdir(parents=True)
+    for exe in ("lmw", "lmw-migrate"):
+        shutil.copy("/usr/bin/true", bin_dir / exe)
+    sig = _sign(app)
+    assert sig.returncode == 0, sig.stderr
+    assert "signed: LM Warden.app/Contents/Resources/bin/lmw" in sig.stdout
+    res = subprocess.run(
+        ["bash", str(_verify_bundle()), str(app), "--require-lmw"],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert res.returncode == 0, f"rc={res.returncode}\n{res.stdout}\n{res.stderr}"
+    assert "verify-bundle.sh: lmw and lmw-migrate present" in res.stdout
+    flags = subprocess.run(
+        ["codesign", "-dv", str(bin_dir / "lmw")], capture_output=True, text=True, check=False
+    ).stderr
+    assert re.search(r"flags=0x[0-9a-f]+\([^)]*runtime", flags), flags

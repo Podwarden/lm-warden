@@ -1,4 +1,4 @@
-# LM Warden KV store protocol, version 1, minor 6
+# LM Warden KV store protocol, version 1, minor 13
 
 The KV store daemon (`python -m lmw_kv.daemon`) keeps KV-cache blocks in a RAM tier
 (a shared-memory file) and an encrypted NVMe tier. Any inference engine can talk to
@@ -36,6 +36,55 @@ NVMe is not always faster than recomputing it on the GPU; the connector uses the
 load only what wins. Backward compatible both ways: an older daemon sends neither field
 (tier unknown: the connector loads the whole stored prefix, as before), and an older
 connector ignores them.
+
+Minor 7 adds the op `prefetch`: promote blocks from NVMe into RAM before a load asks for
+them. An adapter that wants it checks `minor >= 7`, or treats `unknown_op` like any failed
+call (fail open; a request is then loaded from NVMe when it needs the blocks, as before).
+
+Minor 8 adds the op `record_shadow` and `stats.shadow`: the connector's measurement of how
+many prompt tokens would have matched had sliding-window groups been stored at every chunk
+boundary. Optional like `prefetch`: an older daemon answers `unknown_op` and the connector
+stops sending it for 30 s at a time.
+
+Minor 9 adds the op `pin` and `stats.pins`: keep a conversation's stored blocks where they are
+for a while ("keep this conversation warm"), and the `set_policy` keys `pin_max_pct` and
+`pin_max_ttl_s`. Optional like `prefetch`.
+
+Minor 12 adds the `begin_saves` flag 8, a **speculative** block (`spec` in `begin_save`): the
+engine's per-chunk window snapshots, which only help if a later prompt shares part of this one. The
+daemon gives such a block a slot only from spare RAM (it evicts nothing for it and keeps the share a
+prefetch keeps free), never writes it to NVMe, drops it before any other block when room is needed
+and does not count that as a loss, except one a lookup matched in the last 30 s: the
+scheduler matched a request on it and its load is a step away, and dropping it would fail
+that load (a hybrid model then recomputes the whole request). A non-speculative save of the same key promotes it to an ordinary
+block, written to NVMe as usual. `stats.speculative` counts `saved`, `refused`, `dropped`,
+`promoted`, `loaded` (pinned by a load: the snapshot was used), `kept_matched` (times a
+matched one was passed over for that reason) and the `ram_blocks` held now. A daemon below minor 12 ignores the flag and stores the
+block as any other, which is what it did before.
+
+Minor 13 keeps one load-or-recompute cost model per model instead of one per daemon. `calib_sample`,
+`record_decision` and `record_hits` take an optional `owner` (the model id the engine registered its
+namespaces under); the `cost` on a `lookup_many` reply is the model of the first query's namespace.
+A call that names no owner goes to the one model the daemon serves when exactly one is registered,
+else to the shared model (minor 6's, still persisted as `calib.json`; each model's is
+`calib-<owner>.json` beside it). `stats.calibration` is the served model's (or the shared one), with
+`owner` and every model's under `by_owner`. A daemon below minor 13 ignores `owner`.
+
+Minor 11 adds `raw_bytes` on `register_ns` for slot-frame namespaces (a map group to the bytes the group
+would take uncompressed, informational) and `stats.compress.ram_pack`. An engine may register such a
+namespace with groups *smaller* than its raw blocks (RAM packing): the daemon just sees smaller slots.
+
+Minor 10 adds **slot-frame namespaces** and `compress` in `hello`. `register_ns` may carry
+`payload: "slot-frame-v1"`: the engine compresses a group on its GPU before it reaches host
+memory, so each group's slot (whose registered size is 16 bytes larger than the raw group)
+starts with a 16 byte header (`lmw_kv/slotframe.py`: magic, codec, transform, raw length,
+stored length, codec word) followed by the stored bytes. The daemon never decodes: it trims
+the unused tail when it writes the group to NVMe, runs none of its own codec on it, and
+accepts a promoted record shorter than the group when its header accounts for it. A daemon
+below minor 10 rejects nothing: it ignores `payload` and stores whole slots, which is correct
+but not smaller. `hello` also reports `compress`, the daemon's compression setting as asked
+(`zstd`, `nvcomp`; absent when `off`), which is how an engine learns to compress on its side.
+`stats.compress.engine_side` counts the groups seen this way.
 
 Minor 3 adds the op `reclaim_nvme` (and the reply fields `freed` and `nvme_used`). An
 adapter that needs it checks `minor >= 3`, or treats `unknown_op` like any failed call.
@@ -103,8 +152,11 @@ that starts unlinks any file left at `ram_path` before it sizes and creates its
 own, so each daemon run has a new inode. It never resizes or reuses a file that an
 engine from an earlier run may still map. An engine checks, after every transfer,
 that `ram_path` is still the inode it mapped (compare device and inode numbers). If
-it is not, the daemon restarted: the engine stops using the store until it restarts
-itself, and treats that transfer as failed.
+it is not, the daemon restarted: the engine treats that transfer as failed and stops
+using the store, then attaches again on its own: it retries (back-off from 1 s to 30 s)
+`hello`, `register_ns`, map and pin the new file, `register_ns` again, and resumes once
+all of it worked. Meanwhile every lookup, load and save is a miss or a skip, never an
+error. It waits for copies that still use the old mapping before it unmaps it.
 
 ## Concepts
 
@@ -404,6 +456,76 @@ Request: `loaded_ram`, `loaded_nvme`, `skipped_ram`, `skipped_nvme` (tokens), `w
 (string, optional). Reply: `{}`. Counts what the connector decided for one request (it
 sends it when something was skipped); `stats.calibration` shows the totals and the last 50.
 
+### `prefetch` (minor 7)
+Request: `ns`, `keys` (hex, in prefix order), `tenant` (16 bytes, optional). Reply: `queued`,
+the number of keys accepted. The call reads nothing from disk: the daemon promotes the keys
+that are on NVMe and not in RAM on background threads, in order, and stops at the first it
+cannot serve. A `begin_load` of such a key meanwhile waits for the promotion in flight (it
+does not read the record twice). It never evicts: a promotion takes a free slot only while
+at least a tenth of the pool's slots would stay free, and, under the `fair` policy, only
+below the tenant's `max_ram_pct`; otherwise the key is skipped and loads from NVMe when a
+request needs it. A staging namespace ignores it (reply `queued: 0`). The promoted block is
+charged to `tenant` as a load would charge it. `stats.prefetch` counts `queued`, `promoted`,
+`already_ram`, `refused_no_room` and `failed`.
+
+### `record_shadow` (minor 8)
+Request: `lookups`, `lookups_missed`, `matched_tokens`, `hypothetical_tokens`, `chunk_tokens`
+(integers, counts since the connector's last call) and `feature_on` (boolean). Reply: `{}`.
+Adds the counts to `stats.shadow`. The connector sends it at most every 5 s, and only for a
+model with sliding-window groups. `stats.shadow` is `{lookups, lookups_missed, matched_tokens,
+hypothetical_tokens, resumable_tokens_missed, chunk_tokens, feature_on}`, where
+`resumable_tokens_missed = hypothetical_tokens - matched_tokens`. Per lookup, in tokens past the
+GPU's own prefix: `matched` is what the store matched (window anchors gate it);
+`hypothetical` is how far the full-attention groups match, rounded down to a `chunk_tokens`
+boundary and never below `matched`. It assumes the window anchors are the only gate: for a model
+with state groups (GDN, Mamba) it is an upper bound. It is an estimate from the lookup alone, not
+a replay: it ignores the cost of the extra saves and whether the load would beat recomputing.
+
+### `pin` (minor 9)
+Request: `ns`, `keys` (hex, in prefix order, at most 16384), `tenant` (16 bytes, optional),
+`ttl_s` (number, 0 to 31 days; 0 releases the pins of these keys) and `preload` (boolean,
+default false). Reply: the counts `pinned` (blocks among the keys now pinned, new or
+extended), `ram` and `nvme` (how many of those are pinned in each tier), `missing` (keys from
+the first one that is not stored, or all of them for an unknown namespace), `refused` (keys from
+the first one a limit refused), `released`, `preload_queued`, and `tenant_ram_bytes`,
+`tenant_nvme_bytes`, `ram_bytes`, `nvme_bytes` (pinned bytes now).
+
+A pin keeps a block where it is. A block in RAM cannot be evicted while it is pinned (any
+policy, watermarks included) and is charged to `tenant` as a load would charge it. A block
+that is only on NVMe is not read: its segment goes last in the reclaim order (in `lru` and
+`fair` alike) but is never refused, so when nothing else can be freed it is reclaimed and its
+pin is forgotten. The expiry is the shorter of `ttl_s` and the policy's `pin_max_ttl_s`
+(default 3600 s); asking again extends a pin, never shortens it. `preload` also starts
+`prefetch` of the keys, which only uses free memory.
+
+The walk stops at the first key that is not stored or that a limit refuses, as a later block
+of a prefix is no use without its parent. The limits, per tier: all pins together hold at most
+`policy.pin_max_pct` percent of it (default 0, which refuses every pin), and each tenant at
+most its weighted part of that (the weights of the tenants the policy lists, of those holding
+pins and of the asker), bounded by its own `max_ram_pct` or `max_nvme_pct`. Another tenant's
+pins therefore cannot use up a tenant's part. Nothing is charged for the call itself;
+`stats.pins` has `max_pct`, `max_ttl_s`, the pinned bytes and blocks per tier and their limits,
+`tenants` (how many hold pins) and the counters `requests`, `pinned_blocks`, `extended`,
+`released`, `expired`, `refused_global`, `refused_tenant`, `refused_off` and `stale` (pins
+dropped because their block left by a path that ignores pins).
+
+### `stats.lookups` (minor 9)
+`{"queries", "queries_hit", "blocks_asked", "blocks_ram", "blocks_nvme", "blocks_untiered"}`,
+counted since the daemon started over every `lookup` and `lookup_many` query (a query is one
+namespace and one list of keys; the connector also sends one-key queries to probe for window and
+state snapshots, so these are rates of probing, not of requests). `blocks_ram` and `blocks_nvme`
+are the stored blocks found in each tier (`lookup_many`, minor 6 replies), `blocks_untiered`
+those the plain `lookup` found, and `blocks_asked` minus what was found is the misses.
+
+### `stats.compress` (minor 7)
+`{"codec", "blocks", "raw_record_bytes", "stored_record_bytes"}`: the codec the daemon writes
+NVMe blocks with (`"none"` in a build without a block codec plug-in, which is the only
+choice there) and what the blocks written with it took, against what they would have taken
+uncompressed. Compression is a property of the NVMe segment files, not of the wire: no op
+changes and RAM holds plain bytes. A build without a plug-in reads segments of format
+version 1 and treats a version 2 record as a miss. See `lmw_kv/format.py` and
+`lmw_kv/codec.py`.
+
 ### `pop_hits`
 Request: `tag`. Reply: `hits`: `{"ram_tokens", "nvme_tokens", "load_s"}`, or `{}` (an
 empty object) when nothing was recorded for `tag`. The tag is forgotten. A client tells
@@ -568,6 +690,19 @@ default), and keys the daemon does not know are ignored:
 - `mode`: `"lru"` (the default) or `"fair"`.
 - `idle_ram_s`, `idle_nvme_s`: seconds unused after which a block is idle and loses its
   protection; numbers above 0, default 7200 (2 hours) and 604800 (7 days).
+- `ram_high_pct`, `ram_low_pct`, `nvme_high_pct`, `nvme_low_pct` (minor 7): watermarks, an
+  integer 1 to 100, percent of the tier. When a tier's use passes its high mark the daemon
+  evicts in the background, one position (RAM) or one segment (NVMe) at a time in the
+  policy's own victim order, until use is at or below the low mark; a save then rarely
+  has to evict while it waits. A high mark of 100 is off (the default: eviction only when
+  room is needed). Given a high mark alone the low one is ten points under it; given
+  both, the low one must be below the high one. `stats.watermark` shows the marks and
+  what the passes did (`ram_passes`, `ram_evicted`, `nvme_passes`, `nvme_freed_bytes`).
+  Pinned blocks, blocks being saved and blocks waiting for their disk write are never
+  trimmed; a pass that finds nothing it may evict stops.
+- `pin_max_pct` (minor 9): an integer 0 to 50, the share of each tier that keep-warm pins
+  (`pin`) may hold in all; 0, the default, refuses every pin. `pin_max_ttl_s`: the longest
+  a pin lasts, a number above 0, default 3600.
 - `owners`: owner to weight (integer 1 to 100). A model's weight is the largest weight
   of its owners, default 1.
 - `tenants`: tenant (hex, 16 bytes) to `{"weight", "max_ram_pct", "max_nvme_pct"}`.
@@ -669,7 +804,7 @@ short or malformed `tiers` as "tier unknown" and a missing `cost` as the built-i
 ### `begin_saves` (op code 2)
 Payload: `u16` number of blocks, then per block: `ns`, `key`, `parent`, `pos` (32 bytes
 each), `tenant`, `scope_tag` (16 bytes each), `depth` (`i32`; -1: not given), flags (`u8`:
-1 `tenant` given, 2 `scope_tag` given, 4 `pos` given; a field not given is sent as zero
+1 `tenant` given, 2 `scope_tag` given, 4 `pos` given, 8 speculative (minor 12); a field not given is sent as zero
 bytes and means what a missing field means in `begin_save`), the scope's length (`u8`)
 and the scope (0 to 255 bytes).
 Reply: `offsets`, a list with one entry per block, in order: what `begin_save` answers

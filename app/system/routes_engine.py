@@ -176,8 +176,10 @@ async def get_kv_store(request: Request, _user: str = Depends(require_jwt)) -> d
     and ``daemon.ram_granted_bytes`` the pool it committed, smaller when ``/dev/shm`` or
     free memory did not fit (0: no RAM tier); both null until a daemon has answered.
     ``models`` maps a model id to its tier: ``state`` is ``on``, ``unavailable`` (the
-    daemon does not answer right now) or ``off_until_reload`` (the engine loaded before
-    the daemon was up, or the daemon restarted since; reload the model to get the tier
+    daemon does not answer right now), ``reattaching`` (the daemon restarted after the
+    engine loaded; the engine attaches to the new one by itself and the state turns back to
+    ``on``) or ``off_until_reload`` (the engine loaded before the daemon was up, or did not
+    reattach to a restarted daemon within three minutes; reload the model to get the tier
     back), with ``reason`` saying why. Each model also carries its ``kv_store`` (``ram``,
     ``ram+nvme`` or ``nvme``). ``daemon.staging`` is the daemon's ``stats.staging`` (the
     disk only tier's in-flight figures), or null when no daemon answers.

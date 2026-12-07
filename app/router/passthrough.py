@@ -35,7 +35,9 @@ HOP_BY_HOP: frozenset[str] = frozenset(
 # Never relayed to Anthropic, in addition to HOP_BY_HOP: the credentials are
 # supplied separately by the caller (upstream_credential_headers), the cookie
 # could carry the warden's own session, host/content-length are httpx's.
-_REQUEST_DROP = frozenset({"host", "content-length", "cookie", "authorization", "x-api-key"})
+_REQUEST_DROP = frozenset(
+    {"host", "content-length", "cookie", "authorization", "x-api-key", "x-lmw-chat-as"}
+)
 _LMWARDEN_PREFIX = "x-lmwarden-"
 
 # The warden sits behind a reverse proxy / CDN: its edge and client-identity

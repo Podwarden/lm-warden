@@ -140,4 +140,30 @@ final class HeadlessOptionsTests: XCTestCase {
             HeadlessOptions(pythonPath: "/new/python", applicationSupport: "/new/support")
         )
     }
+
+    /// `--lmw <abs>` and `--sql-dir <abs>` name the front door and the
+    /// migrations for a run outside the bundle (from .build/release); both are
+    /// optional and default to nil (the bundle's own).
+    func testLMWAndSQLDirFlags() throws {
+        let options = try HeadlessOptions.parse(
+            ["--headless", "--python", "/p", "--lmw", "/x/lmw", "--sql-dir", "/x/app/db/sql"]
+        )
+        XCTAssertEqual(
+            options,
+            HeadlessOptions(pythonPath: "/p", applicationSupport: nil, lmwPath: "/x/lmw", sqlDir: "/x/app/db/sql")
+        )
+        let bare = try HeadlessOptions.parse(["--headless", "--python", "/p"])
+        XCTAssertNil(bare?.lmwPath)
+        XCTAssertNil(bare?.sqlDir)
+    }
+
+    /// The new flags take absolute paths and a value, like the others.
+    func testLMWAndSQLDirFlagsValidated() {
+        XCTAssertThrowsError(try HeadlessOptions.parse(["--headless", "--python", "/p", "--lmw", "lmw"])) { error in
+            XCTAssertEqual(error as? HeadlessOptionsError, .relativePath("lmw"))
+        }
+        XCTAssertThrowsError(try HeadlessOptions.parse(["--headless", "--python", "/p", "--sql-dir"])) { error in
+            XCTAssertEqual(error as? HeadlessOptionsError, .missingValue("--sql-dir"))
+        }
+    }
 }

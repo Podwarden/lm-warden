@@ -63,7 +63,7 @@ def _for_viewer(
     if tok is None:
         return list(rows)
     owned = {r.id for r in rows} | live_own
-    ext = {r.cobs2_parent_req for r in rows if r.cobs2_parent_req} - owned
+    ext = {r.kvsig_parent_req for r in rows if r.kvsig_parent_req} - owned
     if ext:
         owned |= store.owned_ids(db, tok, ext)
     out = [own_lens(r, owned) for r in rows]
@@ -301,7 +301,7 @@ async def get_session(state: Any, viewer: ForestViewer, ref: ParsedRef) -> dict[
         reg = getattr(state, "request_registry", None)
         for o in reg.snapshot() if reg is not None else ():
             if o.id == ref.ref:
-                live = (o.token_id, getattr(o, "cobs2_session", None))
+                live = (o.token_id, getattr(o, "kvsig_session", None))
                 break
     live_own = _live_own(state, viewer)
 
@@ -311,7 +311,7 @@ async def get_session(state: Any, viewer: ForestViewer, ref: ParsedRef) -> dict[
             if ref.kind == "request":
                 row = store.request_row(db, ref.ref)
                 if row is not None:
-                    token_id, sess, anchor = row.token_id, row.cobs2_session, row.id
+                    token_id, sess, anchor = row.token_id, row.kvsig_session, row.id
                 elif live is not None and live[1]:
                     token_id, sess = live
                     if not _visible(viewer, token_id):
@@ -371,19 +371,19 @@ async def get_request(
             row = _for_viewer(db, state, viewer, [row], live_own)[0]
             sid = None
             turn = 1
-            if row.cobs2_session:
+            if row.kvsig_session:
                 got = _session_rows(
-                    db, secret, row.token_id, row.cobs2_session, anchor=row.id, seg=None
+                    db, secret, row.token_id, row.kvsig_session, anchor=row.id, seg=None
                 )
                 if got is not None:
                     sid = got[2]
-                    same = [r for r in got[0] if r.cobs2_conv == row.cobs2_conv]
+                    same = [r for r in got[0] if r.kvsig_conv == row.kvsig_conv]
                     turn = next((i + 1 for i, r in enumerate(same) if r.id == row.id), 1)
         out = turn_json(
             row,
-            conversation_id=row.cobs2_conv,
+            conversation_id=row.kvsig_conv,
             turn=turn,
-            lineage_unknown=row.cobs2_edge is None and row.cobs2_node is None,
+            lineage_unknown=row.kvsig_edge is None and row.kvsig_node is None,
             side_call=False,
         )
         out["session_id"] = sid

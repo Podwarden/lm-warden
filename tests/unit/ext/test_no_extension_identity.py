@@ -38,6 +38,8 @@ from tests.conftest import FakeEntryPoint, jwt_login, seed_admin_user
 BASELINE = Path(__file__).parent / "route_table_baseline.json"
 EXPECTED_ADDED = {
     ("GET", "/api/edition"),
+    ("POST", "/api/kv/warm"),
+    ("GET", "/api/kv/metrics"),
     # Update check (spec 2026-11-20).
     ("GET", "/api/system/update-status"),
     ("POST", "/api/system/update-status/dismiss"),
@@ -55,6 +57,9 @@ EXPECTED_ADDED = {
     ("DELETE", "/api/admin/prices/override"),
     ("POST", "/api/admin/prices/refresh"),
     ("PUT", "/api/admin/prices/settings"),
+    # Environment settings (Settings > Environment, connector tuning).
+    ("GET", "/api/settings/env"),
+    ("PATCH", "/api/settings/env"),
 }
 
 NONDETERMINISTIC_HEADERS = {"date", "set-cookie", "x-request-id", "content-length"}

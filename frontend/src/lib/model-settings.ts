@@ -45,6 +45,8 @@ export const PATCHABLE_KEYS = [
   // the store (live, pushed to the store at once). vLLM only.
   "kv_store",
   "kv_store_weight",
+  // #363: prompt shaping for cache reuse (true = on); proxy-side, live, no reload.
+  "prompt_shaping",
   // #343: which bundled vLLM install runs this model (null = the default one).
   // vLLM only; applies on the next load.
   "engine_vllm_version",
@@ -116,6 +118,8 @@ export interface ModelSettings {
   // (the try-stack path), not a bundled install, and this page leaves it alone.
   engine_channel?: string | null;
   engine_vllm_version?: string | null;
+  // #363. Optional on the wire: an older server omits it, which reads as on.
+  prompt_shaping?: boolean | number;
 }
 
 /** The three tri-state capability flags (true / false / null = auto). */
@@ -124,7 +128,7 @@ export type TristateKey = (typeof TRISTATE_KEYS)[number];
 
 export type Draft = Omit<
   Pick<ModelSettings, PatchableKey>,
-  TristateKey | "data_parallel_size" | "dp_affinity_enabled" | "dp_spill_threshold" | "thinking_policy" | "reasoning_budget" | "reasoning_budget_mode" | "kv_store" | "kv_store_weight" | "engine_vllm_version"
+  TristateKey | "data_parallel_size" | "dp_affinity_enabled" | "dp_spill_threshold" | "thinking_policy" | "reasoning_budget" | "reasoning_budget_mode" | "kv_store" | "kv_store_weight" | "engine_vllm_version" | "prompt_shaping"
 > & {
   [K in TristateKey]: boolean | null;
 } & {
@@ -137,6 +141,7 @@ export type Draft = Omit<
   kv_store: "off" | "ram" | "ram+nvme" | "nvme";
   kv_store_weight: number;
   engine_vllm_version: string | null;
+  prompt_shaping: boolean;
 };
 
 /**
@@ -152,6 +157,7 @@ export const LOADED_EDITABLE_KEYS: readonly string[] = [
   "reasoning_budget",
   "reasoning_budget_mode",
   "kv_store_weight",
+  "prompt_shaping",
 ];
 
 /** Normalise a raw tri-state column (null / 0 / 1 / bool) to `boolean | null`. */
@@ -187,6 +193,7 @@ export function snapshotToDraft(s: ModelSettings): Draft {
     kv_store: s.kv_store ?? "off",
     kv_store_weight: s.kv_store_weight ?? 1,
     engine_vllm_version: s.engine_vllm_version ?? null,
+    prompt_shaping: s.prompt_shaping === undefined ? true : Boolean(s.prompt_shaping),
   };
 }
 

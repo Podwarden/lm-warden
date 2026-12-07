@@ -369,3 +369,84 @@ def test_a_minor_5_daemon_reply_reads_as_tier_unknown(monkeypatch: pytest.Monkey
 def test_an_old_connector_still_reads_a_minor_6_reply(running: Running) -> None:
     got = _client(running).lookup_many([(b"\x01" * 32, [b"\x02" * 32])])
     assert list(got or []) == [0] and isinstance(got, list)  # a list of ints, as ever
+
+
+class CountingClient(TierClient):
+    def __init__(self, *a: Any, **kw: Any) -> None:
+        super().__init__(*a, **kw)
+        self.lookups = 0
+
+    def lookup_many(self, queries: Sequence[tuple[bytes, Sequence[bytes]]]) -> calib.TieredCounts:
+        self.lookups += 1
+        return super().lookup_many(queries)
+
+
+def test_asking_again_within_the_reuse_window_does_not_ask_the_daemon(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    toks = list(range(500 * BS + 3))
+    keys = _keys(len(toks))
+    fc = CountingClient(ram=set(keys[:500]))
+    fc.stored.update((ATTN_NS, k) for k in keys[:500])
+    s = _sched(fc, policy="calibrated")
+    first = s.match("r", toks, {}, 0)
+    n = fc.lookups
+    assert s.match("r", toks, {}, 0) == first  # vLLM asks again on the next step
+    assert fc.lookups == n
+    monkeypatch.setattr(cl, "RESOLVE_REUSE_S", 0.0)
+    assert s.match("r", toks, {}, 0) == first
+    assert fc.lookups > n  # past the window it looks again
+
+
+def test_every_eighth_skipped_nvme_load_is_taken_to_measure_the_disk_again() -> None:
+    fc, toks = _setup(stored_blocks=3000, ram_blocks=1000)  # NVMe tail is "too slow"
+    s = _sched(fc, policy="calibrated")
+    got = [s.match(f"r{i}", toks, {}, 0) for i in range(cl.EXPLORE_EVERY * 2)]
+    full = [i for i, g in enumerate(got) if g == (12000, True)]
+    assert full == [cl.EXPLORE_EVERY - 1, 2 * cl.EXPLORE_EVERY - 1]
+    assert all(g == (4000, True) for i, g in enumerate(got) if i not in full)
+    # the exploring loads skip nothing, so only the others are reported as skips
+    assert len(fc.decisions) == 2 * cl.EXPLORE_EVERY - 2
+
+
+# ---- minor 13: one cost model per model -------------------------------------------
+
+
+def _fit(c: Client, slope: float, owner: str = "") -> None:
+    for i in range(10):
+        t = 2000 + 4000 * i
+        assert c.record_compute(t, 0.05 + slope * t, owner=owner) is True
+
+
+def test_each_model_learns_and_reads_its_own_cost_lines(running: Running) -> None:
+    """Two models on one daemon: one model's speed never steers the other's decisions."""
+    from dataclasses import replace
+
+    c = _client(running)
+    ink = c.register_ns(NS, test_daemon.GROUPS, owner="ink")
+    qwen = c.register_ns(replace(NS, model_repo="org/other"), test_daemon.GROUPS, owner="qwen")
+    assert ink is not None and qwen is not None and ink != qwen
+    _fit(c, 3e-4, owner="ink")
+    _fit(c, 1e-4, owner="qwen")
+    li = c.lookup_many([(ink, [_k("x")])]).lines  # type: ignore[union-attr]
+    lq = c.lookup_many([(qwen, [_k("x")])]).lines  # type: ignore[union-attr]
+    assert li is not None and li["compute"].b == pytest.approx(3e-4, rel=0.01)
+    assert lq is not None and lq["compute"].b == pytest.approx(1e-4, rel=0.01)
+    c.record_hits("t", 5000, 0, 0.3, owner="qwen")
+    by = c.stats()["calibration"]["by_owner"]
+    assert by["qwen"]["tiers"]["ram"]["samples"] == 1 and by["ink"]["tiers"]["ram"]["samples"] == 0
+    # two models live: a sample that names none goes to the shared model only
+    assert c.record_compute(5000, 2.0) is True
+    by = c.stats()["calibration"]["by_owner"]
+    assert by[""]["tiers"]["compute"]["samples"] == 1
+    assert by["ink"]["tiers"]["compute"]["samples"] == 10
+
+
+def test_with_one_model_served_an_older_clients_samples_reach_its_line(running: Running) -> None:
+    c = _client(running)
+    ns = c.register_ns(NS, test_daemon.GROUPS, owner="ink")
+    assert ns is not None
+    _fit(c, 3e-4)  # no owner named (an older LM Warden)
+    cal = c.stats()["calibration"]
+    assert cal["owner"] == "ink" and cal["tiers"]["compute"]["fitted"]
+    assert cal["by_owner"][""]["tiers"]["compute"]["samples"] == 0

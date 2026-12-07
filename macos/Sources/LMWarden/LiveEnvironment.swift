@@ -3,7 +3,7 @@
 //
 // `AppEnvironment.live` is the single place that picks the real dependencies:
 // the system Keychain, a loopback PortSelector, `SystemProcessLauncher` with a
-// `HealthProbe` on the port the spec passes to uvicorn, and `livePrepare`
+// `HealthProbe` on the port the spec has lmw listen on, and `livePrepare`
 // (AppPaths.prepare + the models-dir markers). Everything is injectable so a
 // test can observe the wiring without touching the real Keychain, binding a
 // real port, or launching a real process.
@@ -20,6 +20,8 @@ extension AppEnvironment {
     /// supervisor's first health poll is observable without a run loop.
     static func live(
         pythonPath: String,
+        lmwPath: String,
+        sqlDir: String,
         applicationSupport: String = AppPaths.defaultApplicationSupport(),
         processInfo: ProcessInfo = .processInfo,
         excludeModelsFromBackup: Bool = true,
@@ -28,6 +30,8 @@ extension AppEnvironment {
     ) -> AppEnvironment {
         AppEnvironment(
             pythonPath: pythonPath,
+            lmwPath: lmwPath,
+            sqlDir: sqlDir,
             applicationSupport: applicationSupport,
             parentPID: processInfo.processIdentifier,
             baseEnvironment: processInfo.environment,
@@ -53,19 +57,16 @@ extension AppEnvironment {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
-    /// The uvicorn port the spec was built with: the integer following the
-    /// first "--port" argument. Nil when the flag is absent, is the last
-    /// argument, or its value is not an integer.
+    /// The port lmw listens on, the one the shell probes: the integer after
+    /// the last ":" of the spec's VW_LISTEN. Nil when VW_LISTEN is absent,
+    /// has no ":", or its port is not an integer. The argv is never read (the
+    /// Python app's own port is lmw's choice, not the shell's).
     static func port(of spec: ServerLaunchSpec) -> Int? {
-        let args = spec.arguments
-        guard let flagIndex = args.firstIndex(of: "--port") else {
+        guard let listen = spec.environment["VW_LISTEN"],
+              let colon = listen.lastIndex(of: ":") else {
             return nil
         }
-        let valueIndex = flagIndex + 1
-        guard valueIndex < args.count else {
-            return nil
-        }
-        return Int(args[valueIndex])
+        return Int(listen[listen.index(after: colon)...])
     }
 
     /// The one-argument convenience wrapper: the models dir is excluded from

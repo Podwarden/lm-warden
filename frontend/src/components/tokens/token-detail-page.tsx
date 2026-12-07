@@ -431,7 +431,17 @@ export function TokenDetailPage({ id }: { id: string }) {
   async function onSaveKv(p: KvPatch): Promise<string | null> {
     const err = await patch({ ...p });
     if (!err) {
-      toast.show(p.kv_isolation === "isolated" ? "Cache isolated" : p.kv_isolation === "sharing" ? "Cache shared" : "Cache caps saved");
+      toast.show(
+        p.kv_isolation === "isolated"
+          ? "Cache isolated"
+          : p.kv_isolation === "sharing"
+            ? "Cache shared"
+            : p.prompt_shaping_off !== undefined
+              ? p.prompt_shaping_off
+                ? "Prompt shaping off"
+                : "Prompt shaping on"
+              : "Cache caps saved",
+      );
       mutateKv().catch(() => {});
     }
     return err;

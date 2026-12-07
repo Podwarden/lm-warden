@@ -33,7 +33,12 @@ afterEach(() => {
 });
 
 function page(resp: KvLive | ((after: string | null) => KvLive), pollMs = 5000) {
-  const fetchLive = vi.fn(async (after: string | null) => (typeof resp === 'function' ? resp(after) : resp));
+  // The answer lands on a later task, as it does over a network, so a test that waits on the loading
+  // screen instead of the data fails every time rather than only under CPU contention in CI.
+  const fetchLive = vi.fn(async (after: string | null) => {
+    await new Promise((r) => setTimeout(r, 10));
+    return typeof resp === 'function' ? resp(after) : resp;
+  });
   render(<KvLiveView fetchLive={fetchLive} pollMs={pollMs} clock={() => 1_010_000} />);
   return fetchLive;
 }
@@ -41,7 +46,7 @@ function page(resp: KvLive | ((after: string | null) => KvLive), pollMs = 5000) 
 describe('KV Cache Store page', () => {
   it('shows one wheel canvas, the controls, the tier figures and the one-line exactness note', async () => {
     page(live({ events: [event({ request_id: 'old', started: 900, first_token: 904, ended: 909 })] }));
-    await screen.findByTestId('kv-wheel');
+    await screen.findByTestId('kv-running-count'); // the wheel testid is also on the loading screen
     expect(screen.getByRole('heading', { level: 1, name: /KV Cache Store/ })).toBeInTheDocument();
     expect(document.querySelectorAll('canvas')).toHaveLength(1);
     expect(screen.getByRole('img', { name: /KV cache wheel: GPU pool .* of 316k tokens, 0 of 8 requests running/ })).toBeInTheDocument();
@@ -301,11 +306,15 @@ describe('the Requests card on a quiet server', () => {
 
 describe('collapsed corner cards', () => {
   const root = () => screen.getByTestId('kv-live');
+  // 'kv-wheel' is also the testid of the loading placeholder, so it is there before the first fetch resolves;
+  // 'kv-live' exists only once the data has rendered the cards.
+  // kv-live and kv-wheel are also on the loading screen; kv-running-count only renders with data.
+  const loaded = () => screen.findByTestId('kv-running-count');
   const store = () => window.localStorage.getItem('lmw.kvstore.collapsed');
 
   it('expanded by default: the legend, Requests and the whole totals card are there; the way back is not offered yet', async () => {
     page(live());
-    await screen.findByTestId('kv-wheel');
+    await loaded();
     expect(root()).toHaveAttribute('data-collapsed', 'false');
     expect(screen.getByRole('region', { name: 'Tiers' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Requests' })).toBeInTheDocument();
@@ -317,7 +326,8 @@ describe('collapsed corner cards', () => {
 
   it('clicking the legend card collapses; the bar and the "i" button expand again; each choice is remembered', async () => {
     page(live());
-    fireEvent.click(await screen.findByRole('region', { name: 'Tiers' }));
+    await loaded();
+    fireEvent.click(screen.getByRole('region', { name: 'Tiers' }));
     expect(root()).toHaveAttribute('data-collapsed', 'true');
     expect(store()).toBe('1');
     // the totals card is now only its bar, a real button: Enter/Space on a button click it
@@ -335,7 +345,7 @@ describe('collapsed corner cards', () => {
 
   it('the legend button does not toggle twice (its click does not reach the card)', async () => {
     page(live());
-    await screen.findByTestId('kv-wheel');
+    await loaded();
     fireEvent.click(screen.getAllByRole('button', { name: 'Hide details' })[0]);
     expect(root()).toHaveAttribute('data-collapsed', 'true');
   });
@@ -343,14 +353,14 @@ describe('collapsed corner cards', () => {
   it('remembers the choice per viewer, and a broken storage means expanded without a failure', async () => {
     window.localStorage.setItem('lmw.kvstore.collapsed', '1');
     page(live());
-    await screen.findByTestId('kv-wheel');
+    await loaded();
     await waitFor(() => expect(root()).toHaveAttribute('data-collapsed', 'true'));
     cleanup();
     const real = Object.getOwnPropertyDescriptor(window, 'localStorage')!;
     Object.defineProperty(window, 'localStorage', { value: { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } }, configurable: true });
     try {
       page(live());
-      await screen.findByTestId('kv-wheel');
+      await loaded();
       expect(root()).toHaveAttribute('data-collapsed', 'false');
       fireEvent.click(screen.getByRole('region', { name: 'Tiers' }));
       expect(root()).toHaveAttribute('data-collapsed', 'true'); // works for this visit even though it cannot be remembered

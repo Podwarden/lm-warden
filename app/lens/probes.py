@@ -1,7 +1,7 @@
 """Prompt Lens probes: text-free digests of messages, lines and tools.
 
 Everything here is a pure function of its inputs and returns keyed hashes
-(8 bytes, under the cobs2 network key) or codes. No prompt text is kept or
+(8 bytes, under the network key) or codes. No prompt text is kept or
 returned (A-3, A-10).
 """
 
@@ -12,9 +12,11 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
-from app.cobs2.canonical import _canon_message, _content_parts, canon_json, loose_message
-from app.cobs2.ids import _h
-from app.cobs2.keys import NetworkKey
+import kvsig
+
+from app.kvsig_layer.canonical import canon_message, loose_message
+from app.kvsig_layer.ids import keyed_digest
+from app.kvsig_layer.keys import NetworkKey
 from app.lens.schema_lint import MAX_TOOLS
 from app.proxy.forest_fields import hkey
 
@@ -41,8 +43,8 @@ VOLATILE_CLASSES = frozenset(
 
 
 def _d8(key: NetworkKey, label: bytes, salt: bytes, payload: bytes) -> bytes:
-    """8 bytes of ``_h`` (after its epoch byte)."""
-    return _h(key, label, salt, payload)[1:9]
+    """8 bytes of LM Warden's own keyed digest (not a kvsig id)."""
+    return keyed_digest(key, label, salt, payload)[:8]
 
 
 def _map_parts(parts: list[dict[str, Any]], fn: Any) -> list[dict[str, Any]]:
@@ -76,12 +78,22 @@ def message_probes(
     msg: dict[str, Any], key: NetworkKey, salt: bytes
 ) -> tuple[bytes, bytes, bytes, bytes]:
     """Four 8-byte digests of one chat message, in ``PROBE_ORDER``: the loose
-    form, without reasoning, without media, and with whitespace collapsed."""
-    c = _canon_message(msg, {})
+    form, without reasoning, without media, and with whitespace collapsed.
+    Raises ``ValueError`` when the message cannot be canonicalised."""
+    c = canon_message(msg)
+    if c is None:
+        raise ValueError("message has no canonical form")
+    return message_probes_canon(c, key, salt)
+
+
+def message_probes_canon(
+    c: dict[str, Any], key: NetworkKey, salt: bytes
+) -> tuple[bytes, bytes, bytes, bytes]:
+    """``message_probes`` over a message already in kvsig's canonical form."""
     role, parts = c["role"], c["parts"]
 
     def dig(label: bytes, body: Any) -> bytes:
-        return _d8(key, label, salt, canon_json(body))
+        return _d8(key, label, salt, kvsig.encode(body))
 
     return (
         dig(b"lens-noise", loose_message(c)),
@@ -183,18 +195,22 @@ def tool_def_hashes(
     cap bounds the memory a body can pin)."""
     if len(canon_tools) > MAX_TOOLS:
         return None
-    return PackedDigests(b"".join(_d8(key, b"lens-tool", salt, canon_json(t)) for t in canon_tools))
+    return PackedDigests(
+        b"".join(_d8(key, b"lens-tool", salt, kvsig.encode(t)) for t in canon_tools)
+    )
 
 
 def content_hash(content: Any, key: NetworkKey, salt: bytes) -> bytes:
     """8-byte digest of a tool result's content (no ``tool_call_id``)."""
-    return result_hash(_content_parts(content), key, salt)
+    m = canon_message({"role": "tool", "content": content})
+    parts = m["parts"][0]["parts"] if m is not None and m["parts"] else []
+    return result_hash(parts, key, salt)
 
 
 def result_hash(parts: list[dict[str, Any]], key: NetworkKey, salt: bytes) -> bytes:
     """``content_hash`` from the canonical parts a ``tool_result`` part holds
     (``canonicalize`` already made them from the content)."""
-    return _d8(key, b"lens-res", salt, canon_json(parts))
+    return _d8(key, b"lens-res", salt, kvsig.encode(parts))
 
 
 def args8(arguments: str | None, secret: str) -> str:

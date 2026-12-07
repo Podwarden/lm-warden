@@ -479,7 +479,7 @@ async def test_a_slow_stats_reply_never_nulls_the_tiers_of_turns_finishing_meanw
 
 def _routes(client, tmp_data_dir, reply: Any = "stats"):
     db_path, plaintext, admin = _ready_key(client, tmp_data_dir)
-    nk = client.app.state.cobs2_key.key
+    nk = client.app.state.kvsig_key.secret
     stats = _stats(nk) if reply == "stats" else reply
     client.app.state.kv_store = _Sup(_Client(stats) if stats is not None else None)
     _seed_history(db_path, time.time())

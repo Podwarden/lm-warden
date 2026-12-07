@@ -30,6 +30,7 @@ def test_200_concurrent_requests_under_a_held_write_lock_lose_nothing(
     # The background flush must actually run into the lock: a short busy wait
     # turns the held lock into "database is locked" well inside the hold, and
     # the ledger's busy hook (which logs the I1 retry warning) is the signal.
+    prod_busy_timeout_ms = ledger_mod.LEDGER_BUSY_TIMEOUT_MS
     monkeypatch.setattr(ledger_mod, "LEDGER_BUSY_TIMEOUT_MS", 50)
     busy_hit = threading.Event()
     real_note_busy = ledger._note_busy
@@ -76,7 +77,15 @@ def test_200_concurrent_requests_under_a_held_write_lock_lose_nothing(
         release.set()
         holder.join()
 
-    # flush() never raises; with the lock gone one call lands everything.
+    # flush() never raises; with the lock gone one call lands everything --
+    # given the production lock wait back. The 50 ms wait above only exists to
+    # make the flush hit the lock DURING the hold. The ledger is not the only
+    # writer queued on that lock: the request-history writer records these
+    # same 200 requests, busy-waits through the hold (2 s timeout) and often
+    # takes the lock the instant it is released. A 50 ms ledger wait then
+    # loses to that write and the flush defers (nothing lost; the loop would
+    # retry), which made this assertion flaky under CI load.
+    monkeypatch.setattr(ledger_mod, "LEDGER_BUSY_TIMEOUT_MS", prod_busy_timeout_ms)
     flush_ledger(client)
     assert ledger_pending_settled(client) is False
 

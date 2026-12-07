@@ -75,3 +75,35 @@ def apply_thinking_on(body_json: dict[str, Any]) -> bool:
     kwargs["enable_thinking"] = True
     body_json["chat_template_kwargs"] = kwargs
     return True
+
+
+def is_inkling_repo(hf_repo: str | None) -> bool:
+    """Whether a model row is an Inkling model.
+
+    The row has no architecture or model-type column, so this matches ``hf_repo``
+    containing "inkling", case-insensitively.
+    """
+    return isinstance(hf_repo, str) and "inkling" in hf_repo.lower()
+
+
+def apply_inkling_reasoning_effort(body_json: dict[str, Any], hf_repo: str | None) -> bool:
+    """Map ``enable_thinking=false`` to ``reasoning_effort="none"`` for Inkling.
+
+    Inkling has no thinking switch of its own: its template reads
+    ``reasoning_effort``. When the target is an Inkling model, the body carries
+    ``chat_template_kwargs.enable_thinking`` False and no ``reasoning_effort``
+    (absent or None), set ``reasoning_effort`` to ``"none"``. An explicit effort
+    is never overridden. Only bodies with a ``messages`` list are touched.
+    Returns True when the body was changed.
+    """
+    if not is_inkling_repo(hf_repo):
+        return False
+    if not isinstance(body_json, dict) or not isinstance(body_json.get("messages"), list):
+        return False
+    kwargs = body_json.get("chat_template_kwargs")
+    if not isinstance(kwargs, dict):
+        return False
+    if kwargs.get("enable_thinking") is not False or kwargs.get("reasoning_effort") is not None:
+        return False
+    kwargs["reasoning_effort"] = "none"
+    return True

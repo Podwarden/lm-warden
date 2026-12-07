@@ -1,0 +1,23 @@
+{
+  "profile": "apple",
+  "probe_mode": "auto",
+  "nvml": null,
+  "commands": {
+    "sysctl -n hw.memsize": {
+      "stdout": "17179869184\n",
+      "stderr": "",
+      "exit": 0
+    }
+  },
+  "files": {},
+  "uname": {
+    "system": "Darwin",
+    "release": "24.1.0"
+  },
+  "metal_ceiling": null,
+  "calls": [
+    "gpu/snapshot",
+    "gpu/gpus",
+    "apple/capacity"
+  ]
+}

@@ -469,3 +469,11 @@ def test_missing_model_field_is_still_400(served, client):
         "/v1/chat/completions", headers={"Authorization": f"Bearer {t}"}, json={"messages": []}
     )
     assert r.status_code == 400
+
+
+@pytest.mark.parametrize("route", OPENAI_ROUTES, ids=lambda r: r[0])
+def test_refusal_carries_the_shaping_header(served, client, route):
+    t = _seed(served, [("m1", "qwen3.8-flash-next-q2-0", "loaded")])["tok1"]
+    r = _post(client, t, route, "qwen3.8-27b")
+    assert r.status_code == 404
+    assert r.headers["X-LMW-Prompt-Shaping"] == "none"

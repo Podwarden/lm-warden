@@ -13,7 +13,7 @@ import pytest
 
 from app.runtime.supervisor import EnginePinUnsupported, Supervisor
 
-PRESENT_ID = "0.34.0rc1.dev1202-pr69165"
+PRESENT_ID = "0.34.1rc1.dev248-g8c102bebd"
 
 
 class _Settings:

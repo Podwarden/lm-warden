@@ -326,7 +326,7 @@ def _retired_tags(db_path: Path) -> list[str]:
 
 
 def _app_tag(client, tenant: str, epoch: int) -> bytes:
-    return kv_iso.tag_for(client.app.state.cobs2_key.key)(tenant, epoch)
+    return kv_iso.tag_for(client.app.state.kvsig_key.secret)(tenant, epoch)
 
 
 @pytest.fixture
@@ -434,7 +434,7 @@ def test_each_kv_change_reaches_the_very_next_v1_request(tmp_data_dir, client, p
     tokenizer.count = AsyncMock(side_effect=lambda repo, text, *, fallback_repo=None: len(text))
     client.app.state.tokenizers = tokenizer
     _kv_on(client, tmp_data_dir)
-    nk = client.app.state.cobs2_key.key
+    nk = client.app.state.kvsig_key.secret
     key = {"Authorization": f"Bearer {plaintext}"}
     body = {"model": "qwen", "messages": [{"role": "user", "content": "hi"}], "cache_salt": "s"}
 
@@ -706,7 +706,7 @@ def test_admin_patch_finishes_the_kv_change_when_a_later_write_fails(
 def test_a_retire_skipped_for_want_of_the_network_key_warns_once(tmp_data_dir, client, caplog):
     db_path, _plain, admin = _ready(client, tmp_data_dir)
     client.patch("/api/tokens/tok1", json={"kv_isolation": "isolated"}, headers=admin)
-    client.app.state.cobs2_key = None
+    client.app.state.kvsig_key = None
     with caplog.at_level("WARNING", logger="app.db.repos.tokens"):
         r = client.post("/api/tokens/tok1/kv-reset", headers=admin)
     assert r.status_code == 200, r.text

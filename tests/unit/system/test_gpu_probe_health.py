@@ -135,7 +135,7 @@ async def test_recovery_is_logged_and_clears_the_error(fake_smi, caplog):
     h = gpu_probe_health()
     assert h.state == "ok" and h.error is None
     assert h.since is not None and since_failing is not None and h.since > since_failing
-    assert _warnings(caplog) == ["GPU telemetry restored: nvidia-smi is answering again"]
+    assert _warnings(caplog) == ["GPU telemetry restored: the GPU probe is answering again"]
 
 
 async def test_steady_success_does_not_log(fake_smi, caplog):

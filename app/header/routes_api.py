@@ -62,7 +62,7 @@ from fastapi.responses import StreamingResponse
 from app.auth.stream_guard import guard_stream
 from app.db.database import open_db
 from app.models.routes_logs import require_sse_ticket
-from app.system.routes_gpus import _ProbeCache
+from app.system.routes_gpus import _ProbeCache, probe_cache
 from app.utils.sse import sse_headers
 
 router = APIRouter(prefix="/api/header", tags=["header"])
@@ -91,16 +91,11 @@ KEEPALIVE_INTERVAL_S: float = 15.0
 def _get_cache(request: Request) -> _ProbeCache:
     """Reuse the same probe cache as ``/api/system/gpus``.
 
-    The cache lives on ``app.state.gpu_probe_cache`` (lazy-init in
-    ``app/system/routes_gpus._get_cache``). We avoid importing the
-    private helper directly so a future relocation of the cache owner
-    doesn't break this module silently.
+    The cache lives on ``app.state.gpu_probe_cache``, made on first use by
+    ``app/system/routes_gpus.probe_cache``, the one accessor every reader
+    shares.
     """
-    cache = getattr(request.app.state, "gpu_probe_cache", None)
-    if cache is None:
-        cache = _ProbeCache()
-        request.app.state.gpu_probe_cache = cache
-    return cache
+    return probe_cache(request.app.state)
 
 
 async def _active_models(

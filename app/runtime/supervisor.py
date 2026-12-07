@@ -28,6 +28,7 @@ from app.runtime.engine.local_subprocess import LocalSubprocessDriver
 from app.runtime.gpu_ownership import GpuOwnership
 from app.runtime.kv_store import (
     DEFAULT_NVME_CAP_GB,
+    REATTACH_WINDOW_S,
     KvRevisionUnresolved,
     check_kv_driver,
     kv_enabled,
@@ -130,6 +131,13 @@ class Supervisor:
         on_restart = getattr(kv_store, "on_restart", None)
         if callable(on_restart):
             on_restart(self._kv_daemon_restarted)
+        set_running = getattr(kv_store, "set_running_workers_probe", None)
+        if callable(set_running):
+            set_running(self._kv_running_workers)
+        set_attached = getattr(kv_store, "set_attached_probe", None)
+        if callable(set_attached):
+            # The daemon stays up while an engine loaded with a working tier still runs.
+            set_attached(self._kv_engine_attached)
         # The engine port pool (verified finding #3). Once load() registers an engine, the
         # supervisor owns its port and returns it on every way the engine goes away: unload
         # (including a force-unload mid-spawn) and exit. Callers release only a port that never
@@ -427,11 +435,14 @@ class Supervisor:
     def kv_tier(self, model_id: str) -> dict[str, Any] | None:
         """The KV tier of a running engine whose row has kv_store on, else None.
 
-        ``state`` is ``on``, ``unavailable`` (the daemon does not answer right now; a
-        daemon that is restarted turns this into ``off_until_reload``) or
-        ``off_until_reload`` (the engine's connector is off for the rest of its life:
-        the daemon was not up when it loaded, or has restarted since). ``reason`` says
-        why for the last two.
+        ``state`` is ``on``; ``unavailable`` (the daemon does not answer right now);
+        ``reattaching`` (the daemon restarted after the model loaded: the engine skips the
+        tier meanwhile and attaches to the new daemon by itself, which the api sees when
+        the engine registers with it again, and then it is ``on``); or ``off_until_reload``
+        (the engine's connector is off until the model is reloaded: the daemon was not up
+        when it loaded, or the engine did not register with a restarted daemon within
+        ``REATTACH_WINDOW_S``, an older build or a failed reattach). ``reason`` says why
+        for every state but ``on``.
         """
         rec = self._kv_loads.get(model_id)
         if rec is None or self._kv_store is None:
@@ -439,7 +450,22 @@ class Supervisor:
         gen, reason = rec
         current = self._kv_store.generation()
         if reason is None and gen != current:
-            reason = "the KV store daemon restarted after the model loaded"
+            if self._kv_reattached(model_id):
+                self._kv_loads[model_id] = (current, None)  # it registered with the new daemon
+                gen = current
+            else:
+                since = getattr(self._kv_store, "healthy_since", None)
+                waited = time.monotonic() - since() if callable(since) else REATTACH_WINDOW_S
+                if self._kv_store.healthy() and waited < REATTACH_WINDOW_S:
+                    return {
+                        "state": "reattaching",
+                        "reason": self._kv_reattach_reason(),
+                        "generation": gen,
+                    }
+                reason = (
+                    "the KV store daemon restarted and the engine did not reattach to it "
+                    "(an older build, or the reattach failed)"
+                )
         if reason is not None:
             return {"state": "off_until_reload", "reason": reason, "generation": gen}
         if not self._kv_store.healthy():
@@ -449,6 +475,40 @@ class Supervisor:
                 "generation": gen,
             }
         return {"state": "on", "reason": None, "generation": gen}
+
+    def _kv_running_workers(self) -> int:
+        """Engine workers of running engines that use the KV store: the GPUs they hold. The
+        daemon's pool sizing reserves memory only for workers that have not started."""
+        claims = getattr(self.gpus, "all_claims", None)
+        if not callable(claims):
+            return 0
+        try:
+            return sum(1 for owner in claims().values() if owner in self._kv_loads)
+        except Exception:  # noqa: BLE001
+            return 0
+
+    def _kv_reattach_reason(self) -> str:
+        """Why an engine is not back yet: the daemon has no RAM pool (and why), or the engine
+        has not registered with it."""
+        pool = getattr(self._kv_store, "daemon_pool", None)
+        got = pool() if callable(pool) else None
+        if got is not None and not got[0]:
+            return (
+                "the KV store daemon restarted and has no RAM pool yet"
+                + (f" ({got[1]})" if got[1] else "")
+                + "; the engine attaches once it has one"
+            )
+        return "the KV store daemon restarted; the engine is attaching to the new one"
+
+    def _kv_reattached(self, model_id: str) -> bool:
+        """Has the engine of ``model_id`` registered with the current daemon again?"""
+        owners = getattr(self._kv_store, "owners", None)
+        got = owners() if callable(owners) else None
+        return got is not None and model_id in got
+
+    def _kv_engine_attached(self) -> bool:
+        """A running engine loaded against a healthy daemon (its connector may still use it)."""
+        return any(gen is not None and reason is None for gen, reason in self._kv_loads.values())
 
     def kv_tiers(self) -> dict[str, dict[str, Any]]:
         """``kv_tier`` for every running engine whose row has kv_store on."""
@@ -460,12 +520,13 @@ class Supervisor:
         return out
 
     def _kv_daemon_restarted(self, generation: int) -> None:
-        """A new daemon is up: every engine loaded under an older one has its tier off."""
+        """A new daemon is up: every engine loaded under an older one is attaching to it."""
         for model_id, (gen, reason) in sorted(self._kv_loads.items()):
             if reason is None and gen != generation:
                 logging.getLogger(__name__).warning(
                     "kv store: model %s loaded under daemon generation %s; its KV tier is "
-                    "off until it is reloaded (the daemon is now at generation %d)",
+                    "off until the engine reattaches (the daemon is now at generation %d); "
+                    "reload the model if it does not",
                     model_id,
                     gen,
                     generation,

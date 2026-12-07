@@ -1,3 +1,5 @@
+import hmac
+import secrets
 from typing import Any
 
 from fastapi import HTTPException, Request
@@ -11,6 +13,51 @@ from app.proxy.token_cache import MISS, generation
 
 #: The dedicated header Claude Code carries the LM Warden key in (#287).
 LMWARDEN_KEY_HEADER = "x-lmwarden-key"
+
+#: Chat's own loopback call on behalf of a key holder (app/chat2/identity.py):
+#: ``<token id>:<secret>``. The secret is random per process and never leaves it, and
+#: only a loopback client may present it; the request then runs as that key, exactly
+#: as if its holder had sent it (models, limits, guard, usage), without the key's
+#: secret, which LM Warden does not keep. Never forwarded to an engine.
+CHAT_AS_HEADER = "x-lmw-chat-as"
+_LOOPBACK = frozenset({"127.0.0.1", "::1"})
+
+
+def _chat_as_secret(state: Any) -> str:
+    secret = getattr(state, "chat_as_secret", None)
+    if not secret:
+        secret = state.chat_as_secret = secrets.token_urlsafe(32)
+    return secret
+
+
+def chat_as_headers(state: Any, token_id: str) -> dict[str, str]:
+    """The header that runs a loopback request as ``token_id`` (chat's own calls)."""
+    return {CHAT_AS_HEADER: f"{token_id}:{_chat_as_secret(state)}"}
+
+
+async def _chat_as(request: Request, value: str) -> TokenRow:
+    token_id, _, given = value.rpartition(":")
+    secret = getattr(request.app.state, "chat_as_secret", None)
+    host = request.client.host if request.client is not None else None
+    if (
+        not secret
+        or not token_id
+        or host not in _LOOPBACK
+        or not hmac.compare_digest(given.encode(), secret.encode())
+    ):
+        raise HTTPException(401, "unknown token")
+    async with open_db(request.app.state.settings.db_path) as db:
+        row = await TokenRepo(db).get(token_id)
+    if row is None or row.scope != "inference":
+        raise HTTPException(401, "unknown token")
+    refusal = token_refusal(row, sqlite_utc_now())
+    if refusal is not None:
+        raise refusal
+    request.state.lmwarden_key_header = False
+    ledger = getattr(request.app.state, "ledger", None)
+    if ledger is not None:
+        ledger.touch(row.id)
+    return row
 
 
 async def require_bearer(request: Request) -> TokenRow:
@@ -29,6 +76,9 @@ async def require_bearer(request: Request) -> TokenRow:
     # credential and nothing else is tried: `Authorization` / `x-api-key` then
     # belong to the client's upstream (Anthropic) account and are never
     # validated here. Absent: today's behaviour, exactly.
+    chat_as = request.headers.get(CHAT_AS_HEADER)
+    if chat_as is not None:
+        return await _chat_as(request, chat_as)
     header_key = (request.headers.get(LMWARDEN_KEY_HEADER) or "").strip()
     request.state.lmwarden_key_header = bool(header_key)
     plaintext = header_key or parse_bearer_header(request.headers.get("authorization"))

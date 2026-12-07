@@ -34,11 +34,11 @@ IMAGE := lm-warden:dev
 # user then cannot delete. Same flag CI's jobs pass (.gitlab-ci.yml). HOME=/tmp
 # stays: a non-root user needs a writable home.
 RUN_DEPS = set -e; . ./scripts/ci-deps-image.sh; \
-	docker run --rm --user $(shell id -u):$(shell id -g) -e HOME=/tmp -e VW_PIP \
+	docker run --rm --user $(shell id -u):$(shell id -g) -e HOME=/tmp -e VW_PIP -e KVSIG_IMPL \
 	  -v "$(PWD)":/app -w /app "$$VW_RUN_IMAGE" \
 	  sh -c 'eval "$$VW_PIP" && export PATH=/tmp/.local/bin:$$PATH && '
 
-.PHONY: install test test-unit test-integration lint typecheck typecheck-baseline format deps-image docker-build docker-run shell generate-api-types sync-shared-docs check-shared-docs smoke conformance
+.PHONY: install test test-unit test-unit-kvsig-python test-unit-kvsig-native test-integration test-contract lmw-build lint typecheck typecheck-baseline format deps-image docker-build docker-run shell generate-api-types sync-shared-docs check-shared-docs smoke conformance
 
 # Pull the prebuilt dependency image for the current requirements pair, build
 # it locally if the registry does not have it, and push what we built so the
@@ -72,8 +72,43 @@ test-unit:
 	# Override with VW_XDIST_WORKERS to match a CI run.
 	@$(RUN_DEPS)"pytest -v -n $${VW_XDIST_WORKERS:-auto} -m 'not integration and not macos' tests/unit"
 
+# The unit suite is backend-agnostic: it runs unchanged against either kvsig
+# backend (the identity layer calls only kvsig's public API). kvsig chooses its
+# backend itself (the native one when installed; forced with KVSIG_IMPL=python
+# or native). tests/unit/kvsig_layer/test_backend.py records which one ran and
+# fails a forced backend that did not. `-e KVSIG_IMPL` in RUN_DEPS hands the
+# variable to the container.
+test-unit-kvsig-python:
+	@KVSIG_IMPL=python $(MAKE) test-unit
+
+# Installs the native extra over the pinned pure-Python package first (the deps
+# image has only the pin). KVSIG_NATIVE_SPEC: the native release to test, e.g.
+#   make test-unit-kvsig-native KVSIG_NATIVE_SPEC='kvsig[native]==0.2.0'
+KVSIG_NATIVE_SPEC ?= kvsig[native]
+test-unit-kvsig-native:
+	@KVSIG_IMPL=native $(RUN_DEPS)"pip install --user -q --upgrade '$(KVSIG_NATIVE_SPEC)' && pytest -v -n $${VW_XDIST_WORKERS:-auto} -m 'not integration and not macos' tests/unit"
+
 test-integration:
 	@$(RUN_DEPS)"pytest -v -m 'integration and not macos' $(ARGS) tests/integration"
+
+# The lmw binaries (lmw, lmw-migrate), release, built in the pinned rust image into
+# lmw/target/release. lmw links the system libsqlite3 (lmw/Cargo.toml), hence the apt step.
+# The image is Debian bookworm; the deps image is newer, so its glibc runs what this builds.
+# Built as root (apt needs it), then handed back to the caller's uid.
+RUST_IMAGE = rust:1.100.1-slim-bookworm
+lmw-build:
+	@docker run --rm -v "$(PWD)":/repo -w /repo/lmw -e CARGO_TARGET_DIR=/repo/lmw/target \
+	  -e CARGO_HOME=/repo/lmw/.cargo-home $(RUST_IMAGE) sh -c \
+	  'apt-get update -qq >/dev/null && apt-get install -y -qq --no-install-recommends libsqlite3-dev pkg-config >/dev/null && \
+	   cargo build --locked --release --bins; rc=$$?; chown -R $(shell id -u):$(shell id -g) target .cargo-home; exit $$rc'
+
+# Front-door contract suite: one shared server per session (-n 0). LMW_CONTRACT_TARGET=python
+# runs it against today's app; LMW_CONTRACT_TARGET=lmw runs it against the lmw binary
+# (LMW_BIN). The migration parity tests use lmw-migrate (LMW_MIGRATE_BIN) under either target.
+# RUN_DEPS forwards only VW_PIP and KVSIG_IMPL, so the binary paths are set inline.
+LMW_CONTRACT_TARGET ?= python
+test-contract: lmw-build
+	@$(RUN_DEPS)"LMW_CONTRACT_TARGET=$(LMW_CONTRACT_TARGET) LMW_BIN=/app/lmw/target/release/lmw LMW_MIGRATE_BIN=/app/lmw/target/release/lmw-migrate pytest -v -n 0 -m contract tests/contract"
 
 lint:
 	# Uses the pinned ruff from requirements-dev.txt rather than `pip install ruff`
@@ -150,19 +185,22 @@ SMOKE_URL ?= http://localhost:8080
 
 smoke:
 	# #155 unified-port: end-to-end smoke against the live Caddy front-door
-	# on :8080. Assumes `docker compose up -d` has already brought the api,
-	# ui, and caddy services to healthy state. Each curl asserts a STATUS
-	# code, not a body, because the bodies differ across builds (build SHA
-	# in /api/csrf, Next chunk hashes in /ui/) and would make this brittle.
+	# on :8080. Assumes `docker compose up -d` has already brought the api
+	# and caddy services to healthy state; `lmw` in the api container serves
+	# the web UI export at /ui. Each curl asserts a STATUS code, not a body,
+	# because the bodies differ across builds (build SHA in /api/csrf, Next
+	# chunk hashes in /ui/) and would make this brittle.
 	#
-	# `-L` follows redirects — `/ui/` 308→`/ui` 307→`/ui/models` 200 is
-	# the natural Next.js basePath landing flow; we care that the chain
-	# terminates in a 200, not the intermediate hops.
+	# `-L` follows redirects: `/` answers 307 → `/ui/` when the website home
+	# is off, and `/ui` (no slash) answers 307 → `/ui/`. `/ui/` itself is the
+	# export's index.html, a 200 with no redirect; the page then routes to
+	# /ui/stats (or /ui/login) in the browser, which curl does not follow.
+	# We care that the chain terminates in a 200, not the intermediate hops.
 	#
 	# Expected (final-status, after redirect chain):
-	#   /            → 200 (website home when enabled; else 308 → /ui/ → 200)
+	#   /            → 200 (website home when enabled; else 307 → /ui/ → 200)
 	#   /_landing    → 200 (same, direct)
-	#   /ui/         → 200 (Next.js root page, possibly /ui/models or /ui/login)
+	#   /ui/         → 200 (lmw serves the export's root index.html)
 	#   /api/csrf    → 200 (CSRF bootstrap, no auth required)
 	#   /healthz     → 200 (uptime probe — Caddy → api /healthz; /ui/healthz no longer exists on Linux)
 	#
@@ -194,7 +232,7 @@ smoke:
 	    echo "      $$why (curl exit $$rc)" >&2; \
 	    echo "" >&2; \
 	    echo "      The stack has to be up before smoke can test it:" >&2; \
-	    echo "        docker compose ps    # api, ui and caddy should all be healthy" >&2; \
+	    echo "        docker compose ps    # api and caddy should both be healthy" >&2; \
 	    echo "      If it is published somewhere other than $(SMOKE_URL):" >&2; \
 	    echo "        make smoke SMOKE_URL=http://127.0.0.1:PORT" >&2; \
 	    exit 1; \

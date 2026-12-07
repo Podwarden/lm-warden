@@ -6,15 +6,15 @@ import os
 
 import pytest
 
-from app.cobs2.canonical import canonicalize
-from app.cobs2.ids import ids_for
-from app.cobs2.keys import NetworkKey
-from app.cobs2.lineage import Lineage, Observation, short_msg
+from app.kvsig_layer.canonical import canonicalize
+from app.kvsig_layer.ids import ids_for
+from app.kvsig_layer.keys import NetworkKey
+from app.kvsig_layer.lineage import Lineage, Observation, short_msg
 from app.lens import causes
 from app.lens.causes import APP_FIXABLE, CAUSES, CauseInputs, LensVerdict, evaluate
 from app.lens.probes import message_probes
 
-KEY = NetworkKey(epoch=1, key=os.urandom(32))
+KEY = NetworkKey(1, os.urandom(32))
 SALT = b"s"
 #: The unattributed verdict: every lens field null, other_breaks too (M2).
 NONE = LensVerdict(None, None, None, None, None, None, None)

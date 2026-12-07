@@ -1,0 +1,61 @@
+{
+  "gpu/snapshot": {
+    "gpus": [
+      {
+        "index": 0,
+        "uuid": "apple-gpu-0",
+        "name": "Apple M4",
+        "memory_total_mib": 12124,
+        "memory_used_mib": 273,
+        "memory_free_mib": 11851,
+        "utilization_pct": 27,
+        "compute_cap": null,
+        "bus_id": null,
+        "temperature_c": null,
+        "fan_pct": null,
+        "power_w": null,
+        "power_limit_w": null,
+        "ecc_enabled": null,
+        "pstate": null,
+        "sm_clock_mhz": null,
+        "sm_clock_max_mhz": null,
+        "mem_clock_mhz": null,
+        "mem_clock_max_mhz": null,
+        "pcie_gen_current": null,
+        "pcie_gen_max": null,
+        "pcie_width_current": null,
+        "pcie_width_max": null,
+        "pcie_gen_gpu_max": null,
+        "pcie_gen_host_max": null,
+        "nvlink": null,
+        "temp_slowdown_c": null,
+        "temp_shutdown_c": null,
+        "temp_max_operating_c": null,
+        "throttle": null
+      }
+    ],
+    "apps": [],
+    "probe_error": null,
+    "topology": null
+  },
+  "gpu/gpus": [
+    {
+      "index": 0,
+      "name": "Apple M4",
+      "memory_total_mib": 12124,
+      "memory_used_mib": 273,
+      "utilization_pct": 27,
+      "power_w": null
+    }
+  ],
+  "apple/capacity": {
+    "memsize": 17179869184,
+    "memsize_usable": 16106127360,
+    "wired_limit_mb": 0,
+    "device_ceiling": 12713115648
+  },
+  "health": {
+    "state": "unknown",
+    "error": null
+  }
+}

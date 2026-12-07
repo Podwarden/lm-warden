@@ -12,6 +12,7 @@ the cache implementation; this module is purely the FastAPI wiring.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
@@ -69,5 +70,8 @@ async def system_info(request: Request, _user: str = Depends(require_jwt)) -> di
     socket mounted, which is the common case in production) the docker
     slot reports ``available: false`` instead of erroring the whole
     endpoint.
+
+    The collector blocks (subprocesses, or behind ``lmw`` a sync call to its
+    internal API, up to 30 s), so it runs on a worker thread, never the loop.
     """
-    return _get_cache(request).get()
+    return await asyncio.to_thread(_get_cache(request).get)

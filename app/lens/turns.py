@@ -169,8 +169,8 @@ def _turn(r: Row, n: int, gap: float | None, own: bool) -> LensTurn:
     return LensTurn(
         req_id=r.id,
         n=n,
-        lane=r.cobs2_conv,
-        edge=r.cobs2_edge,
+        lane=r.kvsig_conv,
+        edge=r.kvsig_edge,
         prompt_tokens=r.prompt_tokens,
         completion_tokens=r.completion_tokens,
         reused_own=reused,
@@ -218,10 +218,10 @@ def turns_of(rows: Sequence[Row], *, own: bool) -> list[LensTurn]:
     out: list[LensTurn] = []
     for i, r in enumerate(ordered):
         gap: float | None = None
-        if r.cobs2_conv is not None:
-            prev = last_end.get(r.cobs2_conv)
+        if r.kvsig_conv is not None:
+            prev = last_end.get(r.kvsig_conv)
             if prev is not None:
                 gap = max(0.0, r.started_at - prev)
-            last_end[r.cobs2_conv] = max(prev or r.finished_at, r.finished_at)
+            last_end[r.kvsig_conv] = max(prev or r.finished_at, r.finished_at)
         out.append(_turn(r, i + 1, gap, own))
     return out

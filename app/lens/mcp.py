@@ -345,7 +345,7 @@ def _next_finished(db_path: Any, key: str, after: float) -> tuple[Any, ...] | No
     with closing(_connect(db_path)) as db:
         try:
             row: tuple[Any, ...] | None = db.execute(
-                "SELECT id, finished_at, model, cobs2_session FROM request_history"
+                "SELECT id, finished_at, model, kvsig_session FROM request_history"
                 " WHERE token_id = ? AND finished_at > ? ORDER BY finished_at ASC LIMIT 1",
                 (key, after),
             ).fetchone()

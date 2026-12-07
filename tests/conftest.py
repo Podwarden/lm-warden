@@ -98,6 +98,22 @@ os.environ.setdefault("VW_BLOCK_SIZE_LEARNER", "0")
 _SHUTDOWN_GRACE_SECONDS = 60.0
 
 
+def pytest_report_header(config: pytest.Config) -> str:
+    """Name the kvsig backend this run uses (python / native), so a log says which."""
+    from tests import kvsig_backend
+
+    return kvsig_backend.describe()
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    from tests import kvsig_backend
+
+    if kvsig_backend.requested() not in kvsig_backend.VALID:
+        raise pytest.UsageError(
+            f"KVSIG_IMPL={os.environ.get('KVSIG_IMPL')!r}: expected one of {kvsig_backend.VALID}"
+        )
+
+
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     lingering = [
         t
@@ -293,6 +309,36 @@ def _fast_bcrypt(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.auth import routes as auth_routes
 
     monkeypatch.setattr(auth_routes, "_DUMMY_HASH", _FAST_DUMMY_HASH)
+
+
+@pytest.fixture(autouse=True)
+def _not_behind_lmw(monkeypatch: pytest.MonkeyPatch):
+    """Every unit test runs standalone: the GPU and system readers probe
+    in-process, as in a dev run. A test that wants the client mode sets
+    ``VW_BEHIND_LMW`` and the two ``LMW_INTERNAL_*`` variables itself, then
+    calls ``lmw_internal.take_env()`` (or ``reset()``), which moves the two
+    out of ``os.environ`` as start-up does
+    (tests/unit/system/test_gpu_behind_lmw.py)."""
+    for name in ("VW_BEHIND_LMW", "LMW_INTERNAL_URL", "LMW_INTERNAL_SECRET"):
+        monkeypatch.delenv(name, raising=False)
+    from app.system import lmw_internal
+
+    lmw_internal.reset()
+    yield
+    lmw_internal.reset()
+
+
+@pytest.fixture(autouse=True)
+def _hermetic_nvml():
+    """Keep the NVML extension out of every unit test: on a GPU host with
+    ``lmw_gpu`` installed, the GPU probe would otherwise read the real cards
+    instead of the nvidia-smi fakes the tests drive. A test that wants NVML
+    overrides this fixture BY NAME (tests/unit/system/test_gpu_nvml.py)."""
+    from app.system import gpu_nvml
+
+    gpu_nvml.reset(None, loaded=True)
+    yield
+    gpu_nvml.reset()
 
 
 @pytest.fixture(autouse=True)

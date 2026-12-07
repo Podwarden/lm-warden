@@ -254,7 +254,7 @@ def _coerce_wire(changes: Mapping[str, Any]) -> dict[str, Any]:
     for key, value in changes.items():
         if key in TRISTATE_FIELDS:
             out[key] = _coerce_tristate_wire(key, value)
-        elif key == "dp_affinity_enabled":
+        elif key in ("dp_affinity_enabled", "prompt_shaping"):
             out[key] = _coerce_bool_wire(key, value)
         elif key == "backend":
             out[key] = _coerce_backend_wire(value)

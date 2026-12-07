@@ -21,3 +21,35 @@ Makefile
 # ee/Dockerfile and site/Dockerfile.
 ee/
 site/
+
+# Rust build output of the native crates; the image builds them itself.
+native/*/target/
+lmw/target/
+
+# Local build output that must not ride along in the context: the image builds
+# lmw and the web UI export itself.
+lmw/.cargo-home/
+# The Enterprise web UI export the release job (and docs/releasing.md's manual fallback)
+# writes into the checkout before building ee/Dockerfile: never part of this context.
+.webui-ee/
+
+# frontend/ is in this context for the web UI export (Dockerfile, webui-*
+# stages). Everything publish/exclude.txt strips from frontend/ stays out, so
+# no layer or registry build cache of this image can carry it: the Enterprise
+# UI and its tests and build files, the vendor site generator, the internal
+# npm registry wiring, and local build output. The Enterprise export gets
+# src/ee from its own named build context instead (Dockerfile, webui-ee-src).
+# tests/unit/test_dockerfile_front_door.py checks this list against
+# publish/exclude.txt.
+frontend/src/ee/
+frontend/tests/ee/
+frontend/tsconfig.ee.json
+frontend/scripts/site-shots.mjs
+frontend/.npmrc
+frontend/tests/contract/chat2/package-pin.test.ts
+frontend/tsconfig.tsbuildinfo
+frontend/node_modules
+frontend/.next/
+frontend/coverage/
+frontend/out/
+frontend/.svg-dumps/

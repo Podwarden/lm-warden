@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""A fake nvidia-smi for the contract suite: answers from a golden case.
+
+The case is tests/fixtures/gpu_probe/cases/<LMW_FAKE_GPU_CASE>.json. Its
+``commands`` are keyed on the argv joined by one space, with ``nvidia-smi`` as
+argv[0] whatever path this script was run as, exactly as generate.py keys them,
+so the server's answers can be read straight from expected/<case>.json:
+
+* ``{"stdout", "stderr", "exit"}``: printed as given, then that exit status;
+* ``{"timeout": true}``: sleeps 3600 s (the caller's own 5 s timeout kills it);
+* not listed, or ``{"absent": true}``: generate.py raises FileNotFoundError
+  there, which an executable on PATH cannot do; this exits 127 with the reason
+  on stderr. A case that has no nvidia-smi at all (``smi_absent``) is run with
+  this directory left off PATH instead.
+
+Who ran it: when ``LMW_FAKE_GPU_LOG`` names a file, each run appends its parent's pid
+there, one line per run, so a test can check that the probe ran in lmw (lmw target)
+or in the Python server (python target), and never in lmw's child.
+
+Stdlib only: the lmw target runs it from lmw, the python target from the app.
+"""
+
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+CASES = Path(__file__).resolve().parents[2] / "fixtures" / "gpu_probe" / "cases"
+
+
+def main() -> int:
+    log = os.environ.get("LMW_FAKE_GPU_LOG", "")
+    if log:
+        with open(log, "a") as f:
+            f.write(f"{os.getppid()}\n")
+    name = os.environ.get("LMW_FAKE_GPU_CASE", "")
+    if not name:
+        sys.stderr.write("fake nvidia-smi: LMW_FAKE_GPU_CASE is unset\n")
+        return 127
+    case = json.loads((CASES / f"{name}.json").read_text())
+    key = " ".join(["nvidia-smi", *sys.argv[1:]])
+    spec = case["commands"].get(key, {"absent": True})
+    if spec.get("timeout"):
+        time.sleep(3600)
+        return 1
+    if spec.get("absent"):
+        sys.stderr.write(f"fake nvidia-smi: case {name} has no answer for {key!r}\n")
+        return 127
+    sys.stdout.write(spec["stdout"])
+    sys.stderr.write(spec["stderr"])
+    sys.stdout.flush()
+    sys.stderr.flush()
+    return int(spec["exit"])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -120,9 +120,9 @@ describe('settings: Prompt cache tab', () => {
     });
   });
 
-  it('store size carries the restart chip and the status line', async () => {
+  it('store size fields carry the after-restart tag and the status line', async () => {
     tab();
-    expect(await screen.findByText('Requires warden restart')).toBeInTheDocument();
+    expect((await screen.findAllByText('after restart')).length).toBe(3);
     expect(await screen.findByText('KV cache store running')).toBeInTheDocument();
     expect(screen.getByLabelText(/Disk folder/)).toHaveValue('/kv');
   });

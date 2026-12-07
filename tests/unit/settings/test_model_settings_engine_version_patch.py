@@ -17,7 +17,7 @@ from app.db.database import open_db
 from app.db.repos.models import ModelRepo, ModelRow
 from tests.conftest import csrf_header, jwt_login, seed_admin_user
 
-ENGINE = "0.34.0rc1.dev1202-pr69165"
+ENGINE = "0.34.1rc1.dev248-g8c102bebd"
 
 
 def _row(**over) -> ModelRow:

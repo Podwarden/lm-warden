@@ -685,6 +685,6 @@ def kv_usage(
 
 def network_key(app_state: Any) -> bytes | None:
     """The app's network key, or None (the reports then have ``store: null``)."""
-    key_obj = getattr(app_state, "cobs2_key", None)
-    nk = getattr(key_obj, "key", None) if key_obj is not None else None
+    key_obj = getattr(app_state, "kvsig_key", None)
+    nk = getattr(key_obj, "secret", None) if key_obj is not None else None
     return nk if isinstance(nk, bytes) else None

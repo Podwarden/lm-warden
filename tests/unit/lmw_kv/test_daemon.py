@@ -1208,3 +1208,35 @@ def test_a_failed_save_call_backs_off_longer(tmp_path: Path) -> None:
     t0 = time.monotonic()
     assert c2.lookup(b"\x01" * 32, [_k("a")]) == 0
     assert c2._conn().retry_at - t0 <= client_mod.RETRY_AFTER_S + 0.1
+
+
+def test_reset_backoff_sends_the_next_call_of_every_thread(
+    running: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A thread that failed before the daemon listened drops its calls for the back-off;
+    once the caller knows the daemon answers, ``reset_backoff`` lets them through."""
+    from lmw_kv import client as client_mod
+
+    monkeypatch.setattr(client_mod, "RETRY_AFTER_S", 60.0)
+    c = Client(running.sock + ".late", timeout_s=1.0)
+    out: dict[str, Any] = {}
+
+    def worker() -> None:
+        out["before"] = c.hello()  # no socket there yet: this thread backs off
+        c.socket_path = running.sock  # the daemon is up now
+        out["dropped"] = c.hello()
+        go.wait(5)
+        out["after"] = c.hello()
+
+    go = threading.Event()
+    t = threading.Thread(target=worker)
+    t.start()
+    for _ in range(100):
+        if "dropped" in out:
+            break
+        time.sleep(0.01)
+    c.reset_backoff()  # from another thread, as the supervisor does
+    go.set()
+    t.join(5)
+    assert out["before"] is None and out["dropped"] is None
+    assert out["after"] is not None and out["after"]["ok"] is True

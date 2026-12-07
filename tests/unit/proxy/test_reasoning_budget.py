@@ -323,3 +323,39 @@ def test_rows_from_before_the_migration_have_no_budget():
     from app.proxy.reasoning_budget import resolve_for_request
 
     assert resolve_for_request(SimpleNamespace(), SimpleNamespace(), {"messages": []}) is None
+
+
+# -- the holder's own settings (0073) ----------------------------------------
+
+
+def test_the_key_layer_is_the_lower_of_the_admin_cap_and_the_holders_budget():
+    from app.proxy.reasoning_budget import resolve_for_request
+
+    model = SimpleNamespace(reasoning_budget=None, reasoning_effort_budgets=None)
+    body = {"messages": []}
+    both = SimpleNamespace(reasoning_budget=8000, holder_reasoning_budget=6000)
+    assert resolve_for_request(model, both, body) == Applied(6000, "force_answer", "key")
+    above = SimpleNamespace(reasoning_budget=4000, holder_reasoning_budget=6000)
+    assert resolve_for_request(model, above, body).budget == 4000
+    holder_only = SimpleNamespace(reasoning_budget=None, holder_reasoning_budget=6000)
+    assert resolve_for_request(model, holder_only, body).budget == 6000
+
+
+def test_the_holders_level_applies_only_when_the_request_names_none():
+    from app.proxy.reasoning_budget import resolve_for_request
+
+    model = SimpleNamespace(reasoning_budget=None, reasoning_effort_budgets=None)
+    token = SimpleNamespace(holder_reasoning_effort="high")
+    high = DEFAULT_EFFORT_BUDGETS["high"]
+    assert resolve_for_request(model, token, {"messages": []}) == Applied(
+        high, "force_answer", "request"
+    )
+    asked = {"messages": [], "reasoning_effort": "low"}
+    assert resolve_for_request(model, token, asked).budget == DEFAULT_EFFORT_BUDGETS["low"]
+    # a level this model has no budget for is still the request's own: no default
+    assert resolve_for_request(model, token, {"messages": [], "reasoning_effort": "xhigh"}) is None
+    exact = {"messages": [], "lmw_reasoning_budget": 777}
+    assert resolve_for_request(model, token, exact).budget == 777
+    # the level never goes over the key's budget
+    capped = SimpleNamespace(holder_reasoning_effort="high", reasoning_budget=3000)
+    assert resolve_for_request(model, capped, {"messages": []}).budget == 3000

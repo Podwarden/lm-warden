@@ -45,10 +45,11 @@ export function RuntimeField({
   if (fieldKey === "admin_password" || fieldKey === "hf_token") {
     const annotatedHint: FieldHint = {
       ...hint,
-      hint: `${hint.hint} (Leave blank to keep current value.)`,
+      hint: `${hint.hint} Leave blank to keep the current value.`,
     };
     return (
       <SettingField
+        chrome="row"
         kind="text"
         field={annotatedHint}
         value={draft[fieldKey]}
@@ -67,6 +68,7 @@ export function RuntimeField({
     case "search_console_verification":
       return (
         <SettingField
+        chrome="row"
           kind="text"
           field={hint}
           value={draft[fieldKey]}
@@ -77,6 +79,7 @@ export function RuntimeField({
     case "default_gpu_indices":
       return (
         <SettingField
+        chrome="row"
           kind="gpu-set"
           field={hint}
           value={draft.default_gpu_indices}
@@ -88,6 +91,7 @@ export function RuntimeField({
     case "default_token_expiration_days":
       return (
         <SettingField
+        chrome="row"
           kind="number"
           field={hint}
           value={draft.default_token_expiration_days}
@@ -101,6 +105,7 @@ export function RuntimeField({
     case "rotation_grace_hours":
       return (
         <SettingField
+        chrome="row"
           kind="number"
           field={hint}
           value={draft.rotation_grace_hours}
@@ -114,6 +119,7 @@ export function RuntimeField({
     case "session_access_ttl_minutes":
       return (
         <SettingField
+        chrome="row"
           kind="number"
           field={hint}
           value={draft.session_access_ttl_minutes}
@@ -126,6 +132,7 @@ export function RuntimeField({
     case "session_refresh_ttl_days":
       return (
         <SettingField
+        chrome="row"
           kind="number"
           field={hint}
           value={draft.session_refresh_ttl_days}
@@ -138,6 +145,7 @@ export function RuntimeField({
     case "sse_ticket_ttl_seconds":
       return (
         <SettingField
+        chrome="row"
           kind="number"
           field={hint}
           value={draft.sse_ticket_ttl_seconds}
@@ -150,6 +158,7 @@ export function RuntimeField({
     case "log_retention_lines":
       return (
         <SettingField
+        chrome="row"
           kind="number"
           field={hint}
           value={draft.log_retention_lines}
@@ -162,6 +171,7 @@ export function RuntimeField({
     case "watchdog_enabled":
       return (
         <SettingField
+        chrome="row"
           kind="boolean"
           field={hint}
           value={draft.watchdog_enabled}
@@ -172,6 +182,7 @@ export function RuntimeField({
     case "update_check_enabled":
       return (
         <SettingField
+        chrome="row"
           kind="boolean"
           field={hint}
           value={draft.update_check_enabled}
@@ -182,6 +193,7 @@ export function RuntimeField({
     case "prompt_lens_enabled":
       return (
         <SettingField
+        chrome="row"
           kind="boolean"
           field={hint}
           value={draft.prompt_lens_enabled}
@@ -192,6 +204,7 @@ export function RuntimeField({
     case "watchdog_restore_on_boot":
       return (
         <SettingField
+        chrome="row"
           kind="boolean"
           field={hint}
           value={draft.watchdog_restore_on_boot}
@@ -202,6 +215,7 @@ export function RuntimeField({
     case "watchdog_interval_s":
       return (
         <SettingField
+        chrome="row"
           kind="number"
           field={hint}
           value={draft.watchdog_interval_s}
@@ -212,6 +226,7 @@ export function RuntimeField({
     case "watchdog_failure_threshold":
       return (
         <SettingField
+        chrome="row"
           kind="number"
           field={hint}
           value={draft.watchdog_failure_threshold}
@@ -222,6 +237,7 @@ export function RuntimeField({
     case "watchdog_max_restarts":
       return (
         <SettingField
+        chrome="row"
           kind="number"
           field={hint}
           value={draft.watchdog_max_restarts}

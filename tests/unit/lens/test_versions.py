@@ -5,7 +5,7 @@ import sqlite3
 
 import pytest
 
-from app.cobs2.keys import NetworkKey
+from app.kvsig_layer.keys import NetworkKey
 from app.lens.probes import sys_line_digests
 from app.lens.versions import (
     client_version,
@@ -20,7 +20,7 @@ SALT = b"s" * 8
 
 @pytest.fixture
 def key() -> NetworkKey:
-    return NetworkKey(epoch=1, key=os.urandom(32))
+    return NetworkKey(1, os.urandom(32))
 
 
 def _vid(key, text, tools="t1"):
@@ -57,7 +57,7 @@ def test_a_number_alone_is_not_volatile(key):
 def test_the_id_is_8_hex_and_keyed(key):
     v = _vid(key, BASE)
     assert len(v) == 8 and int(v, 16) >= 0
-    assert v != _vid(NetworkKey(epoch=1, key=os.urandom(32)), BASE)
+    assert v != _vid(NetworkKey(1, os.urandom(32)), BASE)
 
 
 def test_crlf_and_trailing_space_do_not_change_it(key):

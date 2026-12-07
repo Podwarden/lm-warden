@@ -30,8 +30,8 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 
-from app.cobs2.keys import NetworkKey
 from app.db.repos.tokens import TokenRow, hash_token
+from app.kvsig_layer.keys import NetworkKey
 from app.proxy import routes
 from app.proxy.request_id import REQUEST_ID_HEADER
 from app.proxy.request_registry import LiveRequest, finished_record
@@ -115,8 +115,8 @@ def fresh_app(
                 )
             )
             client.app.state.tokenizers = tok
-            # One cobs2 key for every app, so the two runs' ids (and history rows) compare.
-            client.app.state.cobs2_key = NetworkKey(epoch=1, key=b"k" * 32)
+            # One kvsig key for every app, so the two runs' ids (and history rows) compare.
+            client.app.state.kvsig_key = NetworkKey(1, b"k" * 32)
             client.app.state.settings = dataclasses.replace(
                 client.app.state.settings, prompt_lens_enabled=gm, **(settings or {})
             )
@@ -486,9 +486,9 @@ def _register_raises(*effects: Any) -> Callable[[TestClient, contextlib.ExitStac
     return setup
 
 
-def _cobs2_cancelled(client: TestClient, stack: contextlib.ExitStack) -> None:
+def _kvsig_cancelled(client: TestClient, stack: contextlib.ExitStack) -> None:
     stack.enter_context(
-        patch.object(routes, "_cobs2_compute", MagicMock(side_effect=asyncio.CancelledError()))
+        patch.object(routes, "_kvsig_compute", MagicMock(side_effect=asyncio.CancelledError()))
     )
 
 
@@ -673,7 +673,7 @@ SCENARIOS = [
     ),
     Scenario(
         "cancelled_hashing_ids",
-        _with(_direct(_sse_resp(_OK_CHUNKS), _STREAM), _cobs2_cancelled),
+        _with(_direct(_sse_resp(_OK_CHUNKS), _STREAM), _kvsig_cancelled),
         "abort",
     ),
     # The guard blocks before request_start: neither event, on or off.

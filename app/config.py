@@ -170,6 +170,10 @@ class Settings:
     # pre-#160); "docker" = sibling container via the host docker socket
     # (requires VLLM_ENGINE_IMAGE; image-channel resolution lands in P2/#161).
     engine_driver: str = "local"
+    # Behind lmw with the local driver: who spawns the engines. "" or "lmw" =
+    # lmw does; "python" = this process does, as before lmw owned them (the
+    # rollback lever, removed when slice 1 ends). Ignored when not behind lmw.
+    engine_spawn: str = ""
     # Prompt Lens (live prompt/output viewer) — ON by default (#346). When off the
     # proxy hot path is byte-identical to pre-Prompt Lens: no hub call happens at
     # any tap. All bounds are read once at startup into PromptLensHub.
@@ -324,6 +328,12 @@ class Settings:
 
 def load_settings() -> Settings:
     data_dir = Path(os.environ.get("VW_DATA_DIR", "/data"))
+    # Environment settings saved through the API (Settings) replace the
+    # environment's before anything below reads it. VW_DATA_DIR itself never comes from the
+    # database: it is where the database lives.
+    from app.settings.env_overrides import apply_container_overrides
+
+    apply_container_overrides(data_dir / "vllm-warden.db", os.environ)
     # HF model cache lives on its own PVC in production so the data PVC can
     # stay small. Compose mounts the cache at /root/.cache/huggingface to
     # match the HF library default; VW_HF_CACHE_DIR overrides that path.
@@ -386,6 +396,7 @@ def load_settings() -> Settings:
     else:
         load_max_s = max(7200.0, 3 * load_timeout_s)
     engine_driver = os.environ.get("VW_ENGINE_DRIVER", "local")
+    engine_spawn = os.environ.get("VW_ENGINE_SPAWN", "")
     watchdog_enabled = _truthy(os.environ.get("VW_WATCHDOG_ENABLED", "1"))
     watchdog_interval_s = _env_float("VW_WATCHDOG_INTERVAL_S", "30.0")
     watchdog_failure_threshold = _env_int("VW_WATCHDOG_FAILURE_THRESHOLD", "3")
@@ -494,6 +505,7 @@ def load_settings() -> Settings:
         load_stall_timeout_s=load_stall_timeout_s,
         load_max_s=load_max_s,
         engine_driver=engine_driver,
+        engine_spawn=engine_spawn,
         watchdog_enabled=watchdog_enabled,
         watchdog_interval_s=watchdog_interval_s,
         watchdog_failure_threshold=watchdog_failure_threshold,

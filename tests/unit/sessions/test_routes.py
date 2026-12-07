@@ -34,11 +34,11 @@ def _put(
         "started_iso": "2026-10-25T10:00:00Z",
         "orphan": 0,
         "session_key": sess,
-        "cobs2_session": sess,
-        "cobs2_sess_ref": sess_ref(secret, tok, sess),
-        "cobs2_conv": conv,
-        "cobs2_edge": edge,
-        "cobs2_node": "n-" + rid,
+        "kvsig_session": sess,
+        "kvsig_sess_ref": sess_ref(secret, tok, sess),
+        "kvsig_conv": conv,
+        "kvsig_edge": edge,
+        "kvsig_node": "n-" + rid,
     }
     row.update(cols)
     with sqlite3.connect(db_path) as db:
@@ -106,8 +106,8 @@ def test_session_by_s_and_r_refs_agree_and_canonicalise(tmp_data_dir, client):
         RID + "2",
         secret=s,
         at=time.time() - 50,
-        cobs2_parent_req=RID + "1",
-        cobs2_parent_node="n-" + RID + "1",
+        kvsig_parent_req=RID + "1",
+        kvsig_parent_node="n-" + RID + "1",
     )
     sid = "s_" + sess_ref(s, "tok1", "S")
     a = client.get(f"/api/sessions/{sid}", headers=h).json()
@@ -152,7 +152,7 @@ def test_tool_names_shown_to_owner_and_admin_only(tmp_data_dir, client):
     s = _secret(client)
     with sqlite3.connect(db_path) as db:
         db.execute(
-            "INSERT INTO cobs2_toolsets VALUES (?,?,?)",
+            "INSERT INTO kvsig_toolsets VALUES (?,?,?)",
             ("d" * 32, json.dumps([["h1234567", "agent", 40]]), 1.0),
         )
         db.executemany(
@@ -163,8 +163,8 @@ def test_tool_names_shown_to_owner_and_admin_only(tmp_data_dir, client):
             ],
         )
         db.commit()
-    _put(db_path, RID + "1", secret=s, edge="new", cobs2_toolset="d" * 32)
-    _put(db_path, RID + "2", tok="tok2", sess="T", secret=s, edge="new", cobs2_toolset="d" * 32)
+    _put(db_path, RID + "1", secret=s, edge="new", kvsig_toolset="d" * 32)
+    _put(db_path, RID + "2", tok="tok2", sess="T", secret=s, edge="new", kvsig_toolset="d" * 32)
     mine = "s_" + sess_ref(s, "tok1", "S")
     theirs = "s_" + sess_ref(s, "tok2", "T")
     kh = _forest_login(client, plaintext)
@@ -190,8 +190,8 @@ def test_requests_wait_ms_waits_for_commit(tmp_data_dir, client):
             "completion_tokens": 1,
             "duration_s": 1.0,
             "started_iso": "2026-10-25T10:00:00Z",
-            "cobs2_session": "S",
-            "cobs2_conv": "c1",
+            "kvsig_session": "S",
+            "kvsig_conv": "c1",
         }
     )
     r = client.get(f"/api/requests/{rid}?wait_ms=3000", headers=h)
@@ -232,7 +232,7 @@ def test_live_ref_of_uncommitted_first_turn_is_not_recorded_yet(tmp_data_dir, cl
     class Live:
         id = "e" * 32
         token_id = None
-        cobs2_session = "NEWSESS"
+        kvsig_session = "NEWSESS"
 
     monkey = reg.snapshot
     reg.snapshot = lambda: [Live()]
@@ -257,7 +257,7 @@ def test_wait_ms_miss_for_an_in_flight_request_is_not_recorded_yet(tmp_data_dir,
     class Live:
         id = "e" * 32
         token_id = None
-        cobs2_session = "S"
+        kvsig_session = "S"
 
     real = reg.snapshot
     reg.snapshot = lambda: [Live()]
@@ -302,7 +302,7 @@ def test_list_items_never_leak_private_keys_and_detail_has_costs(tmp_data_dir, c
         RID + "1",
         secret=s,
         edge="new",
-        cobs2_shape='{"chars":4000,"dw":{"dup":0,"boil":40,"reason":0}}',
+        kvsig_shape='{"chars":4000,"dw":{"dup":0,"boil":40,"reason":0}}',
     )
     body = client.get("/api/sessions?range=24h", headers=h).json()
     assert body["sessions"] and all(not k.startswith("_") for k in body["sessions"][0])
@@ -476,8 +476,8 @@ def _lens_rows(db_path, s):
         reusable_tokens_own=0,
         cache_outcome="lost",
         cache_outcome_own="cold",
-        cobs2_divergence_cause="harness_rewrite",
-        cobs2_divergence_cause_own=None,
+        kvsig_divergence_cause="harness_rewrite",
+        kvsig_divergence_cause_own=None,
         **common,
     )
     _put(
@@ -485,14 +485,14 @@ def _lens_rows(db_path, s):
         RID + "2",
         secret=s,
         at=now - 50,
-        cobs2_parent_req=RID + "1",
-        cobs2_parent_node="n-" + RID + "1",
+        kvsig_parent_req=RID + "1",
+        kvsig_parent_node="n-" + RID + "1",
         reusable_tokens=3900,
         reusable_tokens_own=3500,
         cache_outcome="lost",
         cache_outcome_own="lost",
-        cobs2_divergence_cause="compacted",
-        cobs2_divergence_cause_own=None,
+        kvsig_divergence_cause="compacted",
+        kvsig_divergence_cause_own=None,
         **common,
     )
 
@@ -542,7 +542,7 @@ def test_key_holder_pause_eviction_uses_own_lens(tmp_data_dir, client):
         at=now - 50,
         prompt_tokens=4000,
         cached_tokens=0,
-        cobs2_parent_req=RID + "1",
+        kvsig_parent_req=RID + "1",
         reusable_tokens=3900,
         cache_outcome="lost",
     )
@@ -577,13 +577,13 @@ def test_key_holder_never_sees_another_keys_lineage_parent(tmp_data_dir, client)
         secret=s,
         edge="compacted_from",
         at=now - 50,
-        cobs2_parent_req=RID + "8",
-        cobs2_parent_node="n-" + RID + "8",
+        kvsig_parent_req=RID + "8",
+        kvsig_parent_node="n-" + RID + "8",
         cache_outcome_own="compacted",
-        cobs2_divergence_cause_own="compacted",
+        kvsig_divergence_cause_own="compacted",
         reusable_tokens_own=0,
-        cobs2_conv="conv-of-tok2",
-        cobs2_shape=json.dumps({"chars": 400, "brk": 3}),
+        kvsig_conv="conv-of-tok2",
+        kvsig_shape=json.dumps({"chars": 400, "brk": 3}),
     )
     kh = _forest_login(client, plaintext)
     for t in (
@@ -615,8 +615,8 @@ def test_list_drops_another_keys_lineage_parent(tmp_data_dir, client):
         secret=s,
         edge="compacted_from",
         at=now - 50,
-        cobs2_parent_req=RID + "8",
-        cobs2_parent_node="n-" + RID + "8",
+        kvsig_parent_req=RID + "8",
+        kvsig_parent_node="n-" + RID + "8",
     )
     kl = client.get("/api/sessions?range=24h", headers=_forest_login(client, plaintext)).json()
     al = client.get("/api/sessions?range=24h&token=tok1", headers=admin).json()

@@ -30,20 +30,20 @@ _COLS = (
     "reusable_tokens",
     "cache_outcome",
     "cache_outcome_own",
-    "cobs2_divergence_cause",
-    "cobs2_divergence_cause_own",
+    "kvsig_divergence_cause",
+    "kvsig_divergence_cause_own",
     "dp_rank",
     "session_key",
     "parent_session_key",
-    "cobs2_session",
-    "cobs2_conv",
-    "cobs2_node",
-    "cobs2_parent_node",
-    "cobs2_parent_req",
-    "cobs2_edge",
-    "cobs2_compaction_request",
-    "cobs2_shape",
-    "cobs2_toolset",
+    "kvsig_session",
+    "kvsig_conv",
+    "kvsig_node",
+    "kvsig_parent_node",
+    "kvsig_parent_req",
+    "kvsig_edge",
+    "kvsig_compaction_request",
+    "kvsig_shape",
+    "kvsig_toolset",
     "tools_out",
     "relayed",
     "upstream",
@@ -105,13 +105,13 @@ class Row:
     dp_rank: int | None
     session_key: str | None
     parent_session_key: str | None
-    cobs2_session: str | None
-    cobs2_conv: str | None
-    cobs2_node: str | None
-    cobs2_parent_node: str | None
-    cobs2_parent_req: str | None
-    cobs2_edge: str | None
-    cobs2_compaction_request: bool
+    kvsig_session: str | None
+    kvsig_conv: str | None
+    kvsig_node: str | None
+    kvsig_parent_node: str | None
+    kvsig_parent_req: str | None
+    kvsig_edge: str | None
+    kvsig_compaction_request: bool
     shape: dict[str, Any] | None
     toolset: str | None
     #: ``(family, name_hmac8)``, or ``(family, name_hmac8, args8)`` from Task 1.4 on.
@@ -168,10 +168,10 @@ class ListRow:
     prompt_tokens: int
     cached_tokens: int | None
     completion_tokens: int
-    cobs2_session: str
+    kvsig_session: str
     parent_session_key: str | None
-    cobs2_conv: str | None
-    cobs2_edge: str | None
+    kvsig_conv: str | None
+    kvsig_edge: str | None
     relayed: bool
     has_tools: bool
     model_id: str = ""
@@ -186,8 +186,8 @@ class ListRow:
     cache_outcome: str | None = None
     cache_outcome_own: str | None = None
     cached_ttft_est_tokens: int | None = None
-    cobs2_parent_req: str | None = None
-    cobs2_parent_node: str | None = None
+    kvsig_parent_req: str | None = None
+    kvsig_parent_node: str | None = None
     diverged_at_own: int | None = None
     ttft_s: float | None = None
 
@@ -238,20 +238,20 @@ def _row(t: tuple[Any, ...]) -> Row:
         reusable_tokens=d["reusable_tokens"],
         cache_outcome=d["cache_outcome"],
         cache_outcome_own=d["cache_outcome_own"],
-        divergence_cause=d["cobs2_divergence_cause"],
-        divergence_cause_own=d["cobs2_divergence_cause_own"],
+        divergence_cause=d["kvsig_divergence_cause"],
+        divergence_cause_own=d["kvsig_divergence_cause_own"],
         dp_rank=d["dp_rank"],
         session_key=d["session_key"],
         parent_session_key=d["parent_session_key"],
-        cobs2_session=d["cobs2_session"],
-        cobs2_conv=d["cobs2_conv"],
-        cobs2_node=d["cobs2_node"],
-        cobs2_parent_node=d["cobs2_parent_node"],
-        cobs2_parent_req=d["cobs2_parent_req"],
-        cobs2_edge=d["cobs2_edge"],
-        cobs2_compaction_request=bool(d["cobs2_compaction_request"]),
-        shape=_shape(d["cobs2_shape"]),
-        toolset=d["cobs2_toolset"],
+        kvsig_session=d["kvsig_session"],
+        kvsig_conv=d["kvsig_conv"],
+        kvsig_node=d["kvsig_node"],
+        kvsig_parent_node=d["kvsig_parent_node"],
+        kvsig_parent_req=d["kvsig_parent_req"],
+        kvsig_edge=d["kvsig_edge"],
+        kvsig_compaction_request=bool(d["kvsig_compaction_request"]),
+        shape=_shape(d["kvsig_shape"]),
+        toolset=d["kvsig_toolset"],
         tools_out=_tools_out(d["tools_out"]),
         relayed=bool(d["relayed"]),
         upstream=d["upstream"],
@@ -289,9 +289,9 @@ def _row(t: tuple[Any, ...]) -> Row:
 
 
 def lookup_ref(db: sqlite3.Connection, sess_ref: str) -> tuple[str, str] | None:
-    """(token_id, cobs2_session) of a session lookup ref, from one indexed row."""
+    """(token_id, kvsig_session) of a session lookup ref, from one indexed row."""
     r = db.execute(
-        "SELECT token_id, cobs2_session FROM request_history WHERE cobs2_sess_ref = ?"
+        "SELECT token_id, kvsig_session FROM request_history WHERE kvsig_sess_ref = ?"
         " ORDER BY finished_at DESC LIMIT 1",
         (sess_ref,),
     ).fetchone()
@@ -303,7 +303,7 @@ def lookup_ref(db: sqlite3.Connection, sess_ref: str) -> tuple[str, str] | None:
 def _has_rows(db: sqlite3.Connection, token_id: str | None, session: str) -> bool:
     return (
         db.execute(
-            "SELECT 1 FROM request_history WHERE token_id IS ? AND cobs2_session = ? LIMIT 1",
+            "SELECT 1 FROM request_history WHERE token_id IS ? AND kvsig_session = ? LIMIT 1",
             (token_id, session),
         ).fetchone()
         is not None
@@ -313,17 +313,17 @@ def _has_rows(db: sqlite3.Connection, token_id: str | None, session: str) -> boo
 def _parent_of(db: sqlite3.Connection, token_id: str | None, session: str) -> str | None:
     r = db.execute(
         "SELECT parent_session_key FROM request_history"
-        " WHERE token_id IS ? AND cobs2_session = ? AND parent_session_key IS NOT NULL"
+        " WHERE token_id IS ? AND kvsig_session = ? AND parent_session_key IS NOT NULL"
         " ORDER BY finished_at DESC LIMIT 1",
         (token_id, session),
     ).fetchone()
     return r[0] if r is not None else None
 
 
-def root_of(db: sqlite3.Connection, token_id: str | None, cobs2_session: str) -> str:
+def root_of(db: sqlite3.Connection, token_id: str | None, kvsig_session: str) -> str:
     """The topmost ancestor (with rows, same token) of a session, at most
     ``ROOT_DEPTH`` steps up; cycle-safe."""
-    cur = cobs2_session
+    cur = kvsig_session
     seen = {cur}
     for _ in range(ROOT_DEPTH):
         parent = _parent_of(db, token_id, cur)
@@ -334,11 +334,11 @@ def root_of(db: sqlite3.Connection, token_id: str | None, cobs2_session: str) ->
     return cur
 
 
-#: No `cobs2_session IS NOT NULL` term (filtered in Python): with it, and no
+#: No `kvsig_session IS NOT NULL` term (filtered in Python): with it, and no
 #: ANALYZE statistics (production never runs ANALYZE), the planner picks the
 #: (token, session) index and scans every session row of the key.
 _DESC_SQL = (
-    "SELECT DISTINCT cobs2_session FROM request_history"
+    "SELECT DISTINCT kvsig_session FROM request_history"
     " INDEXED BY idx_request_history_parent_session"
     " WHERE token_id IS ? AND parent_session_key = ?"
 )
@@ -366,7 +366,7 @@ def descendants(db: sqlite3.Connection, token_id: str | None, root: str) -> list
 def _ROWS_SQL_FOR(n: int) -> str:  # noqa: N802 -- named in the plan
     marks = ", ".join("?" for _ in range(max(1, n)))
     return (
-        _SELECT + f" WHERE token_id IS ? AND cobs2_session IN ({marks})"
+        _SELECT + f" WHERE token_id IS ? AND kvsig_session IN ({marks})"
         " ORDER BY finished_at DESC LIMIT ?"
     )
 
@@ -395,7 +395,7 @@ def anchor_row(db: sqlite3.Connection, token_id: str | None, sess: str, prefix: 
     """The row of a session whose id starts with ``prefix`` (a segment's name), by primary key."""
     t = db.execute(
         _SELECT
-        + " WHERE id >= ? AND id < ? AND cobs2_session = ? AND token_id IS ? ORDER BY id LIMIT 1",
+        + " WHERE id >= ? AND id < ? AND kvsig_session = ? AND token_id IS ? ORDER BY id LIMIT 1",
         (prefix, prefix + "g", sess, token_id),
     ).fetchone()
     return _row(t) if t is not None else None
@@ -408,7 +408,7 @@ def rows_around(
     oldest first; whether more exist before, and after."""
     q = (
         _SELECT
-        + " WHERE token_id IS ? AND cobs2_session = ? AND finished_at {op} ? ORDER BY finished_at {d} LIMIT ?"
+        + " WHERE token_id IS ? AND kvsig_session = ? AND finished_at {op} ? ORDER BY finished_at {d} LIMIT ?"
     )
     before = db.execute(q.format(op="<=", d="DESC"), (token_id, sess, at, side + 1)).fetchall()
     after = db.execute(q.format(op=">", d="ASC"), (token_id, sess, at, side + 1)).fetchall()
@@ -438,7 +438,7 @@ def toolsets(
 ) -> dict[str, list[tuple[str, str, int]]]:
     out: dict[str, list[tuple[str, str, int]]] = {}
     for d in set(digests):
-        r = db.execute("SELECT tools FROM cobs2_toolsets WHERE digest = ?", (d,)).fetchone()
+        r = db.execute("SELECT tools FROM kvsig_toolsets WHERE digest = ?", (d,)).fetchone()
         if r is None:
             continue
         try:
@@ -483,10 +483,10 @@ def recent_toolset_calls(
         " FROM request_history r,"
         " json_each(CASE WHEN json_valid(r.tools_out) AND json_type(r.tools_out) = 'array'"
         " THEN r.tools_out ELSE '[]' END) e"
-        " WHERE r.token_id = ? AND json_type(e.value) = 'array' AND r.cobs2_session IN ("
-        "  SELECT cobs2_session FROM request_history"
-        "  WHERE token_id = ? AND cobs2_toolset = ? AND cobs2_session IS NOT NULL"
-        "  GROUP BY cobs2_session ORDER BY MAX(finished_at) DESC LIMIT ?)"
+        " WHERE r.token_id = ? AND json_type(e.value) = 'array' AND r.kvsig_session IN ("
+        "  SELECT kvsig_session FROM request_history"
+        "  WHERE token_id = ? AND kvsig_toolset = ? AND kvsig_session IS NOT NULL"
+        "  GROUP BY kvsig_session ORDER BY MAX(finished_at) DESC LIMIT ?)"
         " GROUP BY 1",
         (token_id, token_id, toolset, int(limit)),
     ).fetchall()
@@ -495,16 +495,16 @@ def recent_toolset_calls(
 
 _LIST_COLS = (
     "id, token_id, token_name, model, finished_at, duration_s, prompt_tokens, cached_tokens,"
-    " completion_tokens, cobs2_session, parent_session_key, cobs2_conv, cobs2_edge, relayed,"
+    " completion_tokens, kvsig_session, parent_session_key, kvsig_conv, kvsig_edge, relayed,"
     " (tools_out IS NOT NULL AND tools_out <> '[]'),"
     " model_id, session_source,"
-    " CASE WHEN json_valid(cobs2_shape) THEN json_extract(cobs2_shape, '$.chars') END,"
-    " CASE WHEN json_valid(cobs2_shape) THEN json_extract(cobs2_shape, '$.dw.dup') END,"
-    " CASE WHEN json_valid(cobs2_shape) THEN json_extract(cobs2_shape, '$.dw.boil') END,"
-    " CASE WHEN json_valid(cobs2_shape) THEN json_extract(cobs2_shape, '$.dw.reason') END,"
-    " cobs2_toolset, CASE WHEN tools_out <> '[]' THEN tools_out END,"
+    " CASE WHEN json_valid(kvsig_shape) THEN json_extract(kvsig_shape, '$.chars') END,"
+    " CASE WHEN json_valid(kvsig_shape) THEN json_extract(kvsig_shape, '$.dw.dup') END,"
+    " CASE WHEN json_valid(kvsig_shape) THEN json_extract(kvsig_shape, '$.dw.boil') END,"
+    " CASE WHEN json_valid(kvsig_shape) THEN json_extract(kvsig_shape, '$.dw.reason') END,"
+    " kvsig_toolset, CASE WHEN tools_out <> '[]' THEN tools_out END,"
     " reusable_tokens, reusable_tokens_own, cache_outcome, cache_outcome_own, cached_ttft_est_tokens,"
-    " cobs2_parent_req, cobs2_parent_node, diverged_at_own, ttft_s"
+    " kvsig_parent_req, kvsig_parent_node, diverged_at_own, ttft_s"
 )
 
 
@@ -517,7 +517,7 @@ def list_rows(
 ) -> tuple[list[ListRow], bool]:
     """A light projection of the window's session rows, newest first; ``token_id``
     None = every key (admin)."""
-    sql = f"SELECT {_LIST_COLS} FROM request_history WHERE finished_at >= ? AND cobs2_session IS NOT NULL"
+    sql = f"SELECT {_LIST_COLS} FROM request_history WHERE finished_at >= ? AND kvsig_session IS NOT NULL"
     args: list[Any] = [since]
     if token_id is not None:
         sql += " AND token_id = ?"
@@ -535,10 +535,10 @@ def list_rows(
             prompt_tokens=int(t[6] or 0),
             cached_tokens=t[7],
             completion_tokens=int(t[8] or 0),
-            cobs2_session=t[9],
+            kvsig_session=t[9],
             parent_session_key=t[10],
-            cobs2_conv=t[11],
-            cobs2_edge=t[12],
+            kvsig_conv=t[11],
+            kvsig_edge=t[12],
             relayed=bool(t[13]),
             has_tools=bool(t[14]),
             model_id=t[15] or "",
@@ -556,8 +556,8 @@ def list_rows(
             cache_outcome=t[25],
             cache_outcome_own=t[26],
             cached_ttft_est_tokens=t[27],
-            cobs2_parent_req=t[28],
-            cobs2_parent_node=t[29],
+            kvsig_parent_req=t[28],
+            kvsig_parent_node=t[29],
             diverged_at_own=t[30],
             ttft_s=t[31],
         )

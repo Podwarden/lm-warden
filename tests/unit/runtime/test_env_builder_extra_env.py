@@ -303,3 +303,61 @@ def test_hard_lock_is_enforced_regardless_of_the_backend_allowlist():
             prefixes=("HF_",),
             exact=frozenset(),
         )
+
+
+# ---------------------------------------------------------------------------
+# lmw_kv connector switches
+# ---------------------------------------------------------------------------
+
+
+def test_lmw_kv_tuning_switches_reach_the_engine():
+    from app.runtime.backends.vllm.env import LMW_KV_TUNING_ENV
+
+    wanted = {k: "1" for k in sorted(LMW_KV_TUNING_ENV)}
+    env = build_subprocess_env(_model(wanted), hf_token="tok", hf_cache_dir="/d")
+    for key in wanted:
+        assert env[key] == "1", key
+
+
+def test_the_gpu_codec_and_ram_pack_switches_are_on_the_allowlist():
+    env = build_subprocess_env(
+        _model(
+            {
+                "LMW_KV_RAM_PACK": "0.73",
+                "LMW_KV_GPU_CODEC_MB": "32",
+                "LMW_KV_GPU_CODEC_BUFS": "4",
+            }
+        ),
+        hf_token="tok",
+        hf_cache_dir="/d",
+    )
+    assert env["LMW_KV_RAM_PACK"] == "0.73"
+    assert env["LMW_KV_GPU_CODEC_BUFS"] == "4" and env["LMW_KV_GPU_CODEC_MB"] == "32"
+
+
+def test_lmw_kv_copy_kernel_is_on_the_allowlist():
+    env = build_subprocess_env(
+        _model({"LMW_KV_COPY_KERNEL": "1", "LMW_KV_SAVE_DIRECT": "1"}),
+        hf_token="tok",
+        hf_cache_dir="/d",
+    )
+    assert env["LMW_KV_COPY_KERNEL"] == "1"
+    assert env["LMW_KV_SAVE_DIRECT"] == "1"
+
+
+def test_lmw_kv_paths_stay_unreachable():
+    # The calibration file path is not a tuning switch: dropped, never forwarded.
+    env = build_subprocess_env(
+        _model({"LMW_KV_CALIB_PATH": "/tmp/x", "LMW_KV_OTHER": "1"}),
+        hf_token="tok",
+        hf_cache_dir="/d",
+    )
+    assert "LMW_KV_CALIB_PATH" not in env
+    assert "LMW_KV_OTHER" not in env
+
+
+def test_lmw_kv_key_file_stays_hard_locked():
+    with pytest.raises(ValueError, match="hard-locked"):
+        build_subprocess_env(
+            _model({"LMW_KV_KEY_FILE": "/tmp/k"}), hf_token="tok", hf_cache_dir="/d"
+        )

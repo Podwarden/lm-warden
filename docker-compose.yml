@@ -3,8 +3,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    # #155 unified-port: api is no longer host-published. Caddy fronts both
-    # api and ui on :8080. `expose` keeps the port reachable on the internal
+    # #155 unified-port: api is no longer host-published. Caddy fronts the
+    # api on :8080; lmw serves /ui. `expose` keeps the port reachable on the internal
     # compose network so Caddy can `reverse_proxy api:8080` without any
     # host-side mapping.
     expose: ["8080"]
@@ -53,6 +53,9 @@ services:
       VW_WARMUP_PROBE_TIMEOUT_S: "${VW_WARMUP_PROBE_TIMEOUT_S:-600}"
       VW_LOAD_STALL_WARN_S: "${VW_LOAD_STALL_WARN_S:-300}"
       VW_LOAD_STALL_TIMEOUT_S: "${VW_LOAD_STALL_TIMEOUT_S:-1200}"
+      # GPU probe: unset = NVML with nvidia-smi fallback; "nvidia-smi" forces
+      # the old path (app/system/gpu_nvml.py).
+      VW_GPU_PROBE: "${VW_GPU_PROBE:-}"
     volumes:
       - vw-data:/data
       - vw-hfcache:/root/.cache/huggingface
@@ -67,15 +70,6 @@ services:
               count: all
               capabilities: [gpu]
 
-  ui:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-    # #155 unified-port: ui is no longer host-published either; Caddy
-    # proxies /ui/* and /_next/* to ui:3000 over the compose network.
-    expose: ["3000"]
-    depends_on: [api]
-
   # #155 — Caddy reverse-proxy front-door. Only host-published port in
   # the stack. See deploy/caddy/Caddyfile for the routing map.
   caddy:
@@ -88,7 +82,7 @@ services:
       - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
-    depends_on: [api, ui]
+    depends_on: [api]
     restart: unless-stopped
 
 volumes:

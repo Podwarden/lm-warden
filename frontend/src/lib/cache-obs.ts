@@ -2,7 +2,7 @@
 // (GET /api/stats/v2/cache, GET /api/tokens/{id}/cache; spec 2026-10-07 §5).
 // Null means unknown and renders "—", never 0. DOM-free so it is testable alone.
 
-// The last two are cobs2 miss causes (app/cache_obs/classify.py), appended in the server's order.
+// The last two are kvsig miss causes (app/cache_obs/classify.py), appended in the server's order.
 export type CacheOutcome =
   | "hit" | "partial" | "lost" | "misrouted" | "diverged" | "cold" | "compacted" | "harness_rewrite";
 export type DivergenceCause = "compacted" | "harness_rewrite";
@@ -34,7 +34,7 @@ export interface CacheSummary {
   /** Hit or partial requests whose prefix still broke deep inside the prompt
    *  (own lens: matched against this key's prompts only). */
   deep_diverged?: number;
-  /** cobs2: rows whose broken prefix lineage explains -- relabelled misses and
+  /** kvsig: rows whose broken prefix lineage explains -- relabelled misses and
    *  deep-diverged hits/partials alike. Absent from an older server. */
   divergence_causes?: Record<DivergenceCause, number>;
   by_rank: {

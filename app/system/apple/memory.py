@@ -9,7 +9,11 @@ import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from dataclasses import fields as dataclass_fields
 from decimal import Decimal
+from typing import Any
+
+from app.system import lmw_internal
 
 logger = logging.getLogger(__name__)
 
@@ -142,3 +146,26 @@ def read_memory_pressure(run: Callable[[list[str]], str | None]) -> MemoryPressu
     if level is not None:
         result.pressure_level = parse_memorystatus_level(level)
     return result
+
+
+def _pressure_from_json(raw: Any) -> MemoryPressure:
+    """lmw's ``apple/memory`` result (``asdict(MemoryPressure)``) back into one."""
+    if set(raw) != {f.name for f in dataclass_fields(MemoryPressure)}:
+        raise ValueError("not a MemoryPressure")
+    return MemoryPressure(**raw)
+
+
+def memory_pressure() -> MemoryPressure:
+    """The current memory reading (blocking; call it off the event loop).
+
+    Behind ``lmw`` (``VW_BEHIND_LMW=1``) it is ``lmw``'s (``apple/memory``),
+    and an all-None ``MemoryPressure()`` when it does not answer. Otherwise
+    ``read_memory_pressure`` with the shell feed's 2 s runner."""
+    if lmw_internal.enabled():
+        try:
+            return lmw_internal.call_blocking("apple/memory", parse=_pressure_from_json)
+        except lmw_internal.Unavailable:
+            return MemoryPressure()
+    from app.system.routes_shell import _run
+
+    return read_memory_pressure(_run)

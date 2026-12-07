@@ -85,9 +85,9 @@ def own_lens(row: _RowT, owned: Collection[str]) -> _RowT:
     ch: dict[str, Any] = {"reusable_tokens": None, "cache_outcome": None}
     if isinstance(row, Row):
         ch["divergence_cause"] = None
-    preq, pnode = row.cobs2_parent_req, row.cobs2_parent_node
+    preq, pnode = row.kvsig_parent_req, row.kvsig_parent_node
     if (preq is not None and preq not in owned) or (preq is None and pnode is not None):
-        ch.update(cobs2_edge="new", cobs2_parent_req=None, cobs2_parent_node=None, cobs2_conv=None)
+        ch.update(kvsig_edge="new", kvsig_parent_req=None, kvsig_parent_node=None, kvsig_conv=None)
         if row.cache_outcome_own in DIVERGENCE_CAUSES:
             ch["cache_outcome_own"] = "diverged" if row.diverged_at_own is not None else "cold"
         if isinstance(row, Row):
@@ -179,10 +179,10 @@ def turn_json(
         "turn": turn,
         "started_at": row.started_at,
         "finished_at": row.finished_at,
-        "edge": row.cobs2_edge,
-        "node": row.cobs2_node,
-        "parent_node": row.cobs2_parent_node,
-        "parent_request_id": row.cobs2_parent_req,
+        "edge": row.kvsig_edge,
+        "node": row.kvsig_node,
+        "parent_node": row.kvsig_parent_node,
+        "parent_request_id": row.kvsig_parent_req,
         "prompt_tokens": row.prompt_tokens,
         "cached_tokens": row.cached_tokens,
         "generated_tokens": row.completion_tokens,
@@ -307,7 +307,7 @@ def _c_of_row(r: Row, engines: Mapping[str, ModelEngine], rates: Mapping[str, fl
     chars = (r.shape or {}).get("chars")
     return _c(
         rid=r.id,
-        lane=r.cobs2_conv,
+        lane=r.kvsig_conv,
         started=r.started_at,
         finished=r.finished_at,
         prompt=r.prompt_tokens,
@@ -505,24 +505,24 @@ def build_session(
     times = _times(cs)
     by_node: dict[str, Row] = {}
     for r in rows:
-        if r.cobs2_node:
-            by_node.setdefault(r.cobs2_node, r)
+        if r.kvsig_node:
+            by_node.setdefault(r.kvsig_node, r)
     lanes: dict[str | None, list[Row]] = {}
     for r in rows:
-        lanes.setdefault(r.cobs2_conv, []).append(r)
+        lanes.setdefault(r.kvsig_conv, []).append(r)
 
     side: set[str] = set()
     for conv, lr in lanes.items():
         if conv is None:
             continue
-        if is_side_call(len(lr), any(x.tools_out for x in lr), lr[0].cobs2_edge):
+        if is_side_call(len(lr), any(x.tools_out for x in lr), lr[0].kvsig_edge):
             side.add(conv)
 
     # Dispatch candidates (inference): rows of non-side lanes with an agent call.
     disp = [
         r
         for r in rows
-        if r.cobs2_conv not in side and any(e[0] in DISPATCH_FAMILIES for e in r.tools_out)
+        if r.kvsig_conv not in side and any(e[0] in DISPATCH_FAMILIES for e in r.tools_out)
     ]
     disp_starts = [r.started_at for r in disp]
 
@@ -534,36 +534,36 @@ def build_session(
         first = lr[0]
         prow: Row | None = None
         link: str | None = None
-        if first.cobs2_edge == "compacted_from":
-            prow = by_id.get(first.cobs2_parent_req or "") or by_node.get(
-                first.cobs2_parent_node or ""
+        if first.kvsig_edge == "compacted_from":
+            prow = by_id.get(first.kvsig_parent_req or "") or by_node.get(
+                first.kvsig_parent_node or ""
             )
             link = "compaction"
-        elif first.parent_session_key and first.cobs2_session != root_session:
-            prow = by_id.get(first.cobs2_parent_req or "")
+        elif first.parent_session_key and first.kvsig_session != root_session:
+            prow = by_id.get(first.kvsig_parent_req or "")
             if prow is None:
                 cands = [
                     r
                     for r in rows
-                    if r.cobs2_session == first.parent_session_key
+                    if r.kvsig_session == first.parent_session_key
                     and r.started_at < first.started_at
                 ]
                 prow = cands[-1] if cands else None
             link = "known"
-        elif first.cobs2_edge in ("subagent", "new") and (
+        elif first.kvsig_edge in ("subagent", "new") and (
             len(lr) >= 2 or any(x.tools_out for x in lr)
         ):
             hi = bisect.bisect_left(disp_starts, first.started_at)
             for r in reversed(disp[:hi]):
-                if r.cobs2_conv == conv:
+                if r.kvsig_conv == conv:
                     continue
                 if r.finished_at >= first.started_at - INFER_WINDOW_S:
                     prow = r
                 break
             link = "inferred"
-        if prow is not None and prow.cobs2_conv != conv:
+        if prow is not None and prow.kvsig_conv != conv:
             parents[conv] = {
-                "conversation_id": prow.cobs2_conv,
+                "conversation_id": prow.kvsig_conv,
                 "request_id": prow.id,
                 "link": link,
             }
@@ -603,14 +603,14 @@ def build_session(
         for i, r in enumerate(lr):
             unknown = False
             if (
-                r.cobs2_parent_node
-                and r.cobs2_parent_req not in by_id
-                and r.cobs2_parent_node not in by_node
+                r.kvsig_parent_node
+                and r.kvsig_parent_req not in by_id
+                and r.kvsig_parent_node not in by_node
             ):
                 unknown = True
-            if i > 0 and r.cobs2_edge == "new":
+            if i > 0 and r.kvsig_edge == "new":
                 unknown = True
-            if r.cobs2_edge is None and r.cobs2_node is None:
+            if r.kvsig_edge is None and r.kvsig_node is None:
                 unknown = True
             unknown_by_conv[conv] = unknown_by_conv.get(conv, False) or unknown
             turns.append(
@@ -759,16 +759,16 @@ def _list_item(
 ) -> dict[str, Any]:
     convs: dict[str | None, list[ListRow]] = {}
     for r in sorted(rows, key=lambda x: x.started_at):
-        convs.setdefault(r.cobs2_conv, []).append(r)
+        convs.setdefault(r.kvsig_conv, []).append(r)
     n_conv = 0
     comps = 0
     for c, lr in convs.items():
         if c is None:
             continue
-        if is_side_call(len(lr), any(x.has_tools for x in lr), lr[0].cobs2_edge):
+        if is_side_call(len(lr), any(x.has_tools for x in lr), lr[0].kvsig_edge):
             continue
         n_conv += 1
-        if lr[0].cobs2_edge == "compacted_from":
+        if lr[0].kvsig_edge == "compacted_from":
             comps += 1
     local = [r for r in rows if not r.relayed]
     prefill = sum(r.prompt_tokens for r in local)
@@ -805,7 +805,7 @@ def _list_costs(
     fallback: bool = False,
 ) -> dict[str, Any]:
     if cs is None:
-        cs = [_c_of_list(r, r.cobs2_conv, ctx) for r in rows]
+        cs = [_c_of_list(r, r.kvsig_conv, ctx) for r in rows]
     an = _analyse(cs, ctx.toolsets)
     times = _times(cs)
     dw = dead_weight_json(an.sess_dw)
@@ -855,7 +855,7 @@ def summarize_list(
     # fallback split (R13): a long pause in session-less traffic still counts.
     all_cs = [
         _c_of_list(
-            r, f"{r.token_id}|{r.cobs2_session}|{r.cobs2_conv}" if r.cobs2_conv else None, ctx
+            r, f"{r.token_id}|{r.kvsig_session}|{r.kvsig_conv}" if r.kvsig_conv else None, ctx
         )
         for r in rows
     ]
@@ -864,13 +864,13 @@ def summarize_list(
     roots: dict[tuple[Any, str], str] = {}
     groups: dict[tuple[Any, str], list[ListRow]] = {}
     for r in rows:
-        key = (r.token_id, r.cobs2_session)
-        if is_fallback(r.cobs2_session):
-            root = r.cobs2_session
+        key = (r.token_id, r.kvsig_session)
+        if is_fallback(r.kvsig_session):
+            root = r.kvsig_session
         else:
             known = roots.get(key)
             if known is None:
-                known = roots[key] = root_of(r.token_id or "", r.cobs2_session)
+                known = roots[key] = root_of(r.token_id or "", r.kvsig_session)
             root = known
         groups.setdefault((r.token_id, root), []).append(r)
     items: list[dict[str, Any]] = []

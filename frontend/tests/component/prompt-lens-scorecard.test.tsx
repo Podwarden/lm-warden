@@ -2,7 +2,7 @@
 // scorecard.html): tiles with range, confidence, turns, the meaning of 100 and
 // an inputs toggle; "not scored: <reason>" with no number (A-7); the model
 // review apart from the overall (A-8); top 3 fixes; the turn strip; findings by
-// layer; two tiles a row on a phone; key copy never says "cached"; no "cobs2".
+// layer; two tiles a row on a phone; key copy never says "cached".
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -123,7 +123,7 @@ describe('Scorecard', () => {
     expect(screen.getByTestId('secret-notice')).toHaveTextContent('Secret in the prompt');
   });
 
-  it('the key holder never reads "cached" or "cobs2"; a card shows the money and its date', () => {
+  it('the key holder never reads "cached"; a card shows the money and its date', () => {
     const card = { provider: 'upstream.example', model: 'big', currency: 'USD', effective_from: '2026-11-21' };
     const data = scorecardFixture({
       cost: { ...scorecardFixture().cost, card, actual_input: 0.0166, saving: 0.0126, saving_pct: 76 },
@@ -131,7 +131,6 @@ describe('Scorecard', () => {
     data.top[0].saving.money = 0.0126;
     const { container } = render(<Scorecard data={data} scope="key" onShowTurn={vi.fn()} />);
     expect(container.textContent).not.toMatch(/cached/i);
-    expect(container.textContent).not.toMatch(/cobs2/i);
     expect(container.textContent).toContain('reused from');
     expect(screen.getAllByTestId('fix-saving')[0]).toHaveTextContent('0.0126 USD');
     expect(screen.getByTestId('scorecard-cost')).toHaveTextContent('saves ≈ 76 %');

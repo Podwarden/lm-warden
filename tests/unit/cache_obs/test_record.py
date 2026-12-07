@@ -12,8 +12,8 @@ KEYS = {
     "diverged_at_own",
     "cached_source",
     "cached_ttft_est_tokens",
-    "cobs2_divergence_cause",
-    "cobs2_divergence_cause_own",
+    "kvsig_divergence_cause",
+    "kvsig_divergence_cause_own",
 }
 
 

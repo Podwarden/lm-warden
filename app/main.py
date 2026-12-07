@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from app.auth.csrf import csrf_check, ensure_csrf_id
 from app.config import load_settings
 from app.db.database import open_db
-from app.db.migrations import apply_migrations
+from app.db.migrations import apply_migrations, verify_migrations
 from app.db.repos.models import ModelRepo
 from app.db.repos.runtime import RuntimeRepo
 from app.db.repos.stress_runs import StressRunRepo
@@ -24,6 +24,25 @@ from app.runtime.port_alloc import PortAllocator
 from app.runtime.supervisor import Supervisor
 
 
+def _lmw_spawns(settings: object) -> bool:
+    """Whether ``lmw`` starts, watches and stops the engines: behind ``lmw``,
+    unless ``VW_ENGINE_SPAWN=python`` (the rollback lever: Python does, as it
+    did before). Read once, at startup."""
+    from app.system import lmw_internal
+
+    if not lmw_internal.enabled():
+        return False
+    spawn = str(getattr(settings, "engine_spawn", "") or "").strip().lower()
+    if spawn == "python":
+        return False
+    if spawn not in ("", "lmw"):
+        logging.getLogger(__name__).warning(
+            "VW_ENGINE_SPAWN=%r is not 'lmw' or 'python'; lmw spawns the engines",
+            spawn,
+        )
+    return True
+
+
 def _build_engine_driver(settings):
     """Pick the engine driver from settings (#160). Default is the
     in-container subprocess driver. The docker driver is opt-in and, until
@@ -31,12 +50,11 @@ def _build_engine_driver(settings):
     VLLM_ENGINE_IMAGE so it never guesses an image."""
     from pathlib import Path
 
+    log_dir = str(Path(settings.data_dir) / "logs")
     if settings.engine_driver == "docker":
         import os
 
-        import docker
-
-        from app.runtime.engine.docker_socket import HFCACHE_MOUNT, DockerSocketDriver
+        from app.runtime.engine.docker_socket import HFCACHE_MOUNT
 
         # #265 — the engine container is given the model-cache volume and
         # nothing else; the warden's data volume (SQLite DB + jwt_secret) is no
@@ -73,15 +91,25 @@ def _build_engine_driver(settings):
         # <data_dir>/logs/<model_id>.log — the only place routes_logs.py reads
         # from. Without it the UI Live-logs panel is stale/empty under the
         # docker driver. (#177 follow-up)
-        return DockerSocketDriver(
-            client=docker.from_env(),
-            image=image,
-            log_dir=str(Path(settings.data_dir) / "logs"),
-        )
+        if _lmw_spawns(settings):
+            # lmw runs the engine containers over the Docker socket itself, so
+            # this path never imports the docker SDK.
+            from app.runtime.engine.lmw_driver import LmwDockerDriver
+
+            return LmwDockerDriver(image=image, log_dir=log_dir)
+        import docker
+
+        from app.runtime.engine.docker_socket import DockerSocketDriver
+
+        return DockerSocketDriver(client=docker.from_env(), image=image, log_dir=log_dir)
+    if _lmw_spawns(settings):
+        from app.runtime.engine.lmw_driver import LmwSubprocessDriver
+
+        return LmwSubprocessDriver(log_dir=log_dir, log_max_bytes=settings.engine_log_max_bytes)
     from app.runtime.engine.local_subprocess import LocalSubprocessDriver
 
     return LocalSubprocessDriver(
-        log_dir=str(Path(settings.data_dir) / "logs"),
+        log_dir=log_dir,
         log_max_bytes=settings.engine_log_max_bytes,
     )
 
@@ -106,14 +134,14 @@ async def lifespan(app: FastAPI):
 
     app.state.jwt_secret = load_jwt_secret(settings.db_path)
 
-    from app.cobs2.keys import load_or_create_network_key
+    from app.kvsig_layer.keys import load_or_create_network_key
 
-    app.state.cobs2_key = load_or_create_network_key(settings.db_path)
+    app.state.kvsig_key = load_or_create_network_key(settings.db_path)
 
-    from app.cobs2.lineage import Lineage
+    from app.kvsig_layer.lineage import Lineage
 
     # In-process session lineage (ids and digests only), like PrefixMemory.
-    app.state.cobs2_lineage = Lineage()
+    app.state.kvsig_lineage = Lineage()
 
     from app.lens.heads import RecentHeads
     from app.lens.hot import ParentHeads
@@ -135,7 +163,19 @@ async def lifespan(app: FastAPI):
     app.state.stream_registry = StreamRegistry()
 
     async with open_db(settings.db_path) as db:
-        await apply_migrations(db)
+        # Under lmw the Rust front door has already run the migrations (lmw/src/migrate.rs).
+        if os.environ.get("VW_MIGRATIONS_BY_LMW") == "1":
+            await verify_migrations(db)
+        else:
+            await apply_migrations(db)
+        # Optional prompt shaping, install-wide (#363): the runtime setting, on when absent.
+        # The settings PATCH keeps it current (app/settings/routes_api.py).
+        from app.db.repos.settings import SettingsRepo
+        from app.proxy.prompt_lens_switch import parse_stored
+
+        app.state.prompt_shaping_on = (
+            parse_stored(await SettingsRepo(db).get("prompt_shaping")) is not False
+        )
 
     # lifecycle.bootstrap-admin: LM_BOOTSTRAP_ADMIN_* create the first admin,
     # else the wizard is locked by a one-time setup code. A half-set or weak
@@ -867,6 +907,12 @@ def build_app() -> FastAPI:
 
     shell_token = parse_shell_token(os.environ)
     os.environ.pop("VW_SHELL_TOKEN", None)
+    # lmw's internal API URL and secret, likewise: moved out of os.environ
+    # (already at lmw_internal's import; again here, idempotent, so the order
+    # of imports above never decides it). VW_BEHIND_LMW stays.
+    from app.system import lmw_internal
+
+    lmw_internal.take_env()
     app.state.shell_token = shell_token
     if shell_token is not None:
         from app.system import routes_shell
@@ -991,7 +1037,9 @@ def build_app() -> FastAPI:
     # request).
     #
     # Desired request-path order:
-    #   SecurityHeadersMiddleware (outermost — adds headers to every response)
+    #   LmwPeerMiddleware        (outermost — restores the client behind lmw,
+    #                             strips X-LMW-Peer; app/utils/lmw_peer.py)
+    #   SecurityHeadersMiddleware (adds headers to every response)
     #   Chat2BodyLimitMiddleware (reject an oversized declared
     #                             Content-Length on POST /api/chat2/attachments
     #                             before anything else, including CSRF, runs)
@@ -1007,8 +1055,8 @@ def build_app() -> FastAPI:
     #
     # Therefore: the CSRF stack is added first (→ innermost; inside it
     # csrf_check is built first, ensure_csrf_id wraps it), AdminAuditMiddleware
-    # next, Chat2BodyLimitMiddleware next, SecurityHeadersMiddleware last
-    # (→ outermost).
+    # next, Chat2BodyLimitMiddleware next, BodyCapMiddleware, SecurityHeadersMiddleware,
+    # then LmwPeerMiddleware last (→ outermost).
 
     from starlette.middleware.base import BaseHTTPMiddleware
     from starlette.types import ASGIApp
@@ -1048,11 +1096,20 @@ def build_app() -> FastAPI:
 
     # Security headers (nosniff, Referrer-Policy, framing, Permissions-Policy,
     # a default CSP, HSTS over HTTPS only) on every response -- including the
-    # body limit's 413 -- so it is outermost. Pure ASGI: streams untouched.
+    # body limit's 413 -- so it wraps all of them. Pure ASGI: streams untouched.
     # See app/utils/security_headers.py.
     from app.utils.security_headers import SecurityHeadersMiddleware
 
     app.add_middleware(SecurityHeadersMiddleware)
+
+    # Behind lmw (VW_BEHIND_LMW=1) the socket peer is lmw's loopback
+    # connection; this puts the client lmw accepted (X-LMW-Peer) back into
+    # scope["client"] and strips that header from every request. Added LAST,
+    # so it is outermost: everything above, and every dependency, sees the
+    # client as uvicorn showed it before lmw. See app/utils/lmw_peer.py.
+    from app.utils.lmw_peer import LmwPeerMiddleware
+
+    app.add_middleware(LmwPeerMiddleware)
 
     @app.get("/api/csrf")
     async def get_csrf_token(request: Request) -> dict:

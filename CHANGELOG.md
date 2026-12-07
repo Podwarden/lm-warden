@@ -7,6 +7,366 @@ date-versioned: `vYYYY.MM.DD.N`, where `N` counts the releases made that day.
 
 ## [Unreleased]
 
+## [v2026.12.07.1] — 2026-12-07
+
+### Added
+
+- **Chat for API key holders.** Someone who signs in to the web UI with their API key now
+  lands on Chat. Their chats are their own (an admin's chats and other keys' chats are not
+  shown, and theirs are not shown to the admin's Chat), they follow the key through
+  rotations, and every turn runs on their own key: only the models the key may use, its
+  limits and guard, and its usage on its own counters. The admin's Chat is unchanged.
+- **The key holder sets their own reasoning level and budget.** On Settings in the key's
+  area: the level a request that names none gets, and a thinking budget of their own,
+  which can only lower the cap the admin set on the key. The admin sees and sets both on
+  the key's page. See "Reasoning budget" in `documents/API.md`.
+
+### Changed
+
+- **The `ui` container is gone; update your stack files.** The stack is now two containers, `api`
+  and `caddy`. The api container has served the web UI at `/ui` since v2026.12.06.2, so nothing
+  changes in how you reach LM Warden. The `lm-warden-ui` and `lm-warden-ui-ee` images are no longer
+  published. The old images stay in the registry, so installs that keep their v2026.12.06.2 (or
+  older) stack files and version keep pulling.
+
+  **Action needed if your stack still has a `ui` service.** `make pull` changes only the images,
+  not your stack files (`docker-compose.yml`, `deploy/caddy/Caddyfile` and the
+  `docker-compose.override.yml` that `install.sh` wrote). Until you update them:
+  - in an installer directory, which keeps its old `Makefile`: with `VERSION` pinned to this
+    release or later, `make pull` fails on the missing `lm-warden-ui` image; with `VERSION=latest`,
+    the UI stays at v2026.12.06.2;
+  - in a git checkout after `git pull`: `make start`, `make restart` and `make pull` stop and tell
+    you to re-run `install.sh`;
+  - on a PodWarden stack with `VERSION` set to this release or later, `/ui` returns 502.
+
+  The fix, once, for each kind of install. Pass `install.sh` the same `--gpus` you installed with,
+  and set `GPU_REQUEST` again if you set it then: it does not remember them, and without `--gpus`
+  it passes every GPU to the engine (or asks, on a terminal).
+  - **Installer directory** (installed with `--dir`, or with the one-line `curl … | sh` command):
+    run this release's `install.sh` again with the same `--dir`, `--start`, and `--version` set to
+    this release (or `latest`). Run it from outside the install directory: from a fresh clone, or
+    the one-line command again (add `--start` to it). It keeps `.env`.
+  - **Git checkout:** `git pull`, then `./install.sh --start --version` with this release (or
+    `latest`). It keeps `.env`. `git pull && make pull` alone is not enough: the old
+    `docker-compose.override.yml` still names the `ui` image, and `make pull` refuses to run on it.
+  - **PodWarden Hub stack:** edit the stack's compose. Remove the `ui` service, drop `ui` from
+    Caddy's `depends_on`, change Caddy's `handle /ui*` to `reverse_proxy api:8080`, and delete the
+    `handle /_next/*` block. Then redeploy: Caddy must restart to pick up its changed Caddyfile,
+    and a redeploy does that. New imports from the catalogue already have this.
+
+  With `--start`, `install.sh` brings up the new api, restarts Caddy if its Caddyfile changed, and
+  only then removes the old `ui` container, so `/ui` keeps answering during the upgrade. Without
+  `--start`, a later `make start` does the same.
+
+  Releases before v2026.12.06.2 need their own stack files: with the new ones the UI does not
+  load, so `install.sh` refuses them. To run one, use that release's files:
+  `git checkout <tag> && ./install.sh --version <tag>`.
+
+- Engines are now started and stopped by the `lmw` binary instead of the Python app (the
+  in-container engine; for the Docker engine driver, see the next entry). Logs, load and unload
+  behave as before. When the app stops or dies, `lmw` stops the engines still running before it
+  exits (gracefully, up to 30 s each, then forcibly), instead of leaving them for the next start; a
+  container stop timeout shorter than that cuts it short. Set `VW_ENGINE_SPAWN=python` to go back
+  to the old path for this release: it is locked in Settings, so set it in the api container's
+  environment (for example in `docker-compose.override.yml`, or the stack's env under PodWarden);
+  on the macOS app only through the environment the app inherits.
+
+- With `VW_ENGINE_DRIVER=docker`, engine containers are now started and stopped by the `lmw` binary
+  through the Docker API instead of the Python app. Containers, names, mounts and logs are
+  unchanged; a failed container start now reports the Docker daemon's own message. When `lmw`
+  stops, it stops the engine containers it started (they used to keep running until the next load).
+  Against a Docker daemon that does not answer, that stop can take about 190 s per engine (the
+  engines stop concurrently): the stop (30 s plus 60 s), the wait for its exit code (30 s plus
+  10 s) and the remove (60 s). A container stop timeout shorter than that cuts it short; the repo's
+  `docker-compose.yml` sets no `stop_grace_period`, so Docker's default of 10 s applies. While the
+  daemon cannot be reached, a running engine stays loaded and `lmw` keeps asking; only a container
+  that is gone ends it. Private registry pulls use the static `auths` entries of the Docker config;
+  credential helpers (`credsStore`, `credHelpers`) are not run, so without a static entry for the
+  registry the pull is anonymous: pull a private image beforehand or set `VW_ENGINE_SPAWN=python`.
+  `VW_ENGINE_SPAWN=python` keeps the old path for this release.
+
+### Fixed
+
+- Per-chunk window storage (`LMW_KV_WINDOW_CHUNK_TOKENS`) no longer pushes stored conversations out
+  of the prompt-cache store. The extra snapshots it saves at each chunk boundary are now kept only in
+  spare RAM, never written to disk, and dropped first when room is needed. Before, on a model with
+  large sliding-window groups (Inkling) they doubled the bytes stored per token, filled the disk tier
+  and cut prompt reuse from 83% to 23% in an office-load benchmark. The store's daemon and the
+  engine connector both need this release; an older daemon stores the snapshots as before.
+- A request the engine could not schedule yet no longer asks the prompt-cache store again on every
+  scheduler step: its lookup is reused for 2 seconds and its NVMe prefetch is asked for once. Under
+  load the repeated lookups and prefetches slowed the store's real loads.
+- The load-or-recompute cost model can recover after a busy period. When it has judged NVMe loads
+  slower than recomputing, every eighth such decision now loads anyway, so the disk keeps being
+  measured; before, a few minutes of slow loads could switch NVMe loading off for good.
+- Loading a long prompt back from the prompt-cache store's disk tier is several times faster. Under the
+  `fair` sharing policy (the default) the store read a prompt's blocks one at a time, leaving its
+  reader threads idle; it now reads them in parallel unless a per-key RAM cap could be reached. On a
+  4-GPU node the slowest loads of a long prompt fell from 13 s to under 3 s. A block's records are
+  now also read from disk in one read instead of one per attention group.
+- The engine's prompt-cache threads no longer keep a CPU core busy while they wait for the GPU, which
+  left the store short of CPU on nodes with few cores per GPU.
+- Each model now learns its own load-or-recompute costs. One shared cost model let one model's
+  measurements decide another's loads (seen when switching between Inkling and Qwen4 on one node).
+  Existing measurements stay with the shared model; each model starts from the defaults.
+- `make start` now prints the addresses after starting the stack; before, it exited with an error
+  after bringing the stack up (a `#` in the Makefile was read as a comment).
+
+## [v2026.12.06.2] — 2026-12-06
+
+### Changed
+
+- The LM Warden api container (image `lm-warden`) now starts through a small front-door program,
+  `lmw`, which answers on port 8080 and passes every request to LM Warden as before. The image
+  also carries the web UI, which `lmw` can serve at `/ui`; the default compose file still runs the
+  separate `ui` container, so nothing changes in how you reach LM Warden. A later release removes
+  that container. The Mac app runs the same front door.
+- The GPU probe (NVML, nvidia-smi, and the Mac's ioreg/sysctl/Metal readings) and the system facts on
+  the Stats page now run in the `lmw` binary; the Python app asks it over a private loopback
+  connection. Nothing changes in the API or the UI, and `VW_GPU_PROBE` works as before.
+
+### Fixed
+
+- With the prompt-cache store on, a model load right after the store's daemon (re)started could go
+  ahead before the daemon had received the key policy and the list of retired tenant scopes: a
+  connection still backing off from the start-up checks dropped those calls silently. The
+  supervisor now clears that back-off when the daemon turns healthy, so both reach it first.
+
+## [v2026.12.06.1] — 2026-12-06
+
+### Added
+
+- `GET`/`PATCH /api/settings/env`: every environment variable the api and the KV connector read,
+  with its type, bounds, the environment's value, the saved value and the value in effect.
+  Container variables saved here replace the environment's at the next api start; secrets, paths,
+  compose-level values, security boundaries and content logging stay read-only (set them in the
+  host environment). The KV connector's `LMW_KV_*` knobs get global values applied to every model
+  with the store on at its next load; a model's own `extra_env` still overrides them.
+- Settings is now nine tabs: General, Access & security, Models & engines, Requests & limits,
+  Prompt cache, Privacy & data, Website & updates, Prices and Advanced. The environment values
+  are normal fields with plain labels and units (minutes, MB, GB), an "after restart" tag where
+  they apply at the next api start, "from the host file" where the host sets them, and a "Reset to default" that applies on Save. They join each tab's own Edit and Save. New
+  tab Requests & limits holds the time limits, request size, remote media hosts and runaway
+  answers. Prompt cache has a collapsed Advanced tuning section for the connector, with a copy
+  method choice and preset window sizes. Values set on the host (paths, ports, version, content
+  logging, allowed origins) are listed read-only, with the reason; secrets show only set or not set.
+
+### Changed
+
+- Settings tabs moved: Networking is now Website & updates; Sessions & Tokens and Access Tokens are
+  Access & security; Maintenance and Model are Models & engines; Sensitive data and the Privacy
+  section of General are Privacy & data. The raw Environment tab is gone. Their behaviour is
+  unchanged.
+- The last two regular `nvidia-smi` runs now read NVML instead: the watchdog's check for leftover GPU
+  processes after an engine crash (about 40 ms instead of up to 15 s, capped at 5 s) and the GPU list on
+  `/api/system/info` (name, memory, driver and CUDA version). Both fall back to `nvidia-smi` when NVML is
+  unavailable, errors or hangs, and a hung NVML call is not repeated by any GPU probe until it returns.
+  The values are unchanged (checked against `nvidia-smi` on an Ampere and a Turing card). The crash
+  bundle still saves the plain `nvidia-smi` printout.
+
+## [v2026.12.05.2] — 2026-12-05
+
+### Changed
+
+- Conversation ids are computed by kvsig 0.2.0's Rust core (`kvsig[native]`), about 4x faster on every
+  proxied request (median 1.4 ms to 0.35 ms on a 200 KB body, p99 1.6 ms to 0.4 ms). The ids are the same
+  as kvsig 0.1.0's, so this adds no id change; the image build fails if the native core does not load.
+
+- On NVIDIA hosts the GPU readings (the Stats and Hardware pages, `/api/system/gpus`, the stats sampler, setup's GPU detection) now come from NVML directly, through a small Rust extension (`native/lmw_gpu`), instead of seven `nvidia-smi` runs parsed as text. A probe of two cards takes about 40 ms instead of about 670 ms, and no `nvidia-smi` child processes are started for it, except one query every 60 s for the host side's PCIe generation limit and, on a box whose cards have an active NVLink bridge, one `nvidia-smi nvlink -s` every 60 s for the link speed: NVML reports neither. The values are the same: memory, utilization, clocks, power, temperatures and their limits, PCIe link, throttle reasons, topology and the per-process GPU memory (a process whose memory the driver does not report is left out, as before) were compared field by field against `nvidia-smi` on an Ampere and a Turing card. One reading is more precise: a card that supports NVLink but has no bridge fitted now shows how many links it has ("0 of 1 links active") rather than only "inactive". When NVML cannot be loaded (no driver, no GPU grant in the container), cannot read one of the cards it counts (a card that fell off the bus), errors, or does not answer within 5 s, the probe falls back to `nvidia-smi` as before, and a driver that hangs in NVML is not called again until that call returns. `VW_GPU_PROBE=nvidia-smi` in `.env` forces the old path (the compose file now passes it to the api container).
+- Conversation identity now comes from the public `kvsig` package (`kvsig==0.1.0`) instead of an
+  in-tree copy. The ids that tell one conversation turn from the next, the conversation id, the
+  Prompt Lens prompt versions and the replica key of a data-parallel model are all derived by kvsig
+  now, and the rules that decide them are kvsig's published specification. What users see: the
+  conversation id no longer changes when a tool is added or removed mid-session, a system message that
+  comes after the first user message belongs to the body (not the head), and a request's tool-definition
+  size figure (sessions pages, Prompt Lens) counts name, description and schema instead of the raw JSON.
+  **Upgrade note: every id changes once, at the upgrade.** Ids minted before it start with `01`, after
+  it with `02`. Nothing is rewritten: old rows stay as history. A session that carries a harness session
+  key (Claude Code, OpenCode, Codex and similar) keeps its session, but its conversation lane starts a
+  new line at the upgrade, and a session with no harness key is a new session. Prompt Lens shows one extra
+  prompt version at the upgrade (the same prompt, hashed by kvsig), and a "won't fix" mark that names one
+  specific version stops matching; marks for all versions are unaffected. A data-parallel model's
+  conversations may land on a different replica once, so their cached prefix is rebuilt there. The network
+  key's secret is unchanged, so the KV cache store keeps every stored block.
+- The conversation-identity layer is named kvsig everywhere, including the places that kept its earlier
+  working name. **Upgrade notes:** migration 0072 renames the 14 identity columns of `request_history`
+  (`*_session`, `*_edge`, `*_head`, ... are now `kvsig_session`, `kvsig_edge`, `kvsig_head`, ...), the
+  toolset table (now `kvsig_toolsets`) and the session index; every value is kept. The same fields carry
+  the `kvsig_` prefix in the API (live requests, request history, sessions), so a script that reads
+  them by their old names must be updated. The network key file is now `kvsig_network_key`: on first
+  start it is created as a hard link to the existing key file (the same secret under both names), and
+  the old file name is left in place, so an earlier release still finds the same key. **Rolling back
+  past this release needs the database backup taken before the upgrade**: migrations only go forward,
+  and an earlier release cannot read the renamed columns.
+- `make test-unit-kvsig-python` and `make test-unit-kvsig-native` run the unit suite against either
+  kvsig backend (the native one is a drop-in for the pure-Python one); the run header and
+  `tests/unit/kvsig_layer/test_backend.py` record which backend ran.
+
+
+### Fixed
+
+- The KV cache store restored garbage on hybrid models served by engines with a block-major cache
+  layout, such as the Qwen4 engine: a prompt brought back from RAM or NVMe made the model write
+  nonsense. The store copied the linear-attention (GDN) state layers as one page per block, which is
+  only true of upstream vLLM's layout, so it saved and restored the wrong bytes. State layers are now
+  copied at their real position and size. On the same engines the store also never kept a state it
+  could resume from, and Qwen4's sparse-attention indexer capped every match at one block: the store
+  now takes each state from the engine's exact hand-off, and leaves out ring-buffer caches that hold
+  nothing at a block boundary. Qwen4 prompts restored from the store now answer the same as computed.
+  Blocks a hybrid model stored before this release are not used again (the store starts that model
+  cold once), so a hybrid model whose store was turned off because of garbage output can go back on.
+## [v2026.12.05.1] — 2026-12-05
+
+### Added
+
+- One prompt-shaping stage runs every rewrite the proxy makes to a prompt (thinking policy, alias
+  parameters, Inkling effort, prompt diet), with the engine receiving the same bytes as before. A rule that errors is
+  skipped. Rewrites made only for cache reuse (category `cache`) can be switched off per install
+  (runtime setting `prompt_shaping`), per model (`prompt_shaping`), per key (`prompt_shaping_off` on the
+  admin key PATCH, and on `PATCH /api/me/key` for the holder, who cannot undo the admin's switch) and per
+  request (header `X-LMW-Prompt-Shaping: off`). Policy rules and `cache_salt` isolation are never switched
+  off. Responses carry `X-LMW-Prompt-Shaping` (the cache rules applied, else `off:install|model|key|request`,
+  else `none`), and `request_history` has a `shape` column. No cache rule ships yet (the tool-list sort was
+  measured at 0.015% of recompute and dropped), so today the switches change nothing; switching off
+  mid-conversation will cost one cache miss once one does. Prompt Lens now builds its cache marks from the
+  body the engine receives, and drops them (`shaped: true`) when a prompt diet cut what the cache chain
+  reads. See `docs/operating.md`.
+
+### Fixed
+
+- A model whose `extra_args` set `--tokenizer` to a directory inside its own downloaded snapshot (for example a tokenizer copy that needs no remote code, `.../models--org--name/snapshots/<commit>/tokenizer-compat`) no longer loads with its KV store tier off. The directory's snapshot name is the commit, so LM Warden now knows which commit the engine loads; the tier stays on when that commit is the one the model row resolves to. Any other `--tokenizer` (a repo id, another repository's or another commit's snapshot, a relative path) still turns the tier off for the load, as before.
+
+## [v2026.12.04.1] — 2026-12-04
+
+### Added
+
+- KV store protocol minor 11: `register_ns` may carry `raw_bytes` (what the groups would take uncompressed) for a slot-frame namespace, reported in `stats.compress.ram_pack` as the RAM tier's capacity in blocks next to what it would hold unpacked. Informational: nothing else in the store changes. `LMW_KV_GPU_CODEC_MB`, `LMW_KV_GPU_CODEC_BUFS` and `LMW_KV_RAM_PACK` join the connector switches a model's `extra_env` may set.
+
+- KV store protocol minor 10: **slot-frame namespaces** and an engine-side block codec hook. A connector may register a namespace whose groups start with a 16 byte header (`lmw_kv/slotframe.py`) and may be shorter than the slot, because the engine compressed them on its GPU before they reached host memory; the daemon trims the unused tail when it writes to disk, runs none of its own codec on them and reads them back as they are. `hello` reports the daemon's `compress` setting when it is not `off`, and `stats.compress.engine_side` counts the groups seen, with `by_group` rows and `raw_reasons` (an engine that stores a group uncompressed says why in the frame header's spare word). The connector looks for a codec through the `lmw_kv.device_codecs` entry point; this build ships none, so nothing changes without the paid package. A daemon below minor 10 ignores the new field and stores whole slots.
+
+### Changed
+
+- The KV store's block codec plug-in may now offer `encode_many` (several groups of one block encoded as one batch) and `stats` (reported under `stats.compress.codec_stats`); a plug-in without them, and this build without a plug-in, behave as before.
+
+- **The bundled vLLM engine is now an unpatched upstream wheel.** The Inkling-2-Mini engine moves from `0.34.0rc1.dev1202-pr69165` (a vLLM nightly with one pull request and one LM Warden patch applied at build time) to `0.34.1rc1.dev248-g8c102bebd`, the plain upstream wheel for the commit that merged the Ampere/Ada support (vLLM PR 69165). LM Warden no longer patches vLLM. The one thing the patch did, mapping `chat_template_kwargs.enable_thinking=false` to `reasoning_effort="none"` for Inkling (it has no thinking switch of its own), now happens in the proxy, on the final chat body for `/v1/chat/completions`, `/v1/messages`, `/v1/responses` and the chat page: for a model whose repo name contains "inkling", an `enable_thinking: false` with no `reasoning_effort` gets `reasoning_effort: "none"`, and an explicit effort is never overridden. **A model pinned to `0.34.0rc1.dev1202-pr69165` must be re-pinned to `0.34.1rc1.dev248-g8c102bebd`** (`engine_vllm_version` in its settings); the old id is no longer in the image and a load with it is refused.
+
+### Fixed
+
+- The KV cache store's per-model switches can now actually be set. A model's `extra_env` only
+  accepted engine variables (`VLLM_*`, `NCCL_*` and a few others), so `LMW_KV_COPY_BATCH`,
+  `LMW_KV_COPY_KERNEL`, `LMW_KV_SAVE_DIRECT`, `LMW_KV_WINDOW_CHUNK_TOKENS`, `LMW_KV_PREFETCH` and
+  the other connector tuning switches were refused with a 422 and could not be turned on for any
+  model. They are now allowed by name. The key file and calibration file paths stay out of reach.
+- The store daemon no longer counts running engines twice when it sizes its RAM pool after a restart. It keeps 4 GiB of memory per engine worker for engines that will start after it, which is right at a cold start. After a restart beside engines that already run, their memory is already out of what the host reports as available, so the same reserve kept a 24 GiB pool at 8.65 GiB. The api now tells the daemon only about workers that are not running yet (`--engine-workers`), the safety margin stays, and the daemon logs one line with the numbers it used ("RAM pool sizing: available ..., margin ..., engine reserve ... for N worker(s) not running yet, fits ...").
+- After a daemon restart the RAM pool is no longer made small for good. A retry that found memory for only part of the pool (the old pool's memory comes back over the next minute) used to create the smaller pool at once, and a pool cannot grow once engines map it, so it stayed small until the models were reloaded. Now the retry waits for the memory (up to two minutes, `StoreConfig.ram_grow_wait_s`), makes the full pool when it is there, and only then falls back to the smaller one, saying so in the log. `stats.pool_error` reads "RAM pool N GiB waits for memory" meanwhile. Growing a mapped pool in place was rejected: every engine worker maps the whole file once and pins it, so a bigger file would need every worker to unmap and map again while loading and saving.
+- A store daemon that restarts while an engine is idle no longer ends up with no RAM tier for good. The old pool is deleted but an engine that has not noticed still maps it, so `/dev/shm` had no room for the new one and the daemon ran without RAM (the store off, the model shown as "on"). Now an engine checks every 5 seconds that the daemon's RAM file is still the one it mapped (`LMW_KV_WATCH_S`, 0 turns it off), lets go of the old mapping at once when it is not, and attaches to the new pool when there is one. A daemon whose pool did not fit tries again, waiting 1 second and doubling up to 15, for at most 10 minutes, and logs when it has the pool. While it has none it refuses saves (a block reaches the disk from its RAM slot) and loads miss. The api shows an engine as `reattaching` until the daemon has a RAM pool and the engine has registered with it, and says in the reason when the daemon has no pool and why.
+- An engine reattaches to a restarted KV store daemon by itself. Before, a daemon restart (or a
+  crash and restart by the api) left every engine that was running at the time without its cache
+  until the model was reloaded. Now the engine notices, serves requests without the cache meanwhile
+  (a miss on lookup, no saves), retries with back-off (1 s up to 30 s), and picks the cache up again
+  as soon as the new daemon answers. No request is failed or delayed by it.
+- Turning the KV cache off now stops the store daemon and gives its memory back. Before, the
+  daemon kept running, and kept its RAM pool in `/dev/shm`, after the last model's `kv_store`
+  setting went to `off`. Now, once no model uses the cache and no running engine is still attached
+  to it, the daemon gets a polite stop, then a kill after the grace period, and its pool file is
+  removed. Turning the cache on again starts it.
+- The KV cache store no longer throws away the cache of conversations that are still going when its
+  disk fills up. Under a busy load (many people at once, each with a growing chat) three things went
+  wrong together. When the disk had to make room, a file that was half empty was cleared first even
+  though it still held live blocks, and the snapshot saved at the end of a prompt, the one block that
+  makes a whole stored conversation usable again, went with it. A conversation that was used
+  again was not counted as used, so its oldest file looked unused and went first. And the fullest
+  files of a tenant over its share went before its oldest. Now a file is cleared for its empty space
+  only when nothing live is left in it, a repeated save of a stored block counts as a use of it
+  (at most once a minute), and within a tenant that is over its share the oldest file goes first.
+  On the busy office test this took the share of prompt tokens served from the cache from 82% to
+  88%, and all 15 returning conversations found their cache again.
+- Four more fixes under write pressure: a save step that finds the staging buffers
+  busy waits for its blocks to be saved instead of being dropped (a dropped step broke the
+  conversation's chain for good); a block whose disk write was refused, or whose disk copy was
+  revoked, is queued for another try (up to three) instead of staying in memory only; a file whose
+  clearing would take far more than its own blocks with it is passed over for a cheaper one;
+  and a lookup that finds no snapshot in the last 16 blocks searches 240 blocks deeper in one more
+  call. Loading a conversation also no longer waits for the manifest to be written.
+
+### Added
+
+- `GET /api/kv/metrics`: the KV store's figures in the Prometheus text format, for operators who already
+  run Prometheus and Grafana (admin session or admin token; give Prometheus an admin token as its bearer
+  credential). Tiers, use and capacity, hits and misses by tier, loads and saves, evictions, watermark
+  passes, prefetch, engine reattach states, pins, the disk codec's ratio and the per-chunk window
+  estimate. On by default (it only reads what the KV page already reads); labels are fixed lists, never a
+  session, key or tenant. The daemon also reports `stats.lookups` (protocol minor 9). Metric names and
+  meanings are in `docs/operating.md`.
+- Keep a conversation warm in the KV store. Off by default (runtime setting `kv_warm_sessions`).
+  When it is on, `POST /api/kv/warm` (admin session or admin token) asks the store to hold a session's
+  cached prefix for a number of minutes, so other tenants' traffic cannot push it out before it
+  returns, and optionally to read its disk-only blocks back into RAM first. Pins expire, all of them
+  together are limited to `kv_pin_max_pct` of each tier (default 10), each key gets its weighted part
+  of that and stays within its own cap, and a pinned disk file is still reclaimed when nothing else can
+  be, so pins never starve other tenants. `kv_warm_after_turn_min` (default 0, off) keeps a session warm
+  automatically for that many minutes after each of its turns. Each key may always pin `kv_pin_floor_mb` (default 512) and the rest of the budget is shared by the keys that hold pins, not by every key that exists; a pin cut short reports `needed_bytes`. The session to pass is the id `GET /api/kv/live` shows for a request (32 hex characters). Store protocol minor 9 (ops `pin` and
+  `note_session`, `stats.pins`); details in `docs/operating.md` and `lmw_kv/PROTOCOL.md`.
+- An opt-in GPU kernel for copying KV blocks. With `LMW_KV_COPY_KERNEL=1` in a model's environment the
+  engine moves all the blocks of a step, every layer of every group, between the GPU and the cache in
+  one Triton kernel launch (it moves bytes, so bf16, fp16 and fp8 caches are the same to it, and the
+  same source builds for NVIDIA, AMD and Intel GPUs). It is off by default and was written without a GPU
+  at hand: it checks itself against plain copies on first use and turns itself off on any difference or
+  error, falling back to the batched path (`LMW_KV_COPY_BATCH`) and then the original. `tools/kv_copy_bench.py`
+  now compares the three paths, byte for byte and in time. No speed-up has been measured yet.
+- An opt-in shorter path for saving KV blocks. With `LMW_KV_SAVE_DIRECT=1` in a model's environment
+  the engine writes a step's blocks from the GPU straight into the store's shared-memory slots, from
+  its save thread, instead of copying them to a staging buffer first and then into the slot. That
+  removes one host copy of every saved byte and the staging memory. The next step waits until the
+  copies are queued (at most `LMW_KV_STAGING_WAIT_S`, default 5 s; after that the save is cancelled, which
+  only costs a future cache miss). Off by default; saves behave as before without it, and failures
+  still abort every slot the step had begun.
+- The KV store measures how much a sliding-window model leaves unused, and can be told to keep more. A
+  window model's cache normally resumes only from the end of a previously seen prompt, so a new prompt
+  that shares just the first part of an old one reuses none of it. New always-on counters (protocol
+  minor 8, op `record_shadow`) estimate how many tokens would have matched had the window layers been
+  stored at every chunk boundary: `shadow.resumable_tokens_missed` in the daemon's `stats` and in
+  `GET /api/kv/live` (see `docs/operating.md` for exactly what they estimate). And, off by default,
+  `LMW_KV_WINDOW_CHUNK_TOKENS=<n>` in a model's environment stores the window layers' trailing window at
+  every `n`-token boundary so a prefix can resume part-way through; it costs extra cache bytes per
+  token (formula in `docs/operating.md`), charged to the tenant like any other block.
+- A model's KV tier shows as `reattaching` in `GET /api/system/kv-store` (and the model card) while its engine attaches to a restarted store daemon by itself; it turns `on` again when the engine has registered with the new daemon. `off_until_reload` now means the engine did not reattach within three minutes (an older build, or a failed reattach), or the daemon was down when the model loaded.
+- An opt-in faster way to copy KV blocks between the GPU and the cache. The engine's connector
+  moved each block one layer at a time (a 32-block step of a 48-layer model made about 1,500 small
+  copies). With `LMW_KV_COPY_BATCH=1` in a model's environment it gathers a step's blocks with a few
+  operations per layer and moves them in one copy, using at most `LMW_KV_COPY_BATCH_MB` (default 32)
+  of extra GPU memory. The bytes stored are identical (tests compare them byte for byte), and it is
+  off by default: switch it on for one model, compare `tools/kv_copy_bench.py` and the save and load
+  times in the engine log on the real GPU, and keep it if it is faster.
+- The KV store frees space before a tier is full. When the RAM pool or the disk cap passes its high
+  mark (90% by default), a background pass evicts down to a low mark (80%), in the order the eviction
+  policy already uses (dead, idle, over-share, then oldest), instead of each save evicting on the
+  spot at 100%. New runtime settings, applied at once without a restart: `kv_ram_high_pct`,
+  `kv_ram_low_pct`, `kv_nvme_high_pct`, `kv_nvme_low_pct`; a high mark of 100 switches it off for
+  that tier. The daemon reports `stats.watermark`. Upgrade note: on an existing install the cache now
+  holds at most about 90% of each tier between passes (it used to fill to 100%); set the two high
+  marks to 100 to keep the old behaviour.
+- The KV store brings cached blocks that live only on disk back into memory before a request needs
+  them. When a new request finds part of its prompt only on the disk tier, the engine asks the store
+  (protocol minor 7, op `prefetch`) to read those blocks into RAM in the background. The request's
+  own load then finds them in memory or waits for the read already under way, and a request that
+  was not loaded because recomputing was cheaper still leaves its blocks in RAM for the next one.
+  It only uses free memory: it never evicts a block to make room, keeps a tenth of the pool free,
+  and respects a tenant's RAM cap. Blocks are decrypted and checked as for any load. It can be
+  turned off in the engine with `LMW_KV_PREFETCH=0`; the daemon reports `stats.prefetch`.
+- The KV store reports what it loses under pressure: `stats.losses` (blocks evicted before they
+  reached the disk, saves refused for lack of a slot or by the fair policy, disk copies revoked,
+  reclaims that took more than their own file, writes queued again, saves that counted as a use) and
+  `stats.journal` (manifest operations and how long each write-out took). Both are in the store
+  daemon's stats and in `GET /api/kv/live` under `daemon`. The engine log gets a once-a-minute line,
+  "KV outcomes", with what the last minute's lookups and loads did, printed only when something other
+  than an ordinary match or load happened, and always with the totals.
+- Developer tools in `tools/` that replay recorded benchmark runs against the real store
+  (`kv_sim.py`, `kv_sim_summary.py`) and inspect copied manifests (`kv_inspect_manifests.py`,
+  `kv_inspect_ends.py`), and a fast test (`tests/unit/lmw_kv/test_reclaim_replay.py`) that replays a
+  small multi-tenant workload and checks that no live block is lost to a reclaim and that returning
+  conversations still match.
+
 ## [v2026.12.01.2] — 2026-12-01
 
 ### Changed

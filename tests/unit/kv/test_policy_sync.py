@@ -115,6 +115,13 @@ async def test_build_policy_exact_output(db):
         "mode": "fair",
         "idle_ram_s": 7200,
         "idle_nvme_s": 604800,
+        "ram_high_pct": 90,
+        "ram_low_pct": 80,
+        "nvme_high_pct": 90,
+        "nvme_low_pct": 80,
+        "pin_max_pct": 0,  # keep-warm is off: the daemon refuses every pin
+        "pin_max_ttl_s": 3600,
+        "pin_floor_mb": 0,
         "owners": {"m1": 1, "m2": 3},
         "tenants": {
             _tt("hi"): {"weight": 10, **none},
@@ -147,6 +154,41 @@ async def test_build_policy_defaults_and_idle_settings(db):
         db, {"kv_evict_policy": "bogus", "kv_idle_ram_min": "x"}, NK, sqlite_utc_now()
     )
     assert (doc["mode"], doc["idle_ram_s"]) == ("lru", 7200)
+    Policy.from_wire(doc)
+
+
+async def test_build_policy_watermarks(db):
+    await _key(db, "a")
+    doc = await build_policy(db, {}, NK, sqlite_utc_now())
+    assert [doc[k] for k in ("ram_high_pct", "ram_low_pct", "nvme_high_pct", "nvme_low_pct")] == [
+        90,
+        80,
+        90,
+        80,
+    ]
+    doc = await build_policy(
+        db,
+        {
+            "kv_ram_high_pct": "100",  # off for RAM, whatever the low mark says
+            "kv_nvme_high_pct": "70",
+            "kv_nvme_low_pct": "40",
+        },
+        NK,
+        sqlite_utc_now(),
+    )
+    pol = Policy.from_wire(doc)
+    assert pol.ram_high_pct == 100
+    assert (pol.nvme_high_pct, pol.nvme_low_pct) == (70, 40)
+    # A stored pair the PATCH would refuse (low not below high) never reaches the daemon as one
+    # it would refuse: the low mark is put ten points under the high one.
+    doc = await build_policy(
+        db,
+        {"kv_ram_high_pct": "60", "kv_ram_low_pct": "75", "kv_nvme_high_pct": "x"},
+        NK,
+        sqlite_utc_now(),
+    )
+    assert (doc["ram_high_pct"], doc["ram_low_pct"]) == (60, 50)
+    assert (doc["nvme_high_pct"], doc["nvme_low_pct"]) == (90, 80)  # a bad value is the default
     Policy.from_wire(doc)
 
 
@@ -291,7 +333,7 @@ def _state(tmp_data_dir: Path, client: FakeClient | None, window_s: float = 0.05
     return SimpleNamespace(
         kv_store=FakeKvStore(client),
         settings=SimpleNamespace(db_path=tmp_data_dir / "vllm-warden.db"),
-        cobs2_key=SimpleNamespace(key=NK),
+        kvsig_key=SimpleNamespace(secret=NK),
         kv_sync=PolicySync(window_s=window_s),
     )
 
@@ -597,3 +639,20 @@ def test_kv_settings_bounds_accept_the_edges(tmp_data_dir, client, syncs, key, v
     _db, _plain, admin = _ready(client, tmp_data_dir)
     r = client.patch("/api/settings/runtime", json={key: value}, headers=admin)
     assert r.status_code == 200, r.text
+
+
+async def test_build_policy_pin_limits_follow_the_warm_settings(db):
+    await _key(db, "a")
+    off = await build_policy(db, {"kv_pin_max_pct": "30"}, NK, sqlite_utc_now())
+    assert off["pin_max_pct"] == 0  # not enabled: whatever the percent says
+    on = await build_policy(
+        db,
+        {"kv_warm_sessions": "true", "kv_pin_max_pct": "30", "kv_pin_max_ttl_min": "15"},
+        NK,
+        sqlite_utc_now(),
+    )
+    assert (on["pin_max_pct"], on["pin_max_ttl_s"]) == (30, 900)
+    pol = Policy.from_wire(on)
+    assert (pol.pin_max_pct, pol.pin_max_ttl_s) == (30, 900.0)
+    dflt = await build_policy(db, {"kv_warm_sessions": "true"}, NK, sqlite_utc_now())
+    assert dflt["pin_max_pct"] == 10

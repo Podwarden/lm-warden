@@ -1,4 +1,4 @@
-"""The live in-flight row carries a session_ref link only when cobs2 gave it a session."""
+"""The live in-flight row carries a session_ref link only when kvsig gave it a session."""
 
 from app.proxy.request_registry import LiveRequest
 from app.stats.live_requests import _serialize
@@ -23,5 +23,5 @@ def _req(**kw):
 
 
 def test_live_row_carries_request_ref_only_with_a_session():
-    assert _serialize(_req(cobs2_session="x"), 1.0)["session_ref"] == "r_" + "a" * 32
+    assert _serialize(_req(kvsig_session="x"), 1.0)["session_ref"] == "r_" + "a" * 32
     assert _serialize(_req(), 1.0)["session_ref"] is None

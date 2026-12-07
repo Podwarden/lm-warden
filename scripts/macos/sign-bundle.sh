@@ -13,7 +13,8 @@
 # repo's macos/entitlements, next to this script's ../../macos):
 #   <app> itself (so its main executable)       LMWarden.entitlements
 #   Contents/Resources/python/bin/LM Warden Server  LMWardenServer.entitlements
-#   everything else (dylibs, .so, llama-server, Sparkle's XPCs, Updater.app,
+#   everything else (dylibs, .so, llama-server, the front door
+#   Contents/Resources/bin/lmw and lmw-migrate, Sparkle's XPCs, Updater.app,
 #   Autoupdate, the framework)                  none
 # Both files must exist in <dir> (exit 2 otherwise, before any signing). The
 # committed set is the minimum found empirically on the M1 under an ad-hoc

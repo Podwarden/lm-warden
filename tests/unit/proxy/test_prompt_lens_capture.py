@@ -18,7 +18,9 @@ from app.proxy.prompt_lens_capture import (
 )
 
 
-def test_head_roles_form_sys_and_body_is_numbered():
+def test_leading_head_roles_form_sys_and_body_is_numbered():
+    # kvsig's head is the LEADING run of system/developer messages: a later
+    # developer message is a body message (so a prefix stays a prefix).
     body = {
         "messages": [
             {"role": "system", "content": "S"},
@@ -28,14 +30,15 @@ def test_head_roles_form_sys_and_body_is_numbered():
         ]
     }
     p = structured_prompt(body, budget_chars=16000)
-    assert p["sys"] == {"chars": 4, "text": "S\n\nD", "elided": False}
+    assert p["sys"] == {"chars": 1, "text": "S", "elided": False}
     assert [(m["i"], m["role"], m["text"]) for m in p["messages"]] == [
         (0, "user", "u0"),
-        (1, "assistant", "a1"),
+        (1, "developer", "D"),
+        (2, "assistant", "a1"),
     ]
     assert p["collapsed"] == 0
     assert p["older"] == {"from": 0, "roles": "", "chars": []}
-    assert p["total_chars"] == 4 + 2 + 2
+    assert p["total_chars"] == 1 + 2 + 1 + 2
 
 
 def test_no_head_means_sys_none_and_no_tools():
@@ -192,10 +195,11 @@ def test_malformed_parts_never_raise():
     }
     p = structured_prompt(body, budget_chars=16000)
     assert p is not None
-    # A non-dict message is skipped (as the canonical form does), so i stays the node index.
-    assert [m["i"] for m in p["messages"]] == [0, 1, 2]
+    # A non-dict message is an (opaque) body message to kvsig, so it takes a
+    # node index too and i stays the node index.
+    assert [m["i"] for m in p["messages"]] == [0, 1, 2, 3]
     assert p["messages"][0]["role"] == ""
-    assert p["messages"][1]["tool_calls"] == [
+    assert p["messages"][2]["tool_calls"] == [
         {"id": None, "name": "", "args": ""},
         {"id": None, "name": "", "args": '{"a":1}'},
     ]
@@ -236,9 +240,10 @@ def test_split_head_body_keeps_raw_indices():
         {"role": "assistant", "content": "a"},
     ]
     head, body = split_head_body(msgs)
-    assert [i for i, _ in head] == [0, 3]
-    assert [i for i, _ in body] == [2, 4]
-    assert [m["role"] for _, m in body] == ["user", "assistant"]
+    assert [i for i, _ in head] == [0]
+    # "junk" is a body message to kvsig (opaque); the later developer message too.
+    assert [i for i, _ in body] == [1, 2, 3, 4]
+    assert [m.get("role", "") for _, m in body] == ["", "user", "developer", "assistant"]
 
 
 def test_section_prompt_chars_setting(monkeypatch):
@@ -358,14 +363,14 @@ def test_body_layout_matches_the_capture_sizes():
     }
     lay = body_layout(body)
     assert lay is not None
-    assert lay.raw_body_index == [2, 4, 5]
-    assert lay.raw_head_index == [0, 3]
-    assert lay.roles == ["user", "assistant", "tool"]
-    assert lay.head_roles == ["system", "developer"]
-    assert lay.parts_chars == [4, 1 + 5 + 2, 6]
+    assert lay.raw_body_index == [1, 2, 3, 4, 5]
+    assert lay.raw_head_index == [0]
+    assert lay.roles == ["", "user", "developer", "assistant", "tool"]
+    assert lay.head_roles == ["system"]
+    assert lay.parts_chars == [0, 4, 2, 1 + 5 + 2, 6]
     p = structured_prompt(body, budget_chars=16000)
     assert lay.parts_chars == [m["chars"] for m in p["messages"]]
-    assert lay.sys_chars == p["sys"]["chars"] == len("S\n\nDD")
+    assert lay.sys_chars == p["sys"]["chars"] == len("S")
     assert lay.tools_chars == p["tools"]["chars"]
 
 

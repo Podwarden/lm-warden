@@ -1,0 +1,38 @@
+{
+  "profile": "apple",
+  "probe_mode": "auto",
+  "nvml": null,
+  "commands": {
+    "ioreg -r -c AGXAccelerator -d 2": {
+      "stdout": "+-o AGXAcceleratorG16G  <class AGXAcceleratorG16G, id 0x1000003c4, registered, matched, active, busy 0 (24091 ms), retain 72>\n  | {\n  |   \"SchedulerState\" = {\"Stamps\"=(),\"BusyWorkQueues\"=()}\n  |   \"IOMatchedAtBoot\" = Yes\n  |   \"vendor-id\" = <6b100000>\n  |   \"AGCInfo\" = {\"fLastSubmissionPID\"=1431,\"fSubmissionsSinceLastCheck\"=0,\"fBusyCount\"=0}\n  |   \"PerformanceStatistics\" = {\"In use system memory (driver)\"=0,\"Alloc system memory\"=6339903488,\"Tiler Utilization %\"=27,\"recoveryCount\"=0,\"lastRecoveryTime\"=0,\"Renderer Utilization %\"=27,\"TiledSceneBytes\"=1474560,\"Device Utilization %\"=27,\"SplitSceneCount\"=0,\"Allocated PB Size\"=139460608,\"In use system memory\"=287178752}\n  |   \"IOSourceVersion\" = \"341.11\"\n  |   \"IOPowerManagement\" = {\"CurrentPowerState\"=1,\"CapabilityFlags\"=2,\"MaxPowerState\"=1,\"DriverPowerState\"=1}\n  |   \"model\" = \"Apple M4\"\n  |   \"gpu-core-count\" = 8\n  |   \"IONameMatch\" = (\"gpu,t8015\",\"gpu,t8027\",\"gpu,t8030\",\"gpu,t8103\",\"gpu,t8122\",\"gpu,t8132\")\n  |   \"IOClass\" = \"AGXAcceleratorG16G\"\n  |   \"IOReportLegend\" = ({\"IOReportChannels\"=((1,6442450945,\"Alloc system memory\"),(2,6442450945,\"In use system memory\"),(3,6442450945,\"GPU Restart Count\"))})\n  |   \"SurfaceList\" = ()\n  | }\n  | \n  +-o AGXDeviceUserClient  <class AGXDeviceUserClient, id 0x100000ce7, !registered, !matched, active, busy 0, retain 5>\n",
+      "stderr": "",
+      "exit": 0
+    },
+    "sysctl -n hw.memsize": {
+      "stdout": "17179869184\n",
+      "stderr": "",
+      "exit": 0
+    },
+    "sysctl -n hw.memsize_usable": {
+      "stdout": "16106127360\n",
+      "stderr": "",
+      "exit": 0
+    },
+    "sysctl -n iogpu.wired_limit_mb": {
+      "stdout": "0\n",
+      "stderr": "",
+      "exit": 0
+    }
+  },
+  "files": {},
+  "uname": {
+    "system": "Darwin",
+    "release": "24.1.0"
+  },
+  "metal_ceiling": 12713115648,
+  "calls": [
+    "gpu/snapshot",
+    "gpu/gpus",
+    "apple/capacity"
+  ]
+}

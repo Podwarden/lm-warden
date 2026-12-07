@@ -19,7 +19,7 @@ import sqlite3
 from collections.abc import Sequence
 from typing import Any
 
-from app.cobs2.keys import NetworkKey
+from app.kvsig_layer.keys import NetworkKey
 from app.lens import probes
 from app.proxy.forest_fields import clean_batch_id
 

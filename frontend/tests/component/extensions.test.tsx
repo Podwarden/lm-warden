@@ -16,7 +16,7 @@ vi.mock('@/lib/extensions', () => ({
 }));
 
 import SettingsPage from '@/app/settings/page';
-import { NetworkingTab } from '@/components/settings/networking-tab';
+import { WebsiteTab } from '@/components/settings/website-tab';
 import { useEdition } from '@/lib/edition';
 import stub from '../../src/ee-stub';
 
@@ -50,6 +50,7 @@ describe('community stub', () => {
   it('is empty in every slot and carries no canary', () => {
     const m: EeModule = stub;
     expect(m.settingsTabs).toEqual([]);
+    expect(m.promptCacheFields).toEqual([]);
     expect(m.navItems).toEqual([]);
     expect(m.views).toEqual({});
     expect(m.tokenPanels).toEqual({});
@@ -59,9 +60,9 @@ describe('community stub', () => {
 });
 
 describe('Settings tabs', () => {
-  const TODAY = ['General', 'Networking', 'Sessions & Tokens', 'Maintenance', 'Model', 'Prompt cache', 'Access Tokens', 'Sensitive data', 'Prices'];
+  const TODAY = ['General', 'Access & security', 'Models & engines', 'Requests & limits', 'Prompt cache', 'Privacy & data', 'Website & updates', 'Prices', 'Advanced'];
 
-  it('shows exactly today\'s tabs with no ee tabs', async () => {
+  it('shows the nine tabs, in order, with no ee tabs', async () => {
     mockApi();
     wrap(<SettingsPage />);
     const general = await screen.findByRole('button', { name: 'General' });
@@ -126,7 +127,7 @@ describe('useEdition', () => {
 describe('Networking tab gating', () => {
   it('hides the analytics fields and keeps the home control without features', async () => {
     mockApi();
-    wrap(<NetworkingTab />);
+    wrap(<WebsiteTab />);
     await screen.findByText('Public access');
     expect(screen.queryByText('Website analytics')).toBeNull();
     expect(screen.queryByText('Google Analytics 4 measurement ID')).toBeNull();
@@ -134,14 +135,14 @@ describe('Networking tab gating', () => {
   });
   it('shows the analytics fields when site.analytics is listed', async () => {
     mockApi({ features: ['site.analytics'] });
-    wrap(<NetworkingTab />);
+    wrap(<WebsiteTab />);
     expect(await screen.findByText('Website analytics')).toBeInTheDocument();
     expect(screen.getByText('Google Analytics 4 measurement ID')).toBeInTheDocument();
     expect(screen.getByText('Search Console verification')).toBeInTheDocument();
   });
   it('hides the Off/Built-in home control when home.custom is listed', async () => {
     mockApi({ features: ['home.custom'] });
-    wrap(<NetworkingTab />);
+    wrap(<WebsiteTab />);
     await screen.findByText('Public access');
     await waitFor(() => expect(screen.queryByLabelText('Built-in')).toBeNull());
     expect(screen.getByText('Public URL')).toBeInTheDocument();

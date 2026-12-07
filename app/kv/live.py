@@ -173,6 +173,12 @@ class KvLive(BaseModel):
     #: run percentiles, queue depths, slots free, the last slow ops). For operators finding a
     #: stall; the page does not show it yet. None when the daemon has none (older than this).
     daemon: dict[str, Any] | None = None
+    #: The shadow measurement of per-chunk window storage (daemon minor 8, ``stats.shadow``):
+    #: ``matched_tokens`` the lookups of window-group models matched past the GPU's own prefix,
+    #: ``hypothetical_tokens`` they would have matched had window groups been stored at every
+    #: ``chunk_tokens`` boundary, and ``resumable_tokens_missed`` the difference. An estimate
+    #: (see ``docs/operating.md``). None when the store is off or the daemon is older.
+    shadow: dict[str, Any] | None = None
     #: Only on a first call: the newest ``BACKFILL_MAX`` finished requests of the last 24 h that ``events`` does not already hold.
     backfill: list[LiveBackfill] = []
 
@@ -198,7 +204,7 @@ def make_cursor(now: float, rowid: int) -> str:
 # ---- finished requests --------------------------------------------------------------------
 
 _EVENT_COLS = (
-    "rowid, id, cobs2_sess_ref, token_id, token_name, model, finished_at, duration_s, ttft_s, "
+    "rowid, id, kvsig_sess_ref, token_id, token_name, model, finished_at, duration_s, ttft_s, "
     "prompt_tokens, completion_tokens, served_gpu_tokens, served_ram_tokens, served_nvme_tokens, cached_tokens"
 )
 
@@ -313,7 +319,7 @@ async def fetch_recent(
     newest first. One indexed read of ``request_history`` (``finished_at``); rows without a session
     reference are single requests, not sessions, and are left out."""
     sql = (
-        f"SELECT {_EVENT_COLS} FROM request_history WHERE finished_at >= ? AND cobs2_sess_ref IS NOT NULL"
+        f"SELECT {_EVENT_COLS} FROM request_history WHERE finished_at >= ? AND kvsig_sess_ref IS NOT NULL"
         + (" AND model_id = ?" if model_id else "")
         + " ORDER BY finished_at DESC LIMIT ?"
     )
@@ -382,7 +388,7 @@ def running_of(registry: Any, now: float) -> list[LiveRunning]:
         out.append(
             LiveRunning(
                 request_id=r.id,
-                session=session_of(getattr(r, "cobs2_sess_ref", None), r.id),
+                session=session_of(getattr(r, "kvsig_sess_ref", None), r.id),
                 key=r.token_name,
                 token_id=r.token_id,
                 phase="decode" if decode else "prefill",
@@ -663,6 +669,30 @@ def _daemon(stats: Mapping[str, Any] | None) -> dict[str, Any] | None:
     rec = stats.get("reclaim") if stats is not None else None
     if isinstance(rec, Mapping):  # why the NVMe reclaimed what it did (fair policy)
         out["reclaim"] = dict(rec)
+    for name in ("losses", "journal"):  # blocks lost or refused (see the store), the journal
+        sat = stats.get(name) if stats is not None else None
+        if isinstance(sat, Mapping):
+            out[name] = dict(sat)
+    return out
+
+
+def _shadow(stats: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """The daemon's ``stats.shadow`` as plain numbers; None when it has none."""
+    raw = stats.get("shadow") if stats is not None else None
+    if not isinstance(raw, Mapping):
+        return None
+    out: dict[str, Any] = {}
+    for k in (
+        "lookups",
+        "lookups_missed",
+        "matched_tokens",
+        "hypothetical_tokens",
+        "resumable_tokens_missed",
+        "chunk_tokens",
+    ):
+        v = raw.get(k)
+        out[k] = v if isinstance(v, int) and not isinstance(v, bool) else 0
+    out["feature_on"] = bool(raw.get("feature_on"))
     return out
 
 
@@ -835,6 +865,7 @@ async def build_live(request_state: Any, after: str | None) -> dict[str, Any]:
         engine_started=started,
         calibration=_calibration(stats) if on else None,
         daemon=_daemon(stats) if on else None,
+        shadow=_shadow(stats) if on else None,
         backfill=backfill,
     )
     return body.model_dump()

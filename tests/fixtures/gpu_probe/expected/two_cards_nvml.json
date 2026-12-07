@@ -1,0 +1,274 @@
+{
+  "gpu/snapshot": {
+    "gpus": [
+      {
+        "index": 0,
+        "uuid": "GPU-11111111-1111-1111-1111-111111111111",
+        "name": "NVIDIA RTX A4000",
+        "memory_total_mib": 16376,
+        "memory_used_mib": 169,
+        "memory_free_mib": 15805,
+        "utilization_pct": 0,
+        "compute_cap": 8.6,
+        "bus_id": "00000000:04:00.0",
+        "temperature_c": 34,
+        "fan_pct": 41,
+        "power_w": 12.477,
+        "power_limit_w": 140.0,
+        "ecc_enabled": false,
+        "pstate": "P8",
+        "sm_clock_mhz": 210,
+        "sm_clock_max_mhz": 2100,
+        "mem_clock_mhz": 405,
+        "mem_clock_max_mhz": 7001,
+        "pcie_gen_current": 1,
+        "pcie_gen_max": 3,
+        "pcie_width_current": 4,
+        "pcie_width_max": 16,
+        "pcie_gen_gpu_max": 4,
+        "pcie_gen_host_max": 4,
+        "nvlink": {
+          "state": "unsupported",
+          "active_links": 0,
+          "total_links": 0,
+          "link_speed_gbs": null
+        },
+        "temp_slowdown_c": 100,
+        "temp_shutdown_c": 103,
+        "temp_max_operating_c": 98,
+        "throttle": {
+          "mask": 1,
+          "sw_thermal": false,
+          "hw_thermal": false,
+          "sw_power_cap": false,
+          "hw_slowdown": false,
+          "hw_power_brake": false,
+          "idle": true
+        }
+      },
+      {
+        "index": 1,
+        "uuid": "GPU-00000000-0000-0000-0000-000000000000",
+        "name": "Quadro RTX 5000",
+        "memory_total_mib": 15360,
+        "memory_used_mib": 33,
+        "memory_free_mib": 14853,
+        "utilization_pct": 0,
+        "compute_cap": 7.5,
+        "bus_id": "00000000:08:00.0",
+        "temperature_c": 31,
+        "fan_pct": 33,
+        "power_w": 22.092,
+        "power_limit_w": 230.0,
+        "ecc_enabled": true,
+        "pstate": "P8",
+        "sm_clock_mhz": 300,
+        "sm_clock_max_mhz": 2100,
+        "mem_clock_mhz": 405,
+        "mem_clock_max_mhz": 7001,
+        "pcie_gen_current": 1,
+        "pcie_gen_max": 3,
+        "pcie_width_current": 16,
+        "pcie_width_max": 16,
+        "pcie_gen_gpu_max": 3,
+        "pcie_gen_host_max": 4,
+        "nvlink": {
+          "state": "inactive",
+          "active_links": 0,
+          "total_links": 1,
+          "link_speed_gbs": null
+        },
+        "temp_slowdown_c": 93,
+        "temp_shutdown_c": 96,
+        "temp_max_operating_c": 89,
+        "throttle": {
+          "mask": 1,
+          "sw_thermal": false,
+          "hw_thermal": false,
+          "sw_power_cap": false,
+          "hw_slowdown": false,
+          "hw_power_brake": false,
+          "idle": true
+        }
+      }
+    ],
+    "apps": [
+      {
+        "pid": 4242,
+        "gpu_uuid": "GPU-11111111-1111-1111-1111-111111111111",
+        "process_name": "python",
+        "memory_mib": 160
+      }
+    ],
+    "probe_error": null,
+    "topology": {
+      "indices": [
+        0,
+        1
+      ],
+      "matrix": [
+        [
+          "X",
+          "PHB"
+        ],
+        [
+          "PHB",
+          "X"
+        ]
+      ]
+    }
+  },
+  "gpu/gpus": [
+    {
+      "index": 0,
+      "name": "NVIDIA RTX A4000",
+      "memory_total_mib": 16376,
+      "memory_used_mib": 169,
+      "utilization_pct": 0,
+      "power_w": 12.477
+    },
+    {
+      "index": 1,
+      "name": "Quadro RTX 5000",
+      "memory_total_mib": 15360,
+      "memory_used_mib": 33,
+      "utilization_pct": 0,
+      "power_w": 22.092
+    }
+  ],
+  "gpu/nvml": {
+    "apps": [
+      {
+        "gpu_uuid": "GPU-11111111-1111-1111-1111-111111111111",
+        "memory_mib": 160,
+        "pid": 4242,
+        "process_name": "python"
+      }
+    ],
+    "driver_version": "610.43.02",
+    "gpus": [
+      {
+        "bus_id": "00000000:04:00.0",
+        "compute_cap": 8.6,
+        "ecc_enabled": false,
+        "fan_pct": 41,
+        "index": 0,
+        "mem_clock_max_mhz": 7001,
+        "mem_clock_mhz": 405,
+        "memory_free_mib": 15805,
+        "memory_total_mib": 16376,
+        "memory_used_mib": 169,
+        "name": "NVIDIA RTX A4000",
+        "nvlink": {
+          "active_links": 0,
+          "state": "unsupported",
+          "total_links": 0
+        },
+        "pcie_gen_current": 1,
+        "pcie_gen_gpu_max": 4,
+        "pcie_gen_max": 3,
+        "pcie_width_current": 4,
+        "pcie_width_max": 16,
+        "power_limit_w": 140.0,
+        "power_w": 12.477,
+        "pstate": "P8",
+        "sm_clock_max_mhz": 2100,
+        "sm_clock_mhz": 210,
+        "temp_max_operating_c": 98,
+        "temp_shutdown_c": 103,
+        "temp_slowdown_c": 100,
+        "temperature_c": 34,
+        "throttle": {
+          "hw_power_brake": false,
+          "hw_slowdown": false,
+          "hw_thermal": false,
+          "idle": true,
+          "mask": 1,
+          "sw_power_cap": false,
+          "sw_thermal": false
+        },
+        "utilization_pct": 0,
+        "uuid": "GPU-11111111-1111-1111-1111-111111111111"
+      },
+      {
+        "bus_id": "00000000:08:00.0",
+        "compute_cap": 7.5,
+        "ecc_enabled": true,
+        "fan_pct": 33,
+        "index": 1,
+        "mem_clock_max_mhz": 7001,
+        "mem_clock_mhz": 405,
+        "memory_free_mib": 14853,
+        "memory_total_mib": 15360,
+        "memory_used_mib": 33,
+        "name": "Quadro RTX 5000",
+        "nvlink": {
+          "active_links": 0,
+          "state": "inactive",
+          "total_links": 1
+        },
+        "pcie_gen_current": 1,
+        "pcie_gen_gpu_max": 3,
+        "pcie_gen_max": 3,
+        "pcie_width_current": 16,
+        "pcie_width_max": 16,
+        "power_limit_w": 230.0,
+        "power_w": 22.092,
+        "pstate": "P8",
+        "sm_clock_max_mhz": 2100,
+        "sm_clock_mhz": 300,
+        "temp_max_operating_c": 89,
+        "temp_shutdown_c": 96,
+        "temp_slowdown_c": 93,
+        "temperature_c": 31,
+        "throttle": {
+          "hw_power_brake": false,
+          "hw_slowdown": false,
+          "hw_thermal": false,
+          "idle": true,
+          "mask": 1,
+          "sw_power_cap": false,
+          "sw_thermal": false
+        },
+        "utilization_pct": 0,
+        "uuid": "GPU-00000000-0000-0000-0000-000000000000"
+      }
+    ],
+    "topology": {
+      "indices": [
+        0,
+        1
+      ],
+      "matrix": [
+        [
+          "X",
+          "PHB"
+        ],
+        [
+          "PHB",
+          "X"
+        ]
+      ]
+    }
+  },
+  "system/gpus": [
+    {
+      "index": 0,
+      "name": "NVIDIA RTX A4000",
+      "vram_total_mb": 16376,
+      "driver_version": "610.43.02",
+      "cuda_version": null
+    },
+    {
+      "index": 1,
+      "name": "Quadro RTX 5000",
+      "vram_total_mb": 15360,
+      "driver_version": "610.43.02",
+      "cuda_version": null
+    }
+  ],
+  "health": {
+    "state": "ok",
+    "error": null
+  }
+}

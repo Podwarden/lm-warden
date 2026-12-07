@@ -8,6 +8,9 @@ from starlette.responses import Response
 
 REQUEST_ID_HEADER = "X-LMW-Request-Id"
 
+#: The prompt-shaping stage's verdict (app/proxy/shaping.py), carried with the request id.
+SHAPING_HEADER = "X-LMW-Prompt-Shaping"
+
 
 def with_request_id(resp: Response, request_id: str | None) -> Response:
     """Set the header in place (when there is an id) and return ``resp``."""
@@ -23,6 +26,9 @@ GUARD_HEADER = "X-LMWarden-Guard"
 
 def copy_request_id(src: Response, dst: Response) -> Response:
     """Carry ``src``'s request id and guard headers (if any) onto a response built from it."""
+    shaping = src.headers.get(SHAPING_HEADER)
+    if shaping:
+        dst.headers[SHAPING_HEADER] = shaping
     guard = src.headers.get(GUARD_HEADER)
     if guard:
         dst.headers[GUARD_HEADER] = guard

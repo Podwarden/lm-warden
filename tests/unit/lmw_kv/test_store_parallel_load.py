@@ -211,32 +211,48 @@ def test_close_stops_the_workers(
         workers.submit(lambda: None)
 
 
-def test_fair_ram_loads_finish_each_promotion_before_the_next_allocation(
+def test_fair_loads_with_free_slots_and_no_cap_overlap_their_promotions(
     tmp_path: Path,
     opened: list[Store | Conn],  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A ``fair`` allocation reads the tenant's charges: the earlier loads must be done."""
+    """A free slot and no RAM cap is no policy decision: the reads run side by side."""
     from lmw_kv.fair import Policy
-    from lmw_kv.store import _VALID
 
-    s, ns_id, c, keys = _nvme_chain(tmp_path, opened, 4)
+    s, ns_id, c, keys = _nvme_chain(tmp_path, opened, 6)
     s.set_policy(Policy(mode="fair"))
-    seen: list[bool] = []
+    started = threading.Barrier(2, timeout=10)
     real = s._promote
 
     def promote(pool: Any, slot: int, info: Any, key: bytes, entries: Any) -> bool:
-        i = keys.index(key)
-        with s._cond:
-            seen.append(all(s._ram[(ns_id, k)].state == _VALID for k in keys[:i]))
+        if key in keys[:2]:
+            started.wait()  # the first two are in flight together, or this times out
         return real(pool, slot, info, key, entries)
 
     monkeypatch.setattr(s, "_promote", promote)
     h = s.begin_load(ns_id, keys)
-    assert len(h.slots) == 4
+    assert len(h.slots) == 6 and h.nvme_blocks == 6
     assert all(c.matches(k, off) for k, off in zip(keys, h.slots, strict=True))
-    assert seen == [True] * 4
     s.end_load(h.id)
+
+
+def test_fair_loads_settle_first_only_when_the_tenants_ram_cap_is_in_reach(
+    tmp_path: Path,
+    opened: list[Store | Conn],  # noqa: F811
+) -> None:
+    """A ``fair`` allocation that could meet the tenant's cap reads its charges, which
+    the started loads do not carry yet: then they finish first, as in the serial loop."""
+    from lmw_kv.fair import Policy, TenantPolicy
+
+    s, ns_id, _c, keys = _nvme_chain(tmp_path, opened, 6)  # 10 slots, none used
+    info = s._ns[ns_id]
+    s.set_policy(Policy(mode="fair"))
+    assert not s._settle_first(info, keys[3], b"", pending=3)  # no cap: no decision
+    s.set_policy(Policy(mode="fair", tenants={b"": TenantPolicy(max_ram_pct=50)}))  # 5 slots
+    assert not s._settle_first(info, keys[3], b"", pending=3)  # 4 of 5: still room
+    assert s._settle_first(info, keys[5], b"", pending=5)  # 6 > 5: the charges decide
+    s.set_policy(Policy(mode="lru"))
+    assert not s._settle_first(info, keys[5], b"", pending=5)
 
 
 def test_a_promotion_that_cannot_be_submitted_is_a_miss(
@@ -267,3 +283,31 @@ def test_a_promotion_that_cannot_be_submitted_is_a_miss(
     assert _no_promoting(s)
     s.end_load(h.id)
     assert s.lookup(ns_id, keys) == 4  # a failed submit drops nothing
+
+
+def test_a_long_save_batch_lets_the_lock_go_between_holds(
+    tmp_path: Path,
+    opened: list[Store | Conn],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``begin_saves`` takes ``SAVE_HOLD_BLOCKS`` per lock hold (a load waiting for the
+    lock gets it in between), and a child still finds its parent begun earlier in the call."""
+    from lmw_kv import store as st
+    from tests.unit.lmw_kv.test_store import ROOT, SCOPE
+
+    s, ns_id, _c = _open(opened, _cfg(tmp_path, slots=12))
+    monkeypatch.setattr(st, "SAVE_HOLD_BLOCKS", 2)
+    yields: list[int] = []
+    monkeypatch.setattr(st.time, "sleep", lambda t: yields.append(t))
+    chain = _chain([f"b{i}" for i in range(5)])
+    blocks = [
+        {"ns": ns_id, "key": k, "parent": p, "scope": SCOPE, "depth": i}
+        for i, (k, p) in enumerate(chain)
+    ]
+    assert blocks[0]["parent"] == ROOT
+    got = s.begin_saves(blocks)
+    assert all(o is not None for o in got)  # each depth > 0 found its parent
+    assert yields == [0, 0]  # 5 blocks, 2 per hold: the lock went twice
+    s.commit_saves([(ns_id, k) for k, _ in chain])
+    assert yields == [0, 0, 0, 0]
+    assert s.lookup(ns_id, [k for k, _ in chain]) == 5

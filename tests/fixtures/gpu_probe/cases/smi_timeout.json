@@ -1,0 +1,24 @@
+{
+  "profile": "linux",
+  "probe_mode": "nvidia-smi",
+  "nvml": null,
+  "commands": {
+    "nvidia-smi --query-gpu=index,name,memory.total,memory.used,utilization.gpu,power.draw --format=csv,noheader,nounits": {
+      "timeout": true
+    },
+    "nvidia-smi --query-gpu=index,uuid,name,memory.total,memory.used,memory.free,utilization.gpu,compute_cap,pci.bus_id,temperature.gpu,fan.speed,power.draw,power.limit,ecc.mode.current,pstate,clocks.sm,pcie.link.gen.current,pcie.link.gen.max,pcie.link.width.current,pcie.link.width.max,clocks.max.sm,clocks.mem,clocks.max.mem --format=csv,noheader,nounits": {
+      "timeout": true
+    }
+  },
+  "files": {},
+  "uname": {
+    "system": "Linux",
+    "release": "5.15.0-91-generic"
+  },
+  "metal_ceiling": null,
+  "calls": [
+    "gpu/snapshot",
+    "gpu/gpus",
+    "gpu/nvml"
+  ]
+}

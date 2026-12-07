@@ -1,0 +1,45 @@
+{
+  "spec": {
+    "model_id": "m1",
+    "model_arg": "Qwen/Qwen3-0.6B",
+    "argv": [
+      "vllm",
+      "serve",
+      "Qwen/Qwen3-0.6B",
+      "--host",
+      "0.0.0.0",
+      "--port",
+      "8001",
+      "--served-model-name",
+      "m1"
+    ],
+    "env": {
+      "HF_HUB_CACHE": "/root/.cache/huggingface/hub",
+      "CUDA_VISIBLE_DEVICES": "0",
+      "VLLM_USE_V1": "1"
+    },
+    "port": 8001,
+    "image": "registry.example.com/team/engine:v1",
+    "gpu_indices": [
+      0
+    ],
+    "backend": "vllm"
+  },
+  "driver_env": {},
+  "daemon": {
+    "images": []
+  },
+  "steps": [
+    "spawn"
+  ],
+  "docker_config": {
+    "auths": {
+      "https://index.docker.io/v1/": {
+        "auth": "aHViLXVzZXI6aHViLXBhc3M="
+      },
+      "https://registry.example.com": {
+        "auth": "Z29sZGVuLXVzZXI6Z29sZGVuLXBhc3M="
+      }
+    }
+  }
+}

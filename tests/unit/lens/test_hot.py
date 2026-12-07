@@ -115,14 +115,14 @@ def test_prepare_marks_a_tool_loop_body_as_not_a_first_turn() -> None:
     translated first: its ``tool_result`` blocks become ``tool`` messages)."""
     import os
 
-    from app.cobs2.canonical import canonicalize
-    from app.cobs2.ids import ids_for
-    from app.cobs2.keys import NetworkKey
+    from app.kvsig_layer.canonical import canonicalize
+    from app.kvsig_layer.ids import ids_for
+    from app.kvsig_layer.keys import NetworkKey
     from app.lens.hot import prepare
     from app.proxy.messages_schemas import MessagesRequest
     from app.proxy.messages_translate import to_openai_request
 
-    key = NetworkKey(epoch=1, key=os.urandom(32))
+    key = NetworkKey(1, os.urandom(32))
     call = {"id": "c1", "type": "function", "function": {"name": "ls", "arguments": "{}"}}
     oai = {
         "model": "m",
@@ -165,9 +165,9 @@ def test_prepare_marks_a_tool_loop_body_as_not_a_first_turn() -> None:
 def _key():
     import os
 
-    from app.cobs2.keys import NetworkKey
+    from app.kvsig_layer.keys import NetworkKey
 
-    return NetworkKey(epoch=1, key=os.urandom(32))
+    return NetworkKey(1, os.urandom(32))
 
 
 def test_tool_hashes_are_packed_and_capped_at_max_tools() -> None:
@@ -191,8 +191,8 @@ def test_a_50k_tool_body_pins_no_per_tool_memory() -> None:
     import gc
     import tracemalloc
 
-    from app.cobs2.canonical import canonicalize
-    from app.cobs2.ids import ids_for
+    from app.kvsig_layer.canonical import canonicalize
+    from app.kvsig_layer.ids import ids_for
     from app.lens import hot
 
     hot.clear_memos()
@@ -225,7 +225,7 @@ def test_a_50k_tool_body_pins_no_per_tool_memory() -> None:
 
 
 def test_tool_hash_compare_works_on_packed_hashes() -> None:
-    from app.cobs2.lineage import Observation
+    from app.kvsig_layer.lineage import Observation
     from app.lens import causes
     from app.lens.probes import tool_def_hashes
 
@@ -257,12 +257,11 @@ def test_tool_hash_compare_works_on_packed_hashes() -> None:
 
 
 def test_probe_memos_match_the_loose_memo_and_pack_each_entry() -> None:
-    from app.cobs2 import ids as ids_mod
-    from app.cobs2.canonical import canonicalize
-    from app.cobs2.ids import ids_for
+    from app.kvsig_layer.canonical import canonicalize
+    from app.kvsig_layer.ids import ID_CACHE_MAX, ids_for
     from app.lens import hot
 
-    assert hot.PROBES_MAX == hot.RESULTS_MAX == ids_mod._LOOSE_MEMO_MAX == 65_536
+    assert hot.PROBES_MAX == hot.RESULTS_MAX == ID_CACHE_MAX == 65_536
     hot.clear_memos()
     key = _key()
     body = {"model": "m", "messages": [{"role": "user", "content": "hi"}]}

@@ -43,7 +43,7 @@ def _engine(monkeypatch, tokens=315_645, perc=0.5, size=26_944_000_000, seqs=8):
 
 def _ready(client, tmp_data_dir, reply: Any = "stats", **model_cols: Any):
     db_path, plaintext, admin = _ready_key(client, tmp_data_dir)
-    stats = _stats(client.app.state.cobs2_key.key) if reply == "stats" else reply
+    stats = _stats(client.app.state.kvsig_key.secret) if reply == "stats" else reply
     client.app.state.kv_store = _Sup(_Client(stats) if stats is not None else None)
     _model(db_path, **model_cols)
     return db_path, plaintext, admin
@@ -59,7 +59,7 @@ def _rows(db_path: Path, n: int, now: float, *, first: int = 0, **extra: Any) ->
                 "prompt_tokens": 1000,
                 "ttft_s": 0.5,
                 "duration_s": 2.0,
-                "cobs2_sess_ref": REF,
+                "kvsig_sess_ref": REF,
                 **_tiers(100, 200, 300),
                 **extra,
             }
@@ -77,7 +77,7 @@ def test_shape_with_the_store_on(tmp_data_dir, client, monkeypatch):
     b = r.json()
     assert list(b) == [
         "now", "cursor", "capacity", "tiers", "counters", "running", "events", "recent", "engine_started",
-        "calibration", "daemon", "backfill",
+        "calibration", "daemon", "shadow", "backfill",
     ]  # fmt: skip
     assert b["capacity"] == {
         "gpu_kv_tokens": 315_645,
@@ -235,7 +235,7 @@ def test_session_without_a_ref_is_the_request_prefix_and_no_prompt_text(
                 "finished_at": time.time() - 2,
                 "prompt_tokens": 10,
                 "session_key": "RAW-HARNESS-SESSION",
-                "cobs2_session": "RAW-COBS2",
+                "kvsig_session": "RAW-KVSIG",
                 **_tiers(1, 1, 1),
             }
         ],
@@ -341,7 +341,7 @@ def test_running_requests_are_the_ones_the_engine_holds(tmp_data_dir, client, mo
             id=rid, token_id="tok1", token_name="test", client_ip=None, model="qwen",
             model_row_id="qwen", path="/v1/chat/completions", prompt_tokens=44_628,
             max_model_len=4096, started_monotonic=time.monotonic() - age, started_iso="",
-            phase=phase, cobs2_sess_ref=ref, **kw,
+            phase=phase, kvsig_sess_ref=ref, **kw,
         )  # fmt: skip
 
     reqs = [
@@ -532,15 +532,15 @@ def test_a_first_call_lists_the_recent_sessions_and_a_cursor_call_does_not(
         db_path,
         [
             {"id": "a1" + "0" * 30, "finished_at": now - 600, "prompt_tokens": 30_000, "completion_tokens": 200,
-             "ttft_s": 0.5, "duration_s": 2.0, "cobs2_sess_ref": REF, **_tiers(30_000, 0, 0)},
+             "ttft_s": 0.5, "duration_s": 2.0, "kvsig_sess_ref": REF, **_tiers(30_000, 0, 0)},
             {"id": "a2" + "0" * 30, "finished_at": now - 300, "prompt_tokens": 32_000, "completion_tokens": 400,
-             "ttft_s": 0.5, "duration_s": 2.0, "cobs2_sess_ref": REF, **_tiers(31_000, 500, 0)},
+             "ttft_s": 0.5, "duration_s": 2.0, "kvsig_sess_ref": REF, **_tiers(31_000, 500, 0)},
             {"id": "b1" + "0" * 30, "finished_at": now - 120, "prompt_tokens": 5_000, "completion_tokens": 50,
-             "ttft_s": 0.5, "duration_s": 1.0, "cobs2_sess_ref": other, **_tiers(0, 0, 0)},
+             "ttft_s": 0.5, "duration_s": 1.0, "kvsig_sess_ref": other, **_tiers(0, 0, 0)},
             {"id": "c1" + "0" * 30, "finished_at": now - 100, "prompt_tokens": 900, "completion_tokens": 10,
-             "ttft_s": 0.5, "duration_s": 1.0, "cobs2_sess_ref": None, **_tiers(0, 0, 0)},
+             "ttft_s": 0.5, "duration_s": 1.0, "kvsig_sess_ref": None, **_tiers(0, 0, 0)},
             {"id": "d1" + "0" * 30, "finished_at": now - 7200, "prompt_tokens": 900, "completion_tokens": 10,
-             "ttft_s": 0.5, "duration_s": 1.0, "cobs2_sess_ref": "d" * 32, **_tiers(0, 0, 0)},
+             "ttft_s": 0.5, "duration_s": 1.0, "kvsig_sess_ref": "d" * 32, **_tiers(0, 0, 0)},
         ],
     )  # fmt: skip
     b = client.get("/api/kv/live", headers=admin).json()
@@ -601,7 +601,7 @@ def test_a_first_call_on_a_quiet_server_backfills_the_last_finished_requests(
     _engine(monkeypatch)
     now = time.time()
     rows = [
-        {"id": f"{i:02d}" + "0" * 30, "finished_at": now - 1100 - i * 60, "prompt_tokens": 1000 + i, "ttft_s": 0.5, "duration_s": 2.0, "cobs2_sess_ref": REF, **_tiers(10, 0, 0)}
+        {"id": f"{i:02d}" + "0" * 30, "finished_at": now - 1100 - i * 60, "prompt_tokens": 1000 + i, "ttft_s": 0.5, "duration_s": 2.0, "kvsig_sess_ref": REF, **_tiers(10, 0, 0)}
         for i in range(25)
     ]  # fmt: skip
     rows.append(
@@ -654,3 +654,44 @@ def test_the_daemon_block_carries_the_timings_and_is_null_for_an_older_daemon(
     assert client.get("/api/kv/live", headers=admin).json()["daemon"] == {"timings": timings}
     client.app.state.kv_store = _Sup(_Client(_stats(NK)))  # no timings: an older daemon
     assert client.get("/api/kv/live", headers=admin).json()["daemon"] is None
+
+
+def test_the_shadow_block_carries_the_resumable_token_counters(tmp_data_dir, client, monkeypatch):
+    stats = _stats(NK)
+    stats["shadow"] = {
+        "lookups": 4,
+        "lookups_missed": 1,
+        "matched_tokens": 100,
+        "hypothetical_tokens": 164,
+        "resumable_tokens_missed": 64,
+        "chunk_tokens": 256,
+        "feature_on": False,
+        "extra": "dropped",
+    }
+    _db, _p, admin = _ready(client, tmp_data_dir, stats, kv_store="ram")
+    _engine(monkeypatch)
+    got = client.get("/api/kv/live", headers=admin).json()["shadow"]
+    assert got == {
+        "lookups": 4,
+        "lookups_missed": 1,
+        "matched_tokens": 100,
+        "hypothetical_tokens": 164,
+        "resumable_tokens_missed": 64,
+        "chunk_tokens": 256,
+        "feature_on": False,
+    }
+    client.app.state.kv_store = _Sup(_Client(_stats(NK)))  # an older daemon: no shadow block
+    assert client.get("/api/kv/live", headers=admin).json()["shadow"] is None
+
+
+def test_the_daemon_block_carries_the_losses_and_journal_counters(
+    tmp_data_dir, client, monkeypatch
+):
+    stats = _stats(NK)
+    stats["timings"] = {"ops": {}, "gauges": {}, "slow": []}
+    stats["losses"] = {"evicted_not_durable": 2, "save_refused_noslot": 1}
+    stats["journal"] = {"ops_put": 5, "drain_s_max": 1.5}
+    _db, _p, admin = _ready(client, tmp_data_dir, stats, kv_store="ram")
+    _engine(monkeypatch)
+    daemon = client.get("/api/kv/live", headers=admin).json()["daemon"]
+    assert daemon["losses"] == stats["losses"] and daemon["journal"] == stats["journal"]

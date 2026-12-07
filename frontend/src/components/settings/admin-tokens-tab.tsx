@@ -81,7 +81,7 @@ export function AdminTokensTab() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <h2 className="text-xl font-semibold">Access Tokens</h2>
+        <h2 className="text-xl font-semibold">Admin access tokens</h2>
         {items.length > 0 && (
           <Button size="sm" onClick={() => setOpen({ kind: "issue" })}>
             Issue token

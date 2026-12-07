@@ -193,8 +193,8 @@ describe('ModelDetailPage — Status block, per-backend fields', () => {
   });
 
   it('shows a bundled engine pin read-only, and nothing for the default engine (#343)', async () => {
-    await renderWith(fakeModel({ engine_vllm_version: '0.34.0rc1.dev1202-pr69165' }));
-    expect(screen.getByTestId('model-engine-version')).toHaveTextContent('0.34.0rc1.dev1202-pr69165');
+    await renderWith(fakeModel({ engine_vllm_version: '0.34.1rc1.dev248-g8c102bebd' }));
+    expect(screen.getByTestId('model-engine-version')).toHaveTextContent('0.34.1rc1.dev248-g8c102bebd');
     cleanup();
     await renderWith(fakeModel({ engine_vllm_version: null }));
     expect(screen.queryByTestId('model-engine-version')).toBeNull();

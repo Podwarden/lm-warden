@@ -34,7 +34,7 @@ from app.kv import policy_sync
 from app.kv import usage as kv_usage
 from app.kv.schemas import TokenCacheOut
 from app.proxy.prompt_diet import Diet, diet_json, parse_diet
-from app.proxy.reasoning_budget import ReasoningBudgetMode
+from app.proxy.reasoning_budget import EffortName, ReasoningBudgetMode
 from app.proxy.thinking_policy import ThinkingPolicy
 from app.stats import request_history
 from app.tokens import permissions, series
@@ -172,6 +172,12 @@ class TokenUpdate(BaseModel):
     #: Reasoning budget (#348), as on create; null clears it.
     reasoning_budget: StrictInt | None = Field(default=None, ge=1)
     reasoning_budget_mode: ReasoningBudgetMode | None = None
+    #: The holder's own reasoning settings (0073), which the admin may set too; null clears.
+    #: The proxy uses the lower of this budget and ``reasoning_budget``.
+    holder_reasoning_budget: StrictInt | None = Field(default=None, ge=1)
+    holder_reasoning_effort: EffortName | None = None
+    #: Optional prompt shaping off for this key (the admin's switch, #363); not nullable.
+    prompt_shaping_off: bool | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -194,6 +200,7 @@ class TokenUpdate(BaseModel):
         "kv_isolation",
         "prompt_lens",
         "engine_facts",
+        "prompt_shaping_off",
         mode="before",
     )
     @classmethod
@@ -285,6 +292,11 @@ def _enrich(
         "engine_facts": bool(r.engine_facts),
         "reasoning_budget": r.reasoning_budget,
         "reasoning_budget_mode": r.reasoning_budget_mode,
+        "holder_reasoning_budget": r.holder_reasoning_budget,
+        "holder_reasoning_effort": r.holder_reasoning_effort,
+        # The admin's switch under the API's name, then the holder's own (0071, #363).
+        "prompt_shaping_off": bool(r.prompt_shaping_admin_off),
+        "prompt_shaping_holder_off": bool(r.prompt_shaping_holder_off),
         "usage_24h": {
             "requests": usage_requests,
             "prompt_tokens": usage_prompt,
@@ -496,6 +508,9 @@ async def _update_token(
             engine_facts=raw.get("engine_facts", _UNSET),
             reasoning_budget=raw.get("reasoning_budget", _UNSET),
             reasoning_budget_mode=raw.get("reasoning_budget_mode", _UNSET),
+            holder_reasoning_budget=raw.get("holder_reasoning_budget", _UNSET),
+            holder_reasoning_effort=raw.get("holder_reasoning_effort", _UNSET),
+            prompt_shaping_admin_off=raw.get("prompt_shaping_off", _UNSET),
             capture_until=(
                 _UNSET
                 if raw.get("capture_hours") is None
@@ -722,6 +737,11 @@ class TokenListItem(BaseModel):
     allowed_models: list[str] | None = None
     reasoning_budget: int | None = None
     reasoning_budget_mode: ReasoningBudgetMode | None = None
+    holder_reasoning_budget: int | None = None
+    holder_reasoning_effort: EffortName | None = None
+    #: Prompt shaping opt-outs (0071, #363): the admin's switch and the holder's own.
+    prompt_shaping_off: bool = False
+    prompt_shaping_holder_off: bool = False
 
 
 class TokenListPage(BaseModel):

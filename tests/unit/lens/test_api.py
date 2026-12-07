@@ -307,7 +307,7 @@ def test_score_returns_leanprompt_fields_with_enough_calls(env: Env) -> None:  #
     for n in range(3):  # 3 more sessions of 24 turns: 96 calls in all
         rows = session_rows(A, f"reqx{n}")
         rows = [
-            dataclasses.replace(r, cobs2_session=f"more-{n}", cobs2_conv=f"c-{n}", session_key=f"more-{n}")
+            dataclasses.replace(r, kvsig_session=f"more-{n}", kvsig_conv=f"c-{n}", session_key=f"more-{n}")
             for r in rows
         ]  # fmt: skip
         put_rows(env.db, rows, secret=env.secret)

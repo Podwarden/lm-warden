@@ -100,7 +100,7 @@ function KeyForm() {
       setKey('');
       // SWR keeps the last view's KeyAuthError (and data) across remounts: drop the key entries first.
       await mutate(isKeyCacheKey, undefined, { revalidate: false });
-      router.replace('/key');
+      router.replace('/key/chat');
     } catch {
       // never the error text: a network error message could carry the request (and so the key)
       setError(K.login.keyGeneric);

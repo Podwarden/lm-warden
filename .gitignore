@@ -67,3 +67,6 @@ macos/.swiftpm/
 /dist/
 # macOS bundle build cache (python-build-standalone tarball, pip wheels)
 /.cache/
+
+# Enterprise web UI export written by the manual release fallback (docs/releasing.md)
+/.webui-ee/

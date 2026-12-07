@@ -10,8 +10,8 @@ import pytest
 
 from app.sessions.replay import ENGINES
 from tests.conftest import jwt_login, seed_admin_user
-from tests.unit.proxy.test_cobs2_forward import SESSION, SUMMARY_ASK
 from tests.unit.proxy.test_dp_routing_forward import _post, _ready, _resp
+from tests.unit.proxy.test_kvsig_forward import SESSION, SUMMARY_ASK
 
 SYS_MAIN = "You are the main coding agent."
 SYS_SUB = "You are an Explore subagent."

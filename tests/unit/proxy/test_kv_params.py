@@ -2,7 +2,7 @@
 
 For a model with ``kv_store`` on, a client's own ``kv_transfer_params`` never reach the
 engine (vLLM would act on ``do_remote_prefill`` / ``do_remote_decode``); LM Warden sets
-its own, after the cobs2 ids and the cache-obs chain are computed. With ``kv_store``
+its own, after the kvsig ids and the cache-obs chain are computed. With ``kv_store``
 off the client's params pass through: an operator's own connector needs them.
 """
 
@@ -199,7 +199,7 @@ def _history(db_path, rid: str):
     def _row():
         with sqlite3.connect(db_path) as db:
             return db.execute(
-                "SELECT cobs2_head, cobs2_node, cobs2_conv, cobs2_session "
+                "SELECT kvsig_head, kvsig_node, kvsig_conv, kvsig_session "
                 "FROM request_history WHERE id = ?",
                 (rid,),
             ).fetchone()
@@ -207,7 +207,7 @@ def _history(db_path, rid: str):
     return wait_until(_row, what="history row")
 
 
-def test_kv_on_changes_no_salt_no_cobs2_ids_and_no_cache_obs_chain(tmp_data_dir, client):
+def test_kv_on_changes_no_salt_no_kvsig_ids_and_no_cache_obs_chain(tmp_data_dir, client):
     _ready(client, tmp_data_dir)
     db_path = tmp_data_dir / "vllm-warden.db"
     chains: list[Any] = []
@@ -231,7 +231,7 @@ def test_kv_on_changes_no_salt_no_cobs2_ids_and_no_cache_obs_chain(tmp_data_dir,
     row_off = _history(db_path, r_off.headers[REQUEST_ID_HEADER])
     row_on = _history(db_path, r_on.headers[REQUEST_ID_HEADER])
     assert row_on[:2] == row_off[:2] and row_on[0] is not None
-    # The informational ids are the turn's own cobs2 conv and session.
+    # The informational ids are the turn's own kvsig conv and session.
     assert kv["lmw_conv"] == row_on[2]
     assert kv["lmw_session"] == row_on[3]
     # match runs twice per request (all keys, own key): the same chain each time.
@@ -253,4 +253,6 @@ def test_kv_client_is_none_while_the_engine_runs_with_its_tier_off():
     model = SimpleNamespace(id="m1", kv_store="ram")
     assert kv_client(app_state, model) is daemon
     state["state"] = "off_until_reload"
+    assert kv_client(app_state, model) is None
+    state["state"] = "reattaching"  # skipping the tier meanwhile: its turns keep NULL columns
     assert kv_client(app_state, model) is None

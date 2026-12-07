@@ -1,0 +1,14 @@
+{
+  "gpu/snapshot": {
+    "gpus": [],
+    "apps": [],
+    "probe_error": "nvidia-smi did not answer within 5 s",
+    "topology": null
+  },
+  "gpu/gpus": [],
+  "gpu/nvml": null,
+  "health": {
+    "state": "failing",
+    "error": "nvidia-smi did not answer within 5 s"
+  }
+}

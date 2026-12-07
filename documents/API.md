@@ -504,11 +504,27 @@ always did.
 | Level | Set by | Where |
 |---|---|---|
 | Model | the operator | `reasoning_budget` on `PATCH /api/models/{id}/settings` (or `POST /api/models`) |
-| Key | the operator | `reasoning_budget` on `POST /api/tokens` and `PATCH /api/tokens/{id}` |
+| Key | the operator, then the key's holder under it | `reasoning_budget` on `POST /api/tokens` and `PATCH /api/tokens/{id}` (the cap); `reasoning_budget` on `PATCH /api/me/key` (the holder's own) |
 | Request | the client | `thinking.budget_tokens`, `reasoning_effort` or `lmw_reasoning_budget` |
 
 Budgets are whole tokens, at least 1 (`422` otherwise; `null` clears one). They take
 effect on the next request, and a model's can be changed while it is loaded.
+
+**The key holder's own settings.** Signed in with their key, the holder sets two things on
+`PATCH /api/me/key` (Settings in the key's area):
+
+- `reasoning_budget`: a budget of their own. It can only lower the operator's cap: a
+  value above it is refused with `422` and nothing in the request is applied. The key's
+  level above is the lower of the two.
+- `reasoning_effort`: the level (`minimal`, `low`, `medium` or `high`) a request on this
+  key gets when it names none: no `reasoning_effort`, `reasoning.effort`,
+  `thinking.budget_tokens` or `lmw_reasoning_budget`. It sets the budget only; nothing is
+  added to the request the engine sees.
+
+`GET /api/me/key` returns the cap as `reasoning_budget` and the holder's own as
+`holder_reasoning_budget` and `holder_reasoning_effort`. The operator sees and sets the
+same two as `holder_reasoning_budget` and `holder_reasoning_effort` on
+`PATCH /api/tokens/{id}`.
 
 **What the client sends.**
 
@@ -895,7 +911,7 @@ unchanged: raw per-minute rows for one key, with no binning and no timings.
 
 **Prompt Lens** is a tool for seeing what a
 client really sent and what came back, prompt part by prompt part. It is off
-unless turned on: by the switch in Settings, General, Privacy (the runtime
+unless turned on: by the switch in Settings, Privacy & data (the runtime
 setting `prompt_lens_enabled`, applied at once), or, while that switch has never
 been saved, by `VW_PROMPT_LENS_ENABLED` (see
 [Where request content can end up](OPERATING.md#where-request-content-can-end-up)).
@@ -1231,7 +1247,7 @@ back on every key (`GET /api/tokens`, `GET /api/tokens/{id}`):
 
 | Field | Meaning | New key | Existing keys |
 |---|---|---|---|
-| `prompt_lens` | the key's holder may use Prompt Lens on their own traffic: the key area's pages, the Prompt Lens API and the Prompt Lens MCP tools. The platform switch (Settings, General, Privacy) must be on too | `false` unless sent as `true` | `true` |
+| `prompt_lens` | the key's holder may use Prompt Lens on their own traffic: the key area's pages, the Prompt Lens API and the Prompt Lens MCP tools. The platform switch (Settings, Privacy & data) must be on too | `false` unless sent as `true` | `true` |
 | `engine_facts` | the key may read the engine facts of the models it may use (`GET /api/me/engine`, the `engine_facts` MCP tool) | `true` | `true` |
 
 ```bash
@@ -2189,6 +2205,16 @@ appear in a URL or a response.
 
 **`X-LMW-Request-Id`.** Every proxied response (`/v1/chat/completions`, `/v1/completions`, `/v1/messages`,
 `/v1/responses`, and `/v1/messages` relayed in router mode) carries the id of its history row in this header.
+
+**`X-LMW-Prompt-Shaping`.** Chat, `/v1/messages` and `/v1/responses` responses served by this install's engines (and their
+guard, model-unavailable and upstream 502/504 replies; not `/v1/messages` relayed in router mode) name what the prompt-shaping
+stage did: the optional cache rules applied (comma-joined), else `off:install`, `off:model`, `off:key` or `off:request`
+for the first level that switched it off, else `none`. No cache rule ships yet, so today it reads `none` or an `off:` value.
+Send `X-LMW-Prompt-Shaping: off` on a request to opt that request out. Policy rules (thinking, alias parameters, Inkling
+effort, prompt diet) and key isolation are never switched off by it. A key can opt out with `prompt_shaping_off` on `PATCH /api/tokens/{id}`
+(admin) or `PATCH /api/me/key` (holder; `GET /api/me/key` shows the admin's switch as `prompt_shaping_admin_off`).
+The one field name is two switches: on `/api/tokens/*` `prompt_shaping_off` is the admin's switch, and on
+`/api/me/key` it is the holder's own (the admin's shows there read-only, as `prompt_shaping_admin_off`).
 
 ### `GET /api/sessions`
 

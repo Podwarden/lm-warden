@@ -145,6 +145,18 @@ class Client:
                     pass
             c.close()
 
+    def reset_backoff(self) -> None:
+        """End every thread's back-off: its next call is sent, not dropped.
+
+        For a caller that knows the daemon answers now (a new daemon just turned
+        healthy). A thread whose call failed against a daemon that was not listening
+        yet, or against the one before it, would otherwise drop each call it makes for
+        up to ``RETRY_AFTER_S`` (``SAVE_RETRY_AFTER_S``) unsent, to a live daemon."""
+        with self._all_lock:
+            conns = list(self._all)
+        for c in conns:
+            c.retry_at = 0.0
+
     # ---- ops --------------------------------------------------------------------
 
     def hello(self) -> dict[str, Any] | None:
@@ -162,8 +174,14 @@ class Client:
         role: str = "attention",
         rank: int = 0,
         staging: bool = False,
+        payload: str = "",
+        raw_bytes: dict[str, int] | None = None,
     ) -> bytes | None:
-        """``nvme`` False: the namespace's blocks stay in RAM, never on NVMe.
+        """``payload`` (minor 10, sent only when set): ``slotframe.PAYLOAD_FORMAT`` says the
+        groups' bytes start with a slot-frame header. An older daemon ignores it, and then
+        stores whole slots, which stays correct.
+
+        ``nvme`` False: the namespace's blocks stay in RAM, never on NVMe.
 
         ``owner`` names who holds the namespace (NVMe is on only if every owner wants
         it); ``model`` (16 bytes) groups namespaces for accounting; ``role`` and ``rank``
@@ -186,6 +204,10 @@ class Client:
         }
         if staging:
             req["staging"] = True
+        if payload:
+            req["payload"] = payload
+            if raw_bytes:
+                req["raw_bytes"] = raw_bytes
         for attempt in range(1, REGISTER_TRIES + 1):
             r, transport = self._call_once(req, self.register_timeout_s)
             if r is not None or not transport:
@@ -374,6 +396,7 @@ class Client:
         load_s: float,
         *,
         tenant: bytes = b"",
+        owner: str = "",
     ) -> bool | None:
         r = self._call(
             {
@@ -383,6 +406,7 @@ class Client:
                 "nvme_tokens": nvme_tokens,
                 "load_s": load_s,
                 "tenant": tenant.hex(),
+                **({"owner": owner} if owner else {}),  # minor 13; older daemons ignore it
             },
             self.slow_timeout_s,  # as ``end_load``: the loading thread, behind the store lock
         )
@@ -390,15 +414,27 @@ class Client:
 
     # ---- minor 6 (an older daemon answers unknown_op: None) ------------------------
 
-    def record_compute(self, tokens: int, seconds: float) -> bool | None:
-        """One prefill sample for the cost model: ``tokens`` computed in ``seconds``."""
+    def record_compute(self, tokens: int, seconds: float, owner: str = "") -> bool | None:
+        """One prefill sample for ``owner``'s cost model: ``tokens`` computed in ``seconds``."""
         r = self._call(
-            {"op": "calib_sample", "kind": "compute", "tokens": tokens, "seconds": seconds}
+            {
+                "op": "calib_sample",
+                "kind": "compute",
+                "tokens": tokens,
+                "seconds": seconds,
+                **({"owner": owner} if owner else {}),  # minor 13
+            }
         )
         return bool(r.get("recorded")) if r else None
 
     def record_decision(
-        self, loaded_ram: int, loaded_nvme: int, skipped_ram: int, skipped_nvme: int, why: str = ""
+        self,
+        loaded_ram: int,
+        loaded_nvme: int,
+        skipped_ram: int,
+        skipped_nvme: int,
+        why: str = "",
+        owner: str = "",
     ) -> bool | None:
         """Tell the daemon what the scheduler loaded and skipped (tokens) for one request."""
         r = self._call(
@@ -409,6 +445,91 @@ class Client:
                 "skipped_ram": skipped_ram,
                 "skipped_nvme": skipped_nvme,
                 "why": why,
+                **({"owner": owner} if owner else {}),  # minor 13
+            }
+        )
+        return True if r is not None else None
+
+    def prefetch(self, ns_id: bytes, keys: Sequence[bytes], *, tenant: bytes = b"") -> int | None:
+        """Ask the daemon to promote the NVMe-only blocks among ``keys`` into RAM, in the
+        background (minor 7); the number queued, or None when it failed or the daemon is
+        older. Never waits for a disk read: the daemon answers once the keys are queued."""
+        r = self._call(
+            {
+                "op": "prefetch",
+                "ns": ns_id.hex(),
+                "keys": [k.hex() for k in keys],
+                "tenant": tenant.hex(),
+            },
+            max(self.timeout_s, 0.25),
+        )
+        n = r.get("queued") if r else None
+        return n if isinstance(n, int) and not isinstance(n, bool) else None
+
+    def pin(
+        self,
+        ns_id: bytes,
+        keys: Sequence[bytes],
+        ttl_s: float,
+        *,
+        tenant: bytes = b"",
+        preload: bool = False,
+        session: bytes = b"",
+    ) -> dict[str, Any] | None:
+        """Keep the stored blocks among ``keys`` (or, with ``session`` and no keys, the prefix
+        noted for that session tag) warm for ``ttl_s`` seconds (0 releases), minor 9;
+        the daemon's counts (``pinned``, ``ram``, ``nvme``, ``missing``, ``refused``, ...), or
+        None when it failed or the daemon is older."""
+        r = self._call(
+            {
+                "op": "pin",
+                "ns": ns_id.hex(),
+                "keys": [k.hex() for k in keys],
+                "tenant": tenant.hex(),
+                "ttl_s": ttl_s,
+                "preload": preload,
+                "session": session.hex(),
+            },
+            self.slow_timeout_s,
+        )
+        return {k: v for k, v in r.items() if k not in ("id", "ok")} if r else None
+
+    def note_session(
+        self, session: bytes, tenant: bytes, ns_id: bytes, tips: Sequence[bytes]
+    ) -> bool | None:
+        """Tell the daemon where a session's stored prefix ends (minor 9): ``tips`` are keys of one
+        namespace's chain, the deepest last. None when it failed or the daemon is older."""
+        r = self._call(
+            {
+                "op": "note_session",
+                "session": session.hex(),
+                "tenant": tenant.hex(),
+                "ns": ns_id.hex(),
+                "tips": [k.hex() for k in tips],
+            }
+        )
+        return True if r is not None else None
+
+    def record_shadow(
+        self,
+        lookups: int,
+        lookups_missed: int,
+        matched_tokens: int,
+        hypothetical_tokens: int,
+        chunk_tokens: int,
+        feature_on: bool,
+    ) -> bool | None:
+        """Add the scheduler's shadow counts (minor 8) to the daemon's ``stats.shadow``; None
+        when it failed or the daemon is older."""
+        r = self._call(
+            {
+                "op": "record_shadow",
+                "lookups": lookups,
+                "lookups_missed": lookups_missed,
+                "matched_tokens": matched_tokens,
+                "hypothetical_tokens": hypothetical_tokens,
+                "chunk_tokens": chunk_tokens,
+                "feature_on": feature_on,
             }
         )
         return True if r is not None else None

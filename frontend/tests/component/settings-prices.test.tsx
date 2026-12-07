@@ -38,6 +38,7 @@ function install(answer: Record<string, unknown> = ANSWER) {
       const method = (init?.method ?? 'GET').toUpperCase();
       calls.push({ method, url, body: typeof init?.body === 'string' ? init.body : undefined });
       if (url === '/api/settings/runtime') return new Response(JSON.stringify({ admin_username: 'admin', admin_password: '***', hf_token: null, default_gpu_indices: '[]' }));
+      if (method === 'GET' && url === '/api/settings/env') return new Response(JSON.stringify({ settings: [] }));
       if (url === '/api/system/gpus') return new Response(JSON.stringify({ gpus: [] }));
       if (url === '/api/admin/prompt-lens/status') return new Response(JSON.stringify({ enabled: true, source: 'default', setting: null, env_var: null, env_value: null }));
       if (method === 'GET' && url === '/api/admin/prices') return new Response(JSON.stringify(answer));

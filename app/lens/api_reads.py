@@ -41,7 +41,7 @@ def _list_work(
     scope = token_id if token_id is not None else key
     sql = (
         "SELECT id, finished_at, duration_s, model, prompt_tokens, cached_tokens,"
-        " completion_tokens, finish_reason, cobs2_sess_ref, lens_cause, lens_break,"
+        " completion_tokens, finish_reason, kvsig_sess_ref, lens_cause, lens_break,"
         " lens_lost_tokens, lens_version, token_id FROM request_history WHERE finished_at >= ?"
     )
     args: list[Any] = [since]
@@ -117,7 +117,7 @@ def _summary(r: store.Row, *, strip: bool) -> dict[str, Any]:
         "cached_tokens": r.cached_tokens,
         "completion_tokens": r.completion_tokens,
         "reusable_tokens": r.reusable_tokens_own if strip else r.reusable_tokens,
-        "edge": r.cobs2_edge,
+        "edge": r.kvsig_edge,
         "ttft_s": r.ttft_s,
         "break": r.lens_break,
         "cause": _lens(r.lens_cause, strip=strip),
@@ -141,8 +141,8 @@ def _detail_work(
             row = service._for_key_holder(db, token_id, [row])[0]
         out = _summary(row, strip=token_id is not None)
         ref = (
-            sess_ref(state.settings.cookie_secret, row.token_id, row.cobs2_session)
-            if row.cobs2_session and row.token_id
+            sess_ref(state.settings.cookie_secret, row.token_id, row.kvsig_session)
+            if row.kvsig_session and row.token_id
             else None
         )
         out["session_id"] = session_id(ref) if ref else None
@@ -174,7 +174,7 @@ def _diff_work(
         row = service._find_row(db, req_id, token_id, held)
         if row is None:
             return None
-        other_id = against or row.cobs2_parent_req
+        other_id = against or row.kvsig_parent_req
         other = service._find_row(db, other_id, token_id, None) if other_id else None
         if against and other is None:
             return None  # an unknown or foreign ``against``: the same 404
@@ -184,7 +184,7 @@ def _diff_work(
     b = rows[0]
     a = rows[1] if len(rows) > 1 else None
     strip = token_id is not None
-    continues = a is not None and b.cobs2_parent_req == a.id
+    continues = a is not None and b.kvsig_parent_req == a.id
     out: dict[str, Any] = {
         "request_id": b.id,
         "against": a.id if a is not None else None,
@@ -232,7 +232,7 @@ async def request_diff(
 def _score_work(db_path: Any, scope: str | None, since: float, model: str | None) -> dict[str, Any]:
     sql = (
         "SELECT prompt_tokens, cached_tokens, completion_tokens, reusable_tokens_own,"
-        " reusable_tokens, cobs2_parent_req, finish_reason, calls_bad FROM request_history"
+        " reusable_tokens, kvsig_parent_req, finish_reason, calls_bad FROM request_history"
         " WHERE finished_at >= ?"
     )
     args: list[Any] = [since]

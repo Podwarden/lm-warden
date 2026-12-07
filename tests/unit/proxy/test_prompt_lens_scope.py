@@ -25,8 +25,8 @@ from unittest.mock import AsyncMock, MagicMock
 from app.auth.stream_registry import StreamRegistry
 from app.cache_obs.canonical import Chain
 from app.cache_obs.index import Match
-from app.cobs2.ids import HeadPartIds, Ids
-from app.cobs2.lineage import Observation
+from app.kvsig_layer.ids import HeadPartIds, Ids
+from app.kvsig_layer.lineage import Observation
 from app.proxy import prompt_lens_stream, routes_prompt_lens
 from app.proxy.prompt_lens import PromptLensHub
 from app.proxy.prompt_lens_kvsig import build_kvsig, build_kvsig_pair
@@ -116,12 +116,14 @@ def _kvkw(n: int, *, match_all: int | None, match_own: int | None = 0) -> dict[s
         return "01" + f"{i:02x}"[-2:] * 15 + tag
 
     ids = Ids(
+        epoch=1,
         head=h("aa", 0),
         msgs=tuple(h("bb", i) for i in range(n)),
         nodes=tuple("01" + f"{i:02x}"[-2:] * 16 for i in range(n)),
         loose_head=h("cc", 0),
         loose_msgs=tuple(h("dd", i) for i in range(n)),
         loose_nodes=tuple(h("ee", i) for i in range(n)),
+        conv=None,
     )
     k = n + 2
     return {

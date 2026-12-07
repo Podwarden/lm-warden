@@ -18,7 +18,7 @@ import os
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from app.runtime.engine.run_marker import format_run_sentinel
 
@@ -68,8 +68,6 @@ HFCACHE_MOUNT = "/root/.cache/huggingface"
 # mirror it on the engine siblings. Both knobs are env-overridable for
 # hosts that need an isolated IPC namespace (set VLLM_ENGINE_IPC_MODE="" to
 # fall back to a private but enlarged /dev/shm).
-ENGINE_SHM_SIZE = os.environ.get("VLLM_ENGINE_SHM_SIZE", "16g")
-ENGINE_IPC_MODE = os.environ.get("VLLM_ENGINE_IPC_MODE", "host")
 
 # A sibling engine container lands on the default bridge by default — a
 # DIFFERENT network from the control-plane's compose network, so the API
@@ -80,7 +78,34 @@ ENGINE_IPC_MODE = os.environ.get("VLLM_ENGINE_IPC_MODE", "host")
 # (``vllm-warden-engine-<model_id>``), which is exactly what engine_host()
 # hands the supervisor. Empty => leave the engine on the default bridge
 # (only correct when the control-plane itself runs on the host network).
-ENGINE_NETWORK = os.environ.get("VW_ENGINE_NETWORK", "vllm-warden_default")
+
+
+class EngineKnobs(NamedTuple):
+    """The three engine-container knobs above; an empty value means "not set"."""
+
+    shm_size: str
+    ipc_mode: str
+    network: str
+
+
+def read_engine_knobs() -> EngineKnobs:
+    """Read ``VLLM_ENGINE_SHM_SIZE``, ``VLLM_ENGINE_IPC_MODE`` and
+    ``VW_ENGINE_NETWORK`` from the environment. The one reader for both docker
+    drivers: this module reads them once, at import, into the constants below;
+    ``LmwDockerDriver`` (app/runtime/engine/lmw_driver.py) when it is built, and
+    sends them to ``lmw``."""
+    return EngineKnobs(
+        shm_size=os.environ.get("VLLM_ENGINE_SHM_SIZE", "16g"),
+        ipc_mode=os.environ.get("VLLM_ENGINE_IPC_MODE", "host"),
+        network=os.environ.get("VW_ENGINE_NETWORK", "vllm-warden_default"),
+    )
+
+
+_IMPORT_KNOBS = read_engine_knobs()
+ENGINE_SHM_SIZE = _IMPORT_KNOBS.shm_size
+ENGINE_IPC_MODE = _IMPORT_KNOBS.ipc_mode
+ENGINE_NETWORK = _IMPORT_KNOBS.network
+
 ENGINE_NAME_PREFIX = "vllm-warden-engine-"
 
 # Backends whose engine container keeps the historical, un-suffixed name.

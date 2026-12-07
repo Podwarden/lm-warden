@@ -19,6 +19,7 @@ the missing slot instead of failing the whole panel.
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import os
@@ -28,6 +29,8 @@ import subprocess
 import time
 from dataclasses import dataclass, field
 from typing import Any
+
+from app.system import lmw_internal
 
 logger = logging.getLogger(__name__)
 
@@ -256,13 +259,49 @@ def _run_subprocess(args: list[str]) -> str | None:
     return proc.stdout
 
 
+def gpus_from_nvml(snap: dict[str, Any]) -> list[dict[str, Any]]:
+    """The same per-GPU payload as ``parse_nvidia_smi_gpus``, from an NVML
+    snapshot (``app/system/gpu_nvml.py``). ``memory_total_mib`` is the value
+    nvidia-smi prints as memory.total."""
+    cuda_version = snap.get("cuda_version")
+    driver_version = snap.get("driver_version") or ""
+    return [
+        {
+            "index": int(g["index"]),
+            "name": g["name"],
+            "vram_total_mb": int(g["memory_total_mib"]),
+            "driver_version": driver_version,
+            "cuda_version": cuda_version,
+        }
+        for g in snap.get("gpus") or []
+    ]
+
+
+def _list_from_json(raw: Any) -> list[dict[str, Any]]:
+    if not isinstance(raw, list) or not all(isinstance(g, dict) for g in raw):
+        raise ValueError("not a GPU list")
+    return raw
+
+
 def collect_gpus() -> list[dict[str, Any]]:
-    """Run nvidia-smi twice (queries + version) and assemble the GPU list.
+    """Assemble the GPU list: NVML when available, else nvidia-smi run twice
+    (queries + version).
 
     Returns ``[]`` when ``nvidia-smi`` is missing or every call failed —
     the endpoint still returns 200 with ``gpus: []`` so the UI renders
-    an empty state.
+    an empty state. Behind ``lmw`` (``VW_BEHIND_LMW=1``) the list is
+    ``lmw``'s (``system/gpus``), and ``[]`` when it does not answer.
     """
+    if lmw_internal.enabled():
+        try:
+            return lmw_internal.call_blocking("system/gpus", parse=_list_from_json)
+        except lmw_internal.Unavailable:
+            return []
+    from app.system import gpu_nvml
+
+    snap = gpu_nvml.snapshot_blocking()
+    if snap is not None:
+        return gpus_from_nvml(snap)
     query_out = _run_subprocess(_NVIDIA_SMI_QUERY)
     if query_out is None:
         return []
@@ -386,13 +425,50 @@ def collect_docker() -> dict[str, Any] | None:
 # ---------------------------------------------------------------------------
 
 
+# What ``collect_system_info`` answers behind ``lmw`` when lmw does not: every
+# slot its placeholder. A function of nothing, so it is safe to share; callers
+# get a deep copy.
+DEGRADED_SYSTEM_INFO: dict[str, Any] = {
+    "cpu": {"model": "unknown", "physical_cores": 0, "threads": 0},
+    "ram": {"total_mb": 0},
+    "gpus": [],
+    "os": {"name": "unknown", "version": "unknown", "kernel": "unknown"},
+    "docker": {"version": None, "runtime": None, "available": False},
+}
+
+_SYSTEM_INFO_KEYS = frozenset(DEGRADED_SYSTEM_INFO)
+
+
+class DegradedSystemInfo(dict[str, Any]):
+    """The placeholders ``collect_system_info`` serves because ``lmw`` did not
+    answer: a plain dict to every reader (the route serialises it as one), and
+    the type is the marker ``SystemInfoCache`` checks. Equality is no marker: a
+    genuine answer can match every placeholder (a host whose probes all fail)
+    and is cached like any other."""
+
+
+def _info_from_json(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict) or set(raw) != _SYSTEM_INFO_KEYS:
+        raise ValueError("not a system-info payload")
+    return raw
+
+
 def collect_system_info() -> dict[str, Any]:
     """Build the full response payload for ``GET /api/system/info``.
 
     Each sub-collector handles its own failure modes; the aggregator never
     raises. Missing pieces are filled with stable placeholders so the
     frontend can render without conditionals on every field.
+
+    Behind ``lmw`` (``VW_BEHIND_LMW=1``) the payload is ``lmw``'s
+    (``system/info``); when it does not answer, ``DEGRADED_SYSTEM_INFO`` as a
+    ``DegradedSystemInfo``.
     """
+    if lmw_internal.enabled():
+        try:
+            return lmw_internal.call_blocking("system/info", parse=_info_from_json)
+        except lmw_internal.Unavailable:
+            return DegradedSystemInfo(copy.deepcopy(DEGRADED_SYSTEM_INFO))
     cpu = parse_cpuinfo(_read_proc_cpuinfo()) or {
         "model": "unknown",
         "physical_cores": 0,
@@ -441,7 +517,11 @@ class SystemInfoCache:
         if self._cached is not None and (now - self._cached_at) < self.ttl:
             return self._cached
         self.invocations += 1
-        payload = self.collector()
+        payload: dict[str, Any] = self.collector()
+        if isinstance(payload, DegradedSystemInfo):
+            # lmw did not answer: serve the placeholders but keep nothing, so
+            # the next request asks again instead of waiting out the TTL.
+            return payload
         self._cached = payload
         self._cached_at = now
         return payload

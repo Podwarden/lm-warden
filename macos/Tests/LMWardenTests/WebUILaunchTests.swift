@@ -14,6 +14,8 @@ final class WebUILaunchTests: XCTestCase {
     ) throws -> ServerLaunchSpec {
         try ServerLaunchSpec.make(
             pythonPath: ShellAppDelegate.bundledPythonPath(bundlePath: bundle),
+            lmwPath: "/opt/lmw/bin/lmw",
+            sqlDir: "/opt/app/db/sql",
             port: 8000,
             dataDir: "/data",
             parentPID: 1,

@@ -197,7 +197,7 @@ def test_the_403_comes_before_the_503s(tmp_data_dir, client):
     """No network key would be a 503; the backend refusal is decided first."""
     _setup(client, tmp_data_dir)
     _backend(tmp_data_dir, "llamacpp")
-    client.app.state.cobs2_key = None
+    client.app.state.kvsig_key = None
     r = _refused(client, AUTH_A, ROUTES["chat"][1])
     assert r.status_code == 403 and MSG in r.text
 
@@ -337,8 +337,8 @@ def test_a_missing_network_key_is_logged_once(tmp_data_dir, client, caplog):
 
     _setup(client, tmp_data_dir)
     routes._warned_no_network_key = False
-    key = client.app.state.cobs2_key
-    client.app.state.cobs2_key = None
+    key = client.app.state.kvsig_key
+    client.app.state.kvsig_key = None
     with caplog.at_level(logging.WARNING, logger="app.proxy.routes"):
         for _ in range(3):
             _go(client, AUTH_B, ROUTES["chat"][1])
@@ -346,9 +346,9 @@ def test_a_missing_network_key_is_logged_once(tmp_data_dir, client, caplog):
     hits = [r for r in caplog.records if "network key is unavailable" in r.getMessage()]
     assert len(hits) == 1
     # Back, then gone again: warned again.
-    client.app.state.cobs2_key = key
+    client.app.state.kvsig_key = key
     _go(client, AUTH_B, ROUTES["chat"][1])
-    client.app.state.cobs2_key = None
+    client.app.state.kvsig_key = None
     with caplog.at_level(logging.WARNING, logger="app.proxy.routes"):
         _go(client, AUTH_B, ROUTES["chat"][1])
     hits = [r for r in caplog.records if "network key is unavailable" in r.getMessage()]

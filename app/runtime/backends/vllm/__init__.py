@@ -165,6 +165,7 @@ class VllmBackend:
         kv_socket: str | None = None,
         kv_key_file: str | None = None,
         kv_revisions: dict[str, str] | None = None,
+        kv_tuning_env: dict[str, str] | None = None,
     ) -> LaunchPlan:
         argv_head = list(LAUNCH_HEAD)
         pin = bundled_pin(model)
@@ -190,6 +191,7 @@ class VllmBackend:
             allowed_exact=self.capabilities.env_exact,
             load_max_s=load_max_s,
             kv_key_file=kv_key_file,
+            kv_tuning_env=kv_tuning_env,
         )
         return LaunchPlan(
             argv=argv,

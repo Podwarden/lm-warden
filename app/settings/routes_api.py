@@ -118,6 +118,24 @@ RUNTIME_KEYS: dict[str, str] = {
     "kv_evict_policy": "none",
     "kv_idle_ram_min": "none",
     "kv_idle_nvme_h": "none",
+    # Watermark eviction (percent of the tier; default 90 / 80; high 100 turns it off for
+    # the tier): sent to the running daemon at once. low must stay below high.
+    "kv_ram_high_pct": "none",
+    "kv_ram_low_pct": "none",
+    "kv_nvme_high_pct": "none",
+    "kv_nvme_low_pct": "none",
+    # Keep a conversation warm (app/kv/warm.py), sent to the running daemon at once. The first
+    # is the master switch (default false); then minutes to keep a session warm after each of
+    # its turns (0: off), the share of each tier all pins may hold (default 10) and the longest
+    # a pin lasts in minutes (default 60).
+    "kv_warm_sessions": "none",
+    # Optional prompt shaping (app/proxy/shaping.py, #363) for the whole install; default true.
+    "prompt_shaping": "none",
+    "kv_warm_after_turn_min": "none",
+    "kv_pin_max_pct": "none",
+    "kv_pin_max_ttl_min": "none",
+    # What each key may always pin, in MB (default 512; at most a quarter of the pin budget).
+    "kv_pin_floor_mb": "none",
 }
 
 
@@ -346,6 +364,16 @@ _COERCERS = {
     "kv_evict_policy": _choice("lru", "fair"),
     "kv_idle_ram_min": _bounded_int(1, 10080),
     "kv_idle_nvme_h": _bounded_int(1, 8760),
+    "kv_ram_high_pct": _bounded_int(50, 100),
+    "kv_ram_low_pct": _bounded_int(1, 99),
+    "kv_nvme_high_pct": _bounded_int(50, 100),
+    "kv_nvme_low_pct": _bounded_int(1, 99),
+    "kv_warm_sessions": _bool,
+    "prompt_shaping": _bool,
+    "kv_warm_after_turn_min": _bounded_int(0, 1440),
+    "kv_pin_max_pct": _bounded_int(0, 50),
+    "kv_pin_max_ttl_min": _bounded_int(1, 1440),
+    "kv_pin_floor_mb": _bounded_int(0, 65536),
     # hf_token, admin_username, admin_password are handled out-of-band below.
 }
 
@@ -488,6 +516,83 @@ async def get_runtime(request: Request, _user: str = Depends(require_jwt)) -> di
     return out
 
 
+@router.get("/env")
+async def get_env_settings(request: Request, _user: str = Depends(require_jwt)) -> dict[str, Any]:
+    """Every environment setting (``app/settings/env_catalog.py``): the KV connector knobs and
+    the container variables, each with its rules, the environment's own value, the value saved
+    here and the value in effect. Secrets show only whether they are set."""
+    import os
+
+    from app.settings import env_catalog, env_view
+
+    settings = request.app.state.settings
+    async with open_db(settings.db_path) as db:
+        stored = await SettingsRepo(db).get_many(
+            [env_catalog.storage_key(n) for n in env_catalog.BY_NAME]
+        )
+    saved: dict[str, str] = {}
+    for key, value in stored.items():
+        name = env_catalog.name_of(key)
+        if name is not None:
+            saved[name] = value
+    return {"settings": env_view.describe(saved, os.environ)}
+
+
+@router.patch("/env")
+async def patch_env_settings(
+    body: dict[str, Any], request: Request, _user: str = Depends(require_jwt)
+) -> dict[str, Any]:
+    """Save (``NAME: value``) or clear (``NAME: null``) environment settings. All entries are
+    checked before any is written. KV connector knobs reach each engine at its next load;
+    container variables at the next api restart (``requires_restart_kinds``)."""
+    from app.settings import env_catalog, env_view
+
+    try:
+        changes = env_view.validate_patch(body)
+    except env_view.PatchError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from None
+    settings = request.app.state.settings
+    async with open_db(settings.db_path) as db:
+        repo = SettingsRepo(db)
+        for name, value in changes.items():
+            key = env_catalog.storage_key(name)
+            if value is None:
+                await repo.delete(key)
+            else:
+                await repo.set(key, value)
+    log.info("environment settings changed: %s", ", ".join(sorted(changes)))
+    kinds = env_view.restart_kinds(list(changes))
+    return {"ok": True, "requires_restart_kinds": kinds, "requires_restart": kinds}
+
+
+_WATERMARK_PAIRS = (
+    ("kv_ram_high_pct", "kv_ram_low_pct"),
+    ("kv_nvme_high_pct", "kv_nvme_low_pct"),
+)
+
+
+async def _check_watermark_pairs(request: Request, to_write: dict[str, str]) -> None:
+    """422 when a write would leave a tier's low mark at or above its high mark (a high mark of
+    100 is "off" and takes any low one). A key not in the write is read from what is stored,
+    else the default (90 / 80): the pair that would be in force is what is checked."""
+    from app.kv.policy_sync import DEFAULT_HIGH_PCT, DEFAULT_LOW_PCT
+
+    touched = [(h, lo) for h, lo in _WATERMARK_PAIRS if h in to_write or lo in to_write]
+    if not touched:
+        return
+    async with open_db(request.app.state.settings.db_path) as db:
+        stored = await SettingsRepo(db).get_many([k for pair in touched for k in pair])
+    for hk, lk in touched:
+        high = int(to_write.get(hk) or stored.get(hk) or DEFAULT_HIGH_PCT)
+        low = int(to_write.get(lk) or stored.get(lk) or DEFAULT_LOW_PCT)
+        if high < 100 and low >= high:
+            culprit = lk if lk in to_write else hk
+            raise HTTPException(
+                status_code=422,
+                detail=f"{culprit}: {lk} ({low}) must be below {hk} ({high})",
+            )
+
+
 @router.patch("/runtime")
 async def patch_runtime(
     body: dict[str, Any],
@@ -582,6 +687,8 @@ async def patch_runtime(
             to_write[k] = coercer(v)
         except (ValueError, TypeError) as e:
             raise HTTPException(status_code=422, detail=f"{k}: {e}") from e
+
+    await _check_watermark_pairs(request, to_write)
 
     # `custom` needs a provider that declares it (an edition package); core alone
     # has none, so Community's coercer (_home_modes) refuses it with a 422 that
@@ -713,6 +820,10 @@ async def patch_runtime(
             _user,
             via,
         )
+
+    if "prompt_shaping" in to_write:
+        # What the proxy reads per request (app/proxy/routes.py); applied at once.
+        request.app.state.prompt_shaping_on = to_write["prompt_shaping"] == "true"
 
     if any(k.startswith("kv_") for k in to_write):
         policy_sync.request_sync(request.app.state)  # the daemon hears at once

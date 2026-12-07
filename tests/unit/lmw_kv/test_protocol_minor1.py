@@ -189,6 +189,13 @@ def _wire(**over: Any) -> dict[str, Any]:
         "mode": "fair",
         "idle_ram_s": 60,
         "idle_nvme_s": 3600.5,
+        "ram_high_pct": 90,
+        "ram_low_pct": 80,
+        "nvme_high_pct": 85,
+        "nvme_low_pct": 70,
+        "pin_max_pct": 10,
+        "pin_max_ttl_s": 1800,
+        "pin_floor_mb": 256,
         "owners": {"row-1": 3, "row-2": 1},
         "tenants": {
             T1.hex(): {"weight": 10, "max_ram_pct": 50, "max_nvme_pct": None},
@@ -202,6 +209,7 @@ def _wire(**over: Any) -> dict[str, Any]:
 def test_policy_from_wire() -> None:
     p = Policy.from_wire(_wire())
     assert p.mode == "fair" and p.idle_ram_s == 60.0 and p.idle_nvme_s == 3600.5
+    assert (p.ram_high_pct, p.ram_low_pct, p.nvme_high_pct, p.nvme_low_pct) == (90, 80, 85, 70)
     assert dict(p.owner_weights) == {"row-1": 3, "row-2": 1}
     assert dict(p.tenants) == {
         T1: TenantPolicy(weight=10, max_ram_pct=50, max_nvme_pct=None),

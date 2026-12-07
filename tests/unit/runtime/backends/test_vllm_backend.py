@@ -31,9 +31,36 @@ def test_env_allowlist_on_capabilities_matches_the_historical_value():
     not change WHICH keys it accepts -- only where the tuple lives."""
     caps = BACKEND.capabilities
     assert caps.env_prefixes == ("VLLM_", "TRITON_", "NCCL_", "PYTORCH_", "TORCH_", "OMP_")
+    # The lmw_kv names are listed literally so that adding one is a reviewed diff here.
     assert caps.env_exact == frozenset(
-        {"CUDA_MODULE_LOADING", "PYTHONFAULTHANDLER", "VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS"}
+        {
+            "CUDA_MODULE_LOADING",
+            "PYTHONFAULTHANDLER",
+            "VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS",
+            "LMW_KV_COPY_BATCH",
+            "LMW_KV_COPY_BATCH_MB",
+            "LMW_KV_COPY_KERNEL",
+            "LMW_KV_GPU_CODEC_MB",
+            "LMW_KV_GPU_CODEC_BUFS",
+            "LMW_KV_RAM_PACK",
+            "LMW_KV_SAVE_DIRECT",
+            "LMW_KV_SAVE_SYNC",
+            "LMW_KV_WINDOW_CHUNK_TOKENS",
+            "LMW_KV_SHADOW_CHUNK_TOKENS",
+            "LMW_KV_PREFETCH",
+            "LMW_KV_WATCH_S",
+            "LMW_KV_STAGING_WAIT_S",
+            "LMW_KV_STAGING_MB",
+            "LMW_KV_STAGING_BUFS",
+            "LMW_KV_LOOKUP_TIMEOUT_S",
+            "LMW_KV_LOOKUP_ASYNC",
+            "LMW_KV_LOOKUP_ASYNC_S",
+            "LMW_KV_MIN_LOAD_TOKENS",
+            "LMW_KV_LOAD_POLICY",
+        }
     )
+    assert "LMW_KV_KEY_FILE" not in caps.env_exact
+    assert "LMW_KV_CALIB_PATH" not in caps.env_exact
 
 
 class _SubprocessDriver:

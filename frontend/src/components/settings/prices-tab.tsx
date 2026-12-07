@@ -9,6 +9,9 @@
 //   known price shows tokens in Prompt Lens.
 // Prices are per million tokens in the card's currency; the API carries micro-units.
 
+import { EnvTab, EnvSection } from "@/components/settings/env-field";
+import { useEnvOnlyFlow } from "@/components/settings/use-env-draft";
+import { SettingsTabShell } from "@/components/settings/settings-tab-shell";
 import { useState } from "react";
 import useSWR from "swr";
 import { authFetch, authFetchJSON } from "@/lib/auth-fetch";
@@ -469,6 +472,18 @@ function AuditList() {
 }
 
 export function PricesTab() {
+  const flow = useEnvOnlyFlow("prices");
+  return (
+    <EnvTab env={flow.env}>
+      <SettingsTabShell title="Prices" controls={flow.controls}>
+        <EnvSection id="refresh" title="List prices" />
+        <PricesBody />
+      </SettingsTabShell>
+    </EnvTab>
+  );
+}
+
+function PricesBody() {
   const { data, mutate, error } = useSWR<PricesAnswer>(PRICES, authFetchJSON, { revalidateOnFocus: false });
   const [err, setErr] = useState<string | null>(null);
   if (error) return <p role="alert" className="text-sm text-red-400">Could not load prices.</p>;
@@ -477,7 +492,6 @@ export function PricesTab() {
   return (
     <div data-testid="prices-tab" className="space-y-4">
       <header className="space-y-1">
-        <h3 className="text-base font-semibold text-slate-100">Prices</h3>
         <p className="text-xs text-slate-500">
           Prompt Lens shows a saving in money from these prices: a relayed request uses its provider&apos;s price, a
           local model uses the reference price you pick. Prices are per million tokens. A model with no known price

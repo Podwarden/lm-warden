@@ -228,7 +228,7 @@ def _setup(client, tmp_data_dir) -> None:
 
 
 def _nk(client) -> bytes:
-    return client.app.state.cobs2_key.key
+    return client.app.state.kvsig_key.secret
 
 
 ROUTES = {
@@ -425,7 +425,7 @@ def test_a_lone_surrogate_salt_is_a_400_not_a_500(tmp_data_dir, client):
 
 def test_isolated_without_the_network_key_is_a_503_before_admission(tmp_data_dir, client):
     _setup(client, tmp_data_dir)
-    client.app.state.cobs2_key = None
+    client.app.state.kvsig_key = None
     for path, body in ROUTES.values():
         r = _refused(client, AUTH_A, body, path)
         assert r.status_code == 503 and "cache isolation is unavailable right now" in r.text
@@ -454,7 +454,7 @@ def _hist(tmp_data_dir, rid: str, cols: str):
     return wait_until(_get, what="history row")
 
 
-def test_cobs2_ids_and_cache_obs_chain_survive_a_switch(tmp_data_dir, client):
+def test_kvsig_ids_and_cache_obs_chain_survive_a_switch(tmp_data_dir, client):
     _setup(client, tmp_data_dir)
     with sqlite3.connect(_db(tmp_data_dir)) as db:
         db.execute("UPDATE api_tokens SET kv_isolation = 'sharing' WHERE id = 'tokA'")
@@ -479,7 +479,7 @@ def test_cobs2_ids_and_cache_obs_chain_survive_a_switch(tmp_data_dir, client):
     assert r1.status_code == r2.status_code == 200
     assert _sent_json(s1)["cache_salt"] == "salt-1"
     assert _sent_json(s2)["cache_salt"].startswith("lmw1:")
-    cols = "cobs2_head, cobs2_node, cobs2_conv, kv_isolated"
+    cols = "kvsig_head, kvsig_node, kvsig_conv, kv_isolated"
     h1 = _hist(tmp_data_dir, r1.headers[REQUEST_ID_HEADER], cols)
     h2 = _hist(tmp_data_dir, r2.headers[REQUEST_ID_HEADER], cols)
     assert h1[0] is not None and h1[:3] == h2[:3]

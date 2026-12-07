@@ -51,6 +51,7 @@ def set_kv_params(
     session: str | None,
     tenant: str = "",
     scope: str = "",
+    warm: str = "",
 ) -> None:
     """LM Warden's own ``kv_transfer_params``; only for a model with ``kv_store`` on.
 
@@ -64,6 +65,8 @@ def set_kv_params(
         "lmw_conv": conv,
         "lmw_session": session,
     }
+    if warm:  # the session's lookup ref: the engine notes where its prefix ends (app/kv/warm.py)
+        body_json[KV_PARAMS]["lmw_warm"] = warm
 
 
 def fetch_hits(client: Client | None, req_id: str) -> dict[str, Any] | None:
@@ -132,7 +135,7 @@ def kv_client(app_state: Any, model: Any) -> Client | None:
     """The daemon client for a model with ``kv_store`` on while the daemon is healthy.
 
     None too while the model's engine runs with its tier off (loaded before the daemon was
-    up, or the daemon restarted since): its turns then keep the tier columns NULL instead
+    up, or the daemon restarted and it is still reattaching): its turns then keep the tier columns NULL instead
     of being recorded as GPU-only.
     """
     from app.runtime.kv_store import kv_enabled
@@ -145,7 +148,7 @@ def kv_client(app_state: Any, model: Any) -> Client | None:
             tier = tier_of(model.id)
         except Exception:  # noqa: BLE001
             tier = None
-        if isinstance(tier, dict) and tier.get("state") == "off_until_reload":
+        if isinstance(tier, dict) and tier.get("state") in ("off_until_reload", "reattaching"):
             return None
     sup = getattr(app_state, "kv_store", None)
     try:
@@ -196,14 +199,24 @@ def compute_sample(req: LiveRequest) -> tuple[int, float] | None:
     return tokens, seconds
 
 
-def _record_compute(client: Client, tokens: int, seconds: float) -> None:
+def _record_compute(client: Client, tokens: int, seconds: float, owner: str = "") -> None:
+    """One prefill sample, for ``owner``'s cost model (the model's row id: what the engine's
+    connector registers as its owner), so one model's speed never steers another's loads."""
     record = getattr(client, "record_compute", None)  # an older client has none
     if callable(record):
-        record(tokens, round(seconds, 4))
+        if owner:
+            record(tokens, round(seconds, 4), owner=owner)
+        else:
+            record(tokens, round(seconds, 4))
 
 
 async def _record_with_hits(
-    history: Any, req: LiveRequest, client: Client, now: float, star_frac: float | None
+    history: Any,
+    req: LiveRequest,
+    client: Client,
+    now: float,
+    star_frac: float | None,
+    app_state: Any = None,
 ) -> None:
     try:
         apply_hits(req, await asyncio.to_thread(fetch_hits, client, req.id))
@@ -214,10 +227,14 @@ async def _record_with_hits(
         history.record(finished_record(req, now=now))
     except Exception:  # noqa: BLE001
         logger.debug("stats: could not record finished request", exc_info=True)
+    if app_state is not None:
+        from app.kv import warm
+
+        await warm.after_turn(app_state, req.token_id, req.kvsig_sess_ref)
     sample = compute_sample(req)
     if sample is not None:
         try:
-            await asyncio.to_thread(_record_compute, client, *sample)
+            await asyncio.to_thread(_record_compute, client, *sample, req.model_row_id or "")
         except Exception:  # noqa: BLE001 -- a calibration sample, never the request
             logger.debug("kv: compute sample failed", exc_info=True)
 
@@ -229,6 +246,7 @@ def record_finished(
     *,
     now: float,
     iso_star_frac: float | None = None,
+    app_state: Any = None,
 ) -> None:
     """Record ``req``'s history row; with a KV ``client``, after its tier hits arrive.
 
@@ -242,7 +260,7 @@ def record_finished(
         return
     try:
         task = asyncio.get_running_loop().create_task(
-            _record_with_hits(history, req, client, now, iso_star_frac)
+            _record_with_hits(history, req, client, now, iso_star_frac, app_state)
         )
     except RuntimeError:  # no running loop: record without the tiers
         apply_iso_cost(req, iso_star_frac)

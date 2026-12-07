@@ -292,7 +292,7 @@ def _engine_returning_ok():
 
 def test_isolation_unavailable_falls_back_stripped_and_spares_the_breaker(tmp_data_dir, client):
     up = _setup(client, tmp_data_dir, isolated=True)
-    client.app.state.cobs2_key = None  # the local leg answers 503 for an isolated key
+    client.app.state.kvsig_key = None  # the local leg answers 503 for an isolated key
     body = _marked("claude-haiku-4-5")
     with fake_engine(client) as engine:
         for _ in range(4):  # more than the breaker threshold
@@ -307,7 +307,7 @@ def test_isolation_unavailable_falls_back_stripped_and_spares_the_breaker(tmp_da
 
 def test_isolation_unavailable_without_fallback_is_the_503(tmp_data_dir, client):
     up = _setup(client, tmp_data_dir, isolated=True, rules=[{**HAIKU_RULE, "fallback": False}])
-    client.app.state.cobs2_key = None
+    client.app.state.kvsig_key = None
     with fake_engine(client) as engine:
         r = _post(client, _raw(_marked("claude-haiku-4-5")))
     assert r.status_code == 503, r.text

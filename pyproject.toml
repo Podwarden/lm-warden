@@ -15,6 +15,8 @@ Changelog = "https://github.com/Podwarden/lm-warden/blob/main/CHANGELOG.md"
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+# The contract suite's fake nvidia-smi: Python, named as the tool it stands in for.
+extend-include = ["tests/contract/bin/nvidia-smi"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "ASYNC"]
@@ -29,7 +31,7 @@ extend-immutable-calls = ["fastapi.Depends", "Depends", "fastapi.File", "File", 
 asyncio_mode = "auto"
 testpaths = ["tests"]
 pythonpath = [".", "lmw_kv"]
-addopts = "-ra --strict-markers -m \"not live and not macos\""
+addopts = "-ra --strict-markers -m \"not live and not macos and not contract and not image\""
 # #260: a test that hangs for 300 s (setup+call+teardown) dumps every thread's
 # stack, so a wedged run leaves a diagnosis behind instead of nothing at all.
 # It does NOT end the run: pytest 8.3.4 arms the timer without `exit=True`
@@ -46,7 +48,9 @@ markers = [
     "perf: scale sanity checks (seconds, not minutes); deselect with -m 'not perf'",
     "fresh_db: the `client` fixture must let the lifespan migrate an empty DB instead of copying the pre-migrated template",
     "live: talks to a real deployment; opt-in with -m live (see tests/live/README.md)",
+    "contract: front-door contract suite; starts a real server; opt-in with -m contract (make test-contract)",
     "macos: needs Apple Silicon; selected only by the macos CI job and macos-lane workers",
+    "image: checks a built image (LMW_IMAGE) through the docker CLI; opt-in with -m image",
 ]
 
 [tool.mypy]

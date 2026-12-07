@@ -2,7 +2,7 @@
 # verify-bundle.sh — verify a signed .app is intact and validly signed (P8).
 #
 # Usage:
-#   scripts/macos/verify-bundle.sh <app> [--require-sparkle] [--entitlements-dir <dir>]
+#   scripts/macos/verify-bundle.sh <app> [--require-sparkle] [--require-lmw] [--entitlements-dir <dir>]
 #
 # Follows sign-bundle.sh: it finds every nested Mach-O the same way (by
 # `file -b` output containing "Mach-O", not by extension) and runs
@@ -53,6 +53,14 @@
 # entitlements as committed (<k> pinned)" precedes the Sparkle line and the
 # summary.
 #
+# The front door (Task 8): with --require-lmw (make macos-bundle-python passes
+# it) Contents/Resources/bin/lmw, the process the shell launches, and
+# Contents/Resources/bin/lmw-migrate (bundle-lmw.sh) must each be there as a
+# Mach-O (else "verify-bundle.sh: lmw missing or not Mach-O: <path>"); the
+# runtime/entitlement pass above already holds them to the hardened runtime
+# with no entitlements. On success one line "verify-bundle.sh: lmw and
+# lmw-migrate present" follows the runtime line.
+#
 # Exit codes: 0 verified, 1 a Mach-O or the bundle failed verification (the
 # path is named), 2 <app> missing or not a directory, a bad option (usage
 # line), or an entitlements file missing.
@@ -62,15 +70,17 @@
 # find output is read with `while IFS= read -r`.
 set -eu
 
-usage="usage: verify-bundle.sh <app> [--require-sparkle] [--entitlements-dir <dir>]"
+usage="usage: verify-bundle.sh <app> [--require-sparkle] [--require-lmw] [--entitlements-dir <dir>]"
 app=${1:-}
 [ $# -eq 0 ] || shift
 require_sparkle=0
+require_lmw=0
 script_dir=$(cd "$(dirname "$0")" && pwd)
 ent_dir="$script_dir/../../macos/entitlements"
 while [ $# -gt 0 ]; do
     case "$1" in
         --require-sparkle) require_sparkle=1; shift ;;
+        --require-lmw) require_lmw=1; shift ;;
         --entitlements-dir)
             [ $# -ge 2 ] && [ -n "$2" ] || { app=""; break; }
             ent_dir=$2
@@ -179,6 +189,17 @@ if [ -d "$contents/Resources/python" ] && [ $server_seen = 0 ]; then
     exit 1
 fi
 echo "verify-bundle.sh: hardened runtime on $rt_count Mach-O, entitlements as committed ($pinned pinned)"
+
+if [ $require_lmw = 1 ]; then
+    for exe in lmw lmw-migrate; do
+        f="$contents/Resources/bin/$exe"
+        if [ ! -f "$f" ] || ! file -b "$f" | grep -q "Mach-O"; then
+            echo "verify-bundle.sh: lmw missing or not Mach-O: ${f#"$app_parent"/}" >&2
+            exit 1
+        fi
+    done
+    echo "verify-bundle.sh: lmw and lmw-migrate present"
+fi
 
 # Sparkle.framework's nested code (see the header), before the whole-tree check.
 links_sparkle=0

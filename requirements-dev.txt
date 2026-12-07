@@ -29,3 +29,5 @@ responses==0.25.3
 # prompts (64k/+) with the cl100k_base reference tokenizer. Not imported at
 # runtime by the bench itself; only the corpus regeneration CLI needs it.
 tiktoken>=0.7
+# Compression codec package for the tests that exercise it (they skip when absent).
+zstandard==0.25.0

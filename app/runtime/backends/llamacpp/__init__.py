@@ -209,6 +209,7 @@ class LlamaCppBackend:
         kv_socket: str | None = None,
         kv_key_file: str | None = None,
         kv_revisions: dict[str, str] | None = None,
+        kv_tuning_env: dict[str, str] | None = None,  # vLLM's connector only; unused here
     ) -> LaunchPlan:
         argv = [BINARY] + build_llamacpp_args(
             model,

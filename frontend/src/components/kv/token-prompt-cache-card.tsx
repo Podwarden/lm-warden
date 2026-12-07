@@ -12,15 +12,18 @@ import { btn, CARD, CARD_TITLE } from "@/components/tokens/detail/styles";
 import { cn } from "@/lib/utils";
 import type { EvictPolicy, KvIsolation, ModelIsolation } from "@/lib/kv";
 import { ConfirmDialog, Mark, ModelIsolationList } from "./parts";
+import { PromptShapingSwitch } from "./prompt-shaping-switch";
 
 export interface KvPatch {
   kv_isolation?: KvIsolation;
   kv_max_pct_ram?: number | null;
   kv_max_pct_nvme?: number | null;
+  /** The admin's switch: true turns prompt shaping off for this key. */
+  prompt_shaping_off?: boolean;
 }
 
 export interface TokenPromptCacheCardProps {
-  token: { id: string; kv_isolation: KvIsolation; kv_max_pct_ram?: number | null; kv_max_pct_nvme?: number | null };
+  token: { id: string; kv_isolation: KvIsolation; prompt_shaping_off?: boolean; kv_max_pct_ram?: number | null; kv_max_pct_nvme?: number | null };
   policy: EvictPolicy;
   /** The loaded models the key may use; listed with their marks while the key is isolated. */
   models: ModelIsolation[];
@@ -112,6 +115,12 @@ export function TokenPromptCacheCard({ token, policy, models, onSave, onReset }:
   }
 
   const isolated = saved === "isolated";
+  const [shapingError, setShapingError] = useState<string | null>(null);
+  // The toggle names the feature, the API field is the off switch: checked = prompt_shaping_off false.
+  async function setShaping(on: boolean) {
+    setShapingError(null);
+    setShapingError(await onSave({ prompt_shaping_off: !on }));
+  }
 
   return (
     <section className={CARD} aria-label="Prompt cache" data-testid="token-kv-card">
@@ -235,6 +244,20 @@ export function TokenPromptCacheCard({ token, policy, models, onSave, onReset }:
           </span>
         ) : (
           dirty && <span className="text-[12px] text-chat-accent">Unsaved</span>
+        )}
+      </div>
+
+      <div className="mt-[18px] border-t border-chat-rule pt-3.5">
+        <PromptShapingSwitch
+          label="Prompt shaping for cache reuse"
+          help="Off: LM Warden makes no cache-only changes to this key's prompts. The key's and the model's own settings (thinking, alias parameters, prompt diet) still apply. No such changes ship yet. The holder has its own switch too; shaping runs only when both are on."
+          checked={!token.prompt_shaping_off}
+          onChange={(on) => void setShaping(on)}
+        />
+        {shapingError && (
+          <p role="alert" className="m-0 mt-1 text-[12px] text-vw-danger-fg">
+            {shapingError}
+          </p>
         )}
       </div>
 

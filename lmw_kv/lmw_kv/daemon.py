@@ -26,7 +26,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from lmw_kv import logsetup
+from lmw_kv import codec as codecs
+from lmw_kv import logsetup, slotframe
 from lmw_kv import protocol as p
 from lmw_kv.fair import Policy
 from lmw_kv.keys import Namespace
@@ -42,6 +43,8 @@ TAG_BYTES = 16  # tenant, scope tag, model
 OWNER_MAX = 255  # UTF-8 bytes
 ROLE_MAX = 32
 LOAD_TAG_MAX = 255  # UTF-8 bytes of a begin_load tag
+PIN_MAX_KEYS = 16384  # keys in one pin call
+SESSION_TIPS_MAX = 16  # keys in one note_session call
 DEFAULT_ROLE = "attention"
 
 
@@ -65,6 +68,14 @@ def _hex_list(req: dict[str, Any], field: str) -> list[bytes]:
     if not isinstance(v, list):
         raise p.ProtocolError(p.BAD_REQUEST, f"{field}: list of hex strings required")
     return [_hex({field: x}, field) for x in v]
+
+
+def _owner(req: dict[str, Any]) -> str:
+    """The optional ``owner`` of a calibration op (minor 13): the model id, or ``""``."""
+    v = req.get("owner", "")
+    if not isinstance(v, str) or len(v) > 256:
+        raise p.ProtocolError(p.BAD_REQUEST, "owner: string of at most 256 characters")
+    return v
 
 
 def _opt_hex(req: dict[str, Any], field: str, size: int) -> bytes:
@@ -312,11 +323,13 @@ class Daemon:
     def _dispatch_bin(self, conn: _Conn, name: str, payload: bytes) -> dict[str, Any]:
         s = self.store
         if name == "lookup_many":
-            rows = s.lookup_many_tiers(p.unpack_lookup_many(payload))
+            queries = p.unpack_lookup_many(payload)
+            rows = s.lookup_many_tiers(queries)
+            first_ns = queries[0][0] if queries else None
             return {
                 "counts": [r[0] for r in rows],
                 "tiers": [r[1:] for r in rows],  # minor 6
-                "cost": s.calib.params(),
+                "cost": s.calib.params(s.calib_owner(ns_id=first_ns)),  # minor 13: its model's
             }
         if name == "begin_saves":
             blocks = p.unpack_begin_saves(payload)
@@ -339,6 +352,8 @@ class Daemon:
                 "ram_path": str(s.cfg.ram_path),
                 "ram_bytes": s.ram_bytes(),
             }
+            if s.cfg.compress not in ("", "off"):  # minor 10: the setting as asked, not resolved
+                hello["compress"] = s.cfg.compress
             pool_error = s.pool_error()
             if pool_error is not None:  # minor 2, only when there is no pool for a reason
                 hello["pool_error"] = pool_error
@@ -368,6 +383,22 @@ class Daemon:
                 raise p.ProtocolError(p.BAD_REQUEST, "staging: boolean required")
             if staging:
                 extra["staging"] = True
+            payload = req.get("payload")  # minor 10
+            if payload is not None:
+                if payload != slotframe.PAYLOAD_FORMAT:
+                    raise p.ProtocolError(p.BAD_REQUEST, f"payload: unknown format {payload!r}")
+                extra["slot_frames"] = True
+                rb = req.get("raw_bytes")  # minor 11, informational: what raw groups would take
+                if rb is not None:
+                    if not isinstance(rb, dict) or not all(
+                        isinstance(k, str)
+                        and isinstance(v, int)
+                        and not isinstance(v, bool)
+                        and 0 < v <= 1 << 40
+                        for k, v in rb.items()
+                    ):
+                        raise p.ProtocolError(p.BAD_REQUEST, "raw_bytes: {group: bytes} required")
+                    extra["raw_bytes"] = rb
             try:
                 ns_id = s.register_namespace(ns, groups, nvme=nvme, **extra)
             except ValueError as exc:
@@ -428,8 +459,9 @@ class Daemon:
                 raise p.ProtocolError(p.BAD_REQUEST, "tag: string required")
             hits = (tag, _int(req, "ram_tokens"), _int(req, "nvme_tokens"), _num(req, "load_s"))
             tenant = _opt_hex(req, "tenant", TAG_BYTES)
-            if tenant:
-                s.record_hits(*hits, tenant=tenant)
+            owner = _owner(req)  # minor 13
+            if tenant or owner:
+                s.record_hits(*hits, tenant=tenant, owner=owner)
             else:
                 s.record_hits(*hits)
             return {}
@@ -437,15 +469,72 @@ class Daemon:
             kind = req.get("kind")
             if not isinstance(kind, str):
                 raise p.ProtocolError(p.BAD_REQUEST, "kind: string required")
-            return {"recorded": s.calib.record(kind, _int(req, "tokens"), _num(req, "seconds"))}
+            owner = s.calib_owner(_owner(req))  # minor 13
+            return {
+                "recorded": s.calib.record(kind, _int(req, "tokens"), _num(req, "seconds"), owner)
+            }
         if op == "record_decision":  # minor 6
             why = req.get("why", "")
             s.calib.record_decision(
+                owner=s.calib_owner(_owner(req)),  # minor 13
                 loaded_ram=_int(req, "loaded_ram"),
                 loaded_nvme=_int(req, "loaded_nvme"),
                 skipped_ram=_int(req, "skipped_ram"),
                 skipped_nvme=_int(req, "skipped_nvme"),
                 why=why if isinstance(why, str) else "",
+            )
+            return {}
+        if op == "prefetch":  # minor 7
+            tenant = _opt_hex(req, "tenant", TAG_BYTES)
+            return {"queued": s.prefetch(_hex(req, "ns"), _hex_list(req, "keys"), tenant=tenant)}
+        if op == "pin":  # minor 9
+            preload = req.get("preload", False)
+            if not isinstance(preload, bool):
+                raise p.ProtocolError(p.BAD_REQUEST, "preload: boolean required")
+            ttl = _num(req, "ttl_s")
+            if not 0 <= ttl <= 31 * 86400:
+                raise p.ProtocolError(p.BAD_REQUEST, "ttl_s: 0 to 31 days of seconds")
+            keys = _hex_list(req, "keys")
+            if len(keys) > PIN_MAX_KEYS:
+                raise p.ProtocolError(p.BAD_REQUEST, f"keys: at most {PIN_MAX_KEYS}")
+            session = _opt_hex(req, "session", TAG_BYTES)
+            if session and not keys:
+                return s.pin_session(
+                    session,
+                    _hex(req, "ns", size=None) if req.get("ns") else b"",
+                    tenant=_opt_hex(req, "tenant", TAG_BYTES),
+                    ttl_s=ttl,
+                    preload=preload,
+                )
+            return s.pin(
+                _hex(req, "ns"),
+                keys,
+                tenant=_opt_hex(req, "tenant", TAG_BYTES),
+                ttl_s=ttl,
+                preload=preload,
+            )
+        if op == "note_session":  # minor 9
+            tips = _hex_list(req, "tips")
+            if not 0 < len(tips) <= SESSION_TIPS_MAX:
+                raise p.ProtocolError(p.BAD_REQUEST, f"tips: 1 to {SESSION_TIPS_MAX} keys")
+            s.note_session(
+                _hex(req, "session", size=TAG_BYTES),
+                _opt_hex(req, "tenant", TAG_BYTES),
+                _hex(req, "ns"),
+                tips,
+            )
+            return {}
+        if op == "record_shadow":  # minor 8
+            on = req.get("feature_on", False)
+            if not isinstance(on, bool):
+                raise p.ProtocolError(p.BAD_REQUEST, "feature_on: boolean required")
+            s.record_shadow(
+                _int(req, "lookups"),
+                _int(req, "lookups_missed"),
+                _int(req, "matched_tokens"),
+                _int(req, "hypothetical_tokens"),
+                _int(req, "chunk_tokens"),
+                on,
             )
             return {}
         if op == "pop_hits":
@@ -775,6 +864,7 @@ def store_config(args: argparse.Namespace) -> tuple[StoreConfig, int | None]:
         nvme_error=error,
         nvme_cap_note=note,
         nvme_cap_asked=int(args.nvme_cap_gb * 1_000_000_000),
+        compress=str(getattr(args, "compress", "off") or "off"),
     )
     return cfg, lock_fd
 
@@ -893,6 +983,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="use --nvme-dir even on the root filesystem, an overlay, tmpfs or ramfs",
     )
     ap.add_argument(
+        "--compress",
+        default="off",
+        help="compress blocks written to NVMe with this codec of the block codec plug-in; "
+        "ignored (off) when this build has no plug-in",
+    )
+    ap.add_argument(
         "--engine-workers",
         type=int,
         default=0,
@@ -911,6 +1007,7 @@ def main(argv: list[str] | None = None) -> None:
         log_dir = None  # a disk that did not mount leaves a bare folder: write nothing there
     listener = logsetup.setup(log_dir)
     try:
+        codecs.load_plugins()  # an optional block codec (none in this build: nothing compressed)
         die_with_parent(args.parent_pid)
         asyncio.run(_run(args))
     finally:

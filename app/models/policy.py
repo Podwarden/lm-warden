@@ -158,6 +158,11 @@ MODEL_FIELD_POLICY: dict[str, FieldPolicy] = {
         editable_while_loaded=True,
         why="#348; proxy-side knob read per request, no reload needed",
     ),
+    "prompt_shaping": FieldPolicy(
+        Writer.OPERATOR,
+        editable_while_loaded=True,
+        why="migration 0071 (#363); proxy-side switch read per request, no reload needed",
+    ),
     "cache_tier": FieldPolicy(
         Writer.OPERATOR,
         editable_while_loaded=False,

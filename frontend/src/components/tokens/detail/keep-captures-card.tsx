@@ -68,7 +68,7 @@ export function KeepCapturesCard({
       </div>
       {!platformOn && (
         <div data-testid="keep-captures-off" className="mt-1.5 text-[12px] leading-[1.45] text-chat-accent">
-          Prompt Lens is off on this server (Settings, General, Privacy), so nothing is captured or
+          Prompt Lens is off on this server (Settings, Privacy & data), so nothing is captured or
           kept now. Captures already kept stay on disk: you can still open them in Prompt Lens
           (read-only); the key&apos;s holder cannot until it is on again.
         </div>

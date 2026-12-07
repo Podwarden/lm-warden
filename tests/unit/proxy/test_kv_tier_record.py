@@ -357,3 +357,19 @@ def test_record_compute_tolerates_an_older_client():
     n = New()
     _record_compute(n, 5000, 1.23456789)
     assert n.got == [(5000, 1.2346)]
+
+
+def test_record_compute_names_the_model_whose_cost_line_learns():
+    from app.proxy.kv import _record_compute
+
+    class New:
+        def __init__(self):
+            self.got = []
+
+        def record_compute(self, tokens, seconds, owner=""):
+            self.got.append((tokens, seconds, owner))
+
+    n = New()
+    _record_compute(n, 5000, 1.0, "3fce2cb36e6e4fdb")
+    _record_compute(n, 5000, 1.0)  # no model id: the call an older daemon/client knows
+    assert n.got == [(5000, 1.0, "3fce2cb36e6e4fdb"), (5000, 1.0, "")]

@@ -1,0 +1,14 @@
+{
+  "gpu/snapshot": {
+    "gpus": [],
+    "apps": [],
+    "probe_error": "nvidia-smi exit 255: Failed to initialize NVML: Unknown Error",
+    "topology": null
+  },
+  "gpu/gpus": [],
+  "gpu/nvml": null,
+  "health": {
+    "state": "failing",
+    "error": "nvidia-smi exit 255: Failed to initialize NVML: Unknown Error"
+  }
+}

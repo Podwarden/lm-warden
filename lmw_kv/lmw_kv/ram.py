@@ -146,9 +146,15 @@ def fit_memory(
     meminfo: Path = MEMINFO,
     cgroup: Path = CGROUP,
     proc_cgroup: Path = PROC_CGROUP,
+    report: dict[str, int] | None = None,
 ) -> int:
     """Bytes of ``wanted`` that fit in available memory less ``memory_margin`` and
     ``ENGINE_WORKER_RESERVE_BYTES`` for each of ``engine_workers``.
+
+    ``engine_workers`` counts only workers that are NOT running yet: a running engine's
+    memory is already out of the available figure, and reserving it again would count it
+    twice. ``report``, when given, gets the numbers the answer used (``available``,
+    ``total``, ``margin``, ``reserve``, ``workers``, ``fit``) for the log.
 
     ``wanted`` when memory cannot be read (not Linux). Call it before the pool exists:
     a tmpfs pool's pages are no longer available.
@@ -157,8 +163,15 @@ def fit_memory(
     if room is None:
         return wanted
     avail, total = room
-    keep = memory_margin(total) + max(0, engine_workers) * ENGINE_WORKER_RESERVE_BYTES
-    return max(0, min(wanted, avail - keep))
+    margin = memory_margin(total)
+    workers = max(0, engine_workers)
+    reserve = workers * ENGINE_WORKER_RESERVE_BYTES
+    fit = max(0, min(wanted, avail - margin - reserve))
+    if report is not None:
+        report.update(
+            available=avail, total=total, margin=margin, reserve=reserve, workers=workers, fit=fit
+        )
+    return fit
 
 
 def grant(wanted: int, shm_fit: int, mem_fit: int) -> int:
@@ -212,6 +225,17 @@ def discard_stale(path: Path) -> None:
 
 
 GIB = 1 << 30
+
+
+def fmt_sizing(r: dict[str, int]) -> str:
+    """One log line of what ``fit_memory`` used (empty when memory could not be read)."""
+    if not r:
+        return "memory not readable"
+    return (
+        f"available {fmt_gib(r['available'])} GiB of {fmt_gib(r['total'])} GiB, margin "
+        f"{fmt_gib(r['margin'])} GiB, engine reserve {fmt_gib(r['reserve'])} GiB for "
+        f"{r['workers']} worker(s) not running yet, fits {fmt_gib(r['fit'])} GiB"
+    )
 
 
 def fmt_gib(n: int) -> str:

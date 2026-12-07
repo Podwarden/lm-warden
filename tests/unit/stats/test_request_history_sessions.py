@@ -7,9 +7,9 @@ import asyncio
 import json
 import sqlite3
 
-from app.cobs2.shape import Toolset
 from app.db.database import open_db
 from app.db.migrations import apply_migrations
+from app.kvsig_layer.shape import Toolset
 from app.proxy.request_registry import LiveRequest, finished_record
 from app.stats import request_history as rh
 from app.stats.request_history import TOOL_NAME_REFRESH_S, RequestHistoryStore, prune
@@ -39,9 +39,9 @@ def _record(i: int, **over):
 
 def _ts_fields(ts: Toolset = TS) -> dict:
     return {
-        "cobs2_toolset": ts.digest,
-        "cobs2_toolset_tools": [list(e) for e in ts.entries],
-        "cobs2_toolset_names": list(ts.names),
+        "kvsig_toolset": ts.digest,
+        "kvsig_toolset_tools": [list(e) for e in ts.entries],
+        "kvsig_toolset_names": list(ts.names),
     }
 
 
@@ -59,7 +59,7 @@ def _q(db_path, sql, args=()):
 
 def test_read_columns_are_unchanged() -> None:
     assert rh._READ_COLUMNS[-1] == "thinking_forced_off"
-    assert "cobs2_session" not in rh._READ_COLUMNS
+    assert "kvsig_session" not in rh._READ_COLUMNS
     assert rh._COLUMNS[-len(rh._LENS_COLUMNS) :] == rh._LENS_COLUMNS
     tail = rh._COLUMNS[: -len(rh._LENS_COLUMNS) - len(rh._KV_ISO_COLUMNS)]
     assert tail[-len(rh._DIET_COLUMNS) :] == rh._DIET_COLUMNS
@@ -75,11 +75,11 @@ async def test_new_fields_round_trip_and_toolset_upserts(tmp_path) -> None:
     store.record(
         _record(
             1,
-            cobs2_session="sess",
-            cobs2_conv="01" + "a" * 32,
-            cobs2_shape=shape,
-            cobs2_parent_req="req-0",
-            cobs2_sess_ref="f" * 32,
+            kvsig_session="sess",
+            kvsig_conv="01" + "a" * 32,
+            kvsig_shape=shape,
+            kvsig_parent_req="req-0",
+            kvsig_sess_ref="f" * 32,
             relayed=True,
             upstream="anthropic",
             **_ts_fields(),
@@ -90,8 +90,8 @@ async def test_new_fields_round_trip_and_toolset_upserts(tmp_path) -> None:
     assert await store.flush() == 2
     row = _q(
         db_path,
-        "SELECT cobs2_session, cobs2_conv, cobs2_shape, cobs2_parent_req, cobs2_sess_ref,"
-        " cobs2_toolset, relayed, upstream, served_gpu_tokens, served_ram_tokens,"
+        "SELECT kvsig_session, kvsig_conv, kvsig_shape, kvsig_parent_req, kvsig_sess_ref,"
+        " kvsig_toolset, relayed, upstream, served_gpu_tokens, served_ram_tokens,"
         " served_nvme_tokens, served_remote_tokens, load_s, node_id"
         " FROM request_history WHERE id='req-1'",
     )[0]
@@ -100,7 +100,7 @@ async def test_new_fields_round_trip_and_toolset_upserts(tmp_path) -> None:
         None, None, None, None, None, None,
     )  # fmt: skip
     assert _q(db_path, "SELECT relayed FROM request_history WHERE id='req-2'") == [(None,)]
-    ts = _q(db_path, "SELECT digest, tools, last_seen FROM cobs2_toolsets")
+    ts = _q(db_path, "SELECT digest, tools, last_seen FROM kvsig_toolsets")
     assert len(ts) == 1 and ts[0][0] == "d" * 32 and ts[0][2] == 1005.0
     assert json.loads(ts[0][1]) == [["ab12cd34", "read", 10], ["ef56ab78", "agent", 20]]
     assert "Read" not in ts[0][1]
@@ -109,9 +109,9 @@ async def test_new_fields_round_trip_and_toolset_upserts(tmp_path) -> None:
 async def test_bad_values_cost_one_field_not_the_row(tmp_path) -> None:
     db_path = await _migrated(tmp_path)
     store = RequestHistoryStore(db_path)
-    store.record(_record(1, cobs2_conv=123, cobs2_shape=[1], load_s="x"), finished_at=1000.0)
+    store.record(_record(1, kvsig_conv=123, kvsig_shape=[1], load_s="x"), finished_at=1000.0)
     assert await store.flush() == 1
-    assert _q(db_path, "SELECT cobs2_conv, cobs2_shape, load_s FROM request_history") == [
+    assert _q(db_path, "SELECT kvsig_conv, kvsig_shape, load_s FROM request_history") == [
         (None, None, None)
     ]
 
@@ -141,7 +141,7 @@ async def test_prune_drops_stale_toolsets_and_tool_names(tmp_path) -> None:
     async with open_db(db_path) as db:
         await prune(db, cutoff=cutoff, max_rows=0)
         await db.commit()
-    assert _q(db_path, "SELECT COUNT(*) FROM cobs2_toolsets") == [(0,)]
+    assert _q(db_path, "SELECT COUNT(*) FROM kvsig_toolsets") == [(0,)]
     assert _q(db_path, "SELECT COUNT(*) FROM session_tools") == [(0,)]
 
 
@@ -201,7 +201,7 @@ async def test_session_tools_never_written_for_rows_without_a_token(tmp_path) ->
     store.record(_record(1, token_id=None, **_ts_fields()), finished_at=1000.0)
     assert await store.flush() == 1
     assert _q(db_path, "SELECT COUNT(*) FROM session_tools") == [(0,)]
-    assert _q(db_path, "SELECT COUNT(*) FROM cobs2_toolsets") == [(1,)]
+    assert _q(db_path, "SELECT COUNT(*) FROM kvsig_toolsets") == [(1,)]
 
 
 def test_finished_record_carries_session_fields() -> None:
@@ -217,21 +217,21 @@ def test_finished_record_carries_session_fields() -> None:
         max_model_len=None,
         started_monotonic=0.0,
         started_iso="2026-10-25T10:00:00Z",
-        cobs2_session="sess",
-        cobs2_conv="01" + "a" * 32,
-        cobs2_shape='{"chars":1}',
-        cobs2_parent_req="r0",
-        cobs2_sess_ref="f" * 32,
-        cobs2_toolset=Toolset("d" * 32, (("ab12cd34", "read", 10),), ("Read",), False),
+        kvsig_session="sess",
+        kvsig_conv="01" + "a" * 32,
+        kvsig_shape='{"chars":1}',
+        kvsig_parent_req="r0",
+        kvsig_sess_ref="f" * 32,
+        kvsig_toolset=Toolset("d" * 32, (("ab12cd34", "read", 10),), ("Read",), False),
         relayed=True,
         upstream="anthropic",
     )
     rec = finished_record(req, now=1.0)
-    assert rec["cobs2_toolset"] == "d" * 32
-    assert rec["cobs2_toolset_tools"] == [["ab12cd34", "read", 10]]
-    assert rec["cobs2_toolset_names"] == ["Read"]
+    assert rec["kvsig_toolset"] == "d" * 32
+    assert rec["kvsig_toolset_tools"] == [["ab12cd34", "read", 10]]
+    assert rec["kvsig_toolset_names"] == ["Read"]
     assert rec["relayed"] is True and rec["upstream"] == "anthropic"
-    assert (rec["cobs2_session"], rec["cobs2_parent_req"], rec["cobs2_sess_ref"]) == (
+    assert (rec["kvsig_session"], rec["kvsig_parent_req"], rec["kvsig_sess_ref"]) == (
         "sess",
         "r0",
         "f" * 32,

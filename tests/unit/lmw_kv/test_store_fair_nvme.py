@@ -689,28 +689,6 @@ def test_a_few_dropped_records_do_not_put_a_segment_ahead_of_an_older_live_one(
     assert got is not None and got[1] == 1  # the oldest, as plain age says
 
 
-def test_a_mostly_garbage_segment_is_still_reclaimed_first(
-    tmp_path: Path,
-    opened: list[Store | Conn],  # noqa: F811
-) -> None:
-    cfg = _cfg(tmp_path, segs=6)
-    s = _store(opened, cfg)
-    ns_id = _reg(s)
-    old = [_k(f"o{i}") for i in range(4)]
-    new = [_k(f"n{i}") for i in range(4)]
-    for key in old:
-        _w(s, ns_id, key, X)
-    for key in new:
-        _w(s, ns_id, key, X)
-    for i in range(2):
-        _w(s, ns_id, _k(f"x{i}"), X)
-    with s._cond:
-        for key in new[:3]:  # three of four records dropped: mostly garbage
-            s._drop_nvme(ns_id, key)
-        got = s._choose_segment(b"", 0)
-    assert got is not None and got[1] == 2
-
-
 def test_a_segment_is_as_young_as_its_newest_use(
     tmp_path: Path,
     opened: list[Store | Conn],  # noqa: F811

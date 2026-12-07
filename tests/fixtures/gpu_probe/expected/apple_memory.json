@@ -1,0 +1,18 @@
+{
+  "apple/memory": {
+    "free": 202260480,
+    "active": 3843145728,
+    "inactive": 3276800000,
+    "wired": 1638400000,
+    "compressed": 983040000,
+    "speculative": 81920000,
+    "swap_total_bytes": 2147483648,
+    "swap_used_bytes": 1074266112,
+    "swap_free_bytes": 1073217536,
+    "pressure_level": 73
+  },
+  "health": {
+    "state": "unknown",
+    "error": null
+  }
+}

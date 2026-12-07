@@ -1,0 +1,31 @@
+{
+  "profile": "apple",
+  "probe_mode": "auto",
+  "nvml": null,
+  "commands": {
+    "vm_stat": {
+      "stdout": "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                               12345.\nPages active:                            234567.\nPages inactive:                          200000.\nPages speculative:                         5000.\nPages wired down:                        100000.\nPages occupied by compressor:             60000.\n",
+      "stderr": "",
+      "exit": 0
+    },
+    "sysctl -n vm.swapusage": {
+      "stdout": "total = 2048.00M  used = 1024.50M  free = 1023.50M  (encrypted)\n",
+      "stderr": "",
+      "exit": 0
+    },
+    "sysctl -n kern.memorystatus_level": {
+      "stdout": "73\n",
+      "stderr": "",
+      "exit": 0
+    }
+  },
+  "files": {},
+  "uname": {
+    "system": "Darwin",
+    "release": "24.1.0"
+  },
+  "metal_ceiling": null,
+  "calls": [
+    "apple/memory"
+  ]
+}

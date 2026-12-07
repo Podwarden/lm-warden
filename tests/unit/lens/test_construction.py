@@ -215,7 +215,7 @@ def test_c05_needs_a_window_and_a_close_horizon():
 
 def test_c05_compaction_before_half_the_window():
     rows = seeded_rows("clean", growth=100)
-    rows[11] = replace(rows[11], cobs2_edge="compacted_from", prompt_tokens=2_000)
+    rows[11] = replace(rows[11], kvsig_edge="compacted_from", prompt_tokens=2_000)
     f = _one(_run(rows, max_len=50_000), "C-05")
     assert f.counts["compact_at"] == 14  # the prompt before the compaction: 7,000 of 50,000
     assert f.turns == (12,)

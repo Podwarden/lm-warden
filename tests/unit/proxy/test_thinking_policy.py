@@ -216,7 +216,7 @@ def test_policy_failure_fails_open(tmp_data_dir, client, monkeypatch):
     def _boom(*a, **k):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr("app.proxy.routes.effective_policy", _boom)
+    monkeypatch.setattr("app.proxy.shaping.effective_policy", _boom)
     r, send = _go(client)
     assert r.status_code == 200
     assert _sent(send) == json.dumps({**CHAT, "priority": -5}).encode()
@@ -240,3 +240,93 @@ def test_completions_on_off_token_is_not_marked(tmp_data_dir, client):
     _set(db_path, "UPDATE api_tokens SET thinking_policy='off'")
     _go(client, {"model": "qwen", "prompt": "hello"}, path="/v1/completions")
     assert _history(db_path) == [(0,)]
+
+
+# -- Inkling: enable_thinking=false -> reasoning_effort "none" -----------------
+
+from app.proxy.thinking_policy import apply_inkling_reasoning_effort  # noqa: E402
+
+_INK = "inkling-ai/Inkling-2-Mini"
+
+
+def _chat(kwargs: dict[str, Any] | None) -> dict[str, Any]:
+    body: dict[str, Any] = {"model": "m", "messages": [{"role": "user", "content": "hi"}]}
+    if kwargs is not None:
+        body["chat_template_kwargs"] = kwargs
+    return body
+
+
+def test_inkling_maps_thinking_off_to_effort_none():
+    body = _chat({"enable_thinking": False})
+    assert apply_inkling_reasoning_effort(body, _INK) is True
+    assert body["chat_template_kwargs"] == {"enable_thinking": False, "reasoning_effort": "none"}
+
+
+def test_inkling_maps_when_effort_is_explicit_null():
+    body = _chat({"enable_thinking": False, "reasoning_effort": None})
+    assert apply_inkling_reasoning_effort(body, _INK) is True
+    assert body["chat_template_kwargs"]["reasoning_effort"] == "none"
+
+
+def test_inkling_keeps_an_explicit_effort():
+    body = _chat({"enable_thinking": False, "reasoning_effort": "high"})
+    assert apply_inkling_reasoning_effort(body, _INK) is False
+    assert body["chat_template_kwargs"]["reasoning_effort"] == "high"
+
+
+@pytest.mark.parametrize("repo", ["Qwen/Qwen3-8B", "org/other-model", "", None])
+def test_inkling_leaves_other_models_untouched(repo):
+    body = _chat({"enable_thinking": False})
+    assert apply_inkling_reasoning_effort(body, repo) is False
+    assert body["chat_template_kwargs"] == {"enable_thinking": False}
+
+
+def test_inkling_repo_match_is_case_insensitive():
+    body = _chat({"enable_thinking": False})
+    assert apply_inkling_reasoning_effort(body, "Org/INKLING-2-mini-NVFP4") is True
+
+
+@pytest.mark.parametrize("kwargs", [{"enable_thinking": True}, {}, {"other": 1}, None])
+def test_inkling_leaves_thinking_on_or_absent_untouched(kwargs):
+    body = _chat(kwargs)
+    before = json.dumps(body, sort_keys=True)
+    assert apply_inkling_reasoning_effort(body, _INK) is False
+    assert json.dumps(body, sort_keys=True) == before
+
+
+def _set_hf_repo(client, tmp_data_dir, repo: str) -> None:
+    from app.db.database import open_db
+
+    async def go():
+        async with open_db(str(tmp_data_dir / "vllm-warden.db")) as db:
+            await db.execute("UPDATE models SET hf_repo=? WHERE id='qwen'", (repo,))
+            await db.commit()
+
+    client.portal.call(go)
+
+
+def test_forward_inkling_thinking_off_sends_effort_none(tmp_data_dir, client):
+    _ready(client, tmp_data_dir)
+    _set_hf_repo(client, tmp_data_dir, _INK)
+    _set(tmp_data_dir / "vllm-warden.db", "UPDATE api_tokens SET thinking_policy='off'")
+    r, send = _go(client, CHAT)
+    assert r.status_code == 200
+    kw = json.loads(_sent(send))["chat_template_kwargs"]
+    assert kw == {"enable_thinking": False, "reasoning_effort": "none"}
+
+
+def test_forward_inkling_keeps_explicit_effort(tmp_data_dir, client):
+    _ready(client, tmp_data_dir)
+    _set_hf_repo(client, tmp_data_dir, _INK)
+    body = {**CHAT, "chat_template_kwargs": {"enable_thinking": False, "reasoning_effort": "low"}}
+    r, send = _go(client, body)
+    assert r.status_code == 200
+    assert json.loads(_sent(send))["chat_template_kwargs"]["reasoning_effort"] == "low"
+
+
+def test_forward_non_inkling_thinking_off_has_no_effort(tmp_data_dir, client):
+    _ready(client, tmp_data_dir)
+    _set(tmp_data_dir / "vllm-warden.db", "UPDATE api_tokens SET thinking_policy='off'")
+    r, send = _go(client, CHAT)
+    assert r.status_code == 200
+    assert json.loads(_sent(send))["chat_template_kwargs"] == {"enable_thinking": False}

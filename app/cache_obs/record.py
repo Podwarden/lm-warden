@@ -52,11 +52,11 @@ def observe_fields(
     block_size: int | None = None,
     drops_last_block: bool = False,
     match_unit: int | None = None,
-    cobs2_edge: str | None = None,
+    kvsig_edge: str | None = None,
     loose_match_beyond_exact: bool = False,
 ) -> dict[str, Any]:
-    """``cobs2_edge`` / ``loose_match_beyond_exact``: the request's lineage
-    observation (app/cobs2/lineage.py), which names the cause of a miss.
+    """``kvsig_edge`` / ``loose_match_beyond_exact``: the request's lineage
+    observation (app/kvsig_layer/lineage.py), which names the cause of a miss.
     ``drops_last_block``: the engine serves one whole block less than it
     matched (app/cache_obs/block_size.py learns it with ``block_size``);
     ``match_unit`` the engine's prefix-match step (None = the block)."""
@@ -81,7 +81,7 @@ def observe_fields(
             block_size=block_size,
             drops_last_block=drops_last_block,
             match_unit=match_unit,
-            cobs2_edge=cobs2_edge,
+            kvsig_edge=kvsig_edge,
             loose_match_beyond_exact=loose_match_beyond_exact,
         ),
         "cache_outcome_own": classify(
@@ -94,7 +94,7 @@ def observe_fields(
             block_size=block_size,
             drops_last_block=drops_last_block,
             match_unit=match_unit,
-            cobs2_edge=cobs2_edge,
+            kvsig_edge=kvsig_edge,
             loose_match_beyond_exact=loose_match_beyond_exact,
         ),
         "diverged_at": match_all.diverged_at if match_all else None,
@@ -103,10 +103,10 @@ def observe_fields(
         "cached_ttft_est_tokens": est,
     }
     for lens in ("", "_own"):
-        out["cobs2_divergence_cause" + lens] = divergence_cause(
+        out["kvsig_divergence_cause" + lens] = divergence_cause(
             out["cache_outcome" + lens],
             out["diverged_at" + lens],
-            cobs2_edge,
+            kvsig_edge,
             loose_match_beyond_exact,
         )
     return out

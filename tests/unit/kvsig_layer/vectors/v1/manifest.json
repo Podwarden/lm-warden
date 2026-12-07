@@ -1,0 +1,892 @@
+{
+  "spec": "kvsig/1",
+  "format": 1,
+  "loose": "loose/1",
+  "status": "draft",
+  "revision": "0.1",
+  "keys": [
+    {
+      "name": "test-0",
+      "epoch": 0,
+      "key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "key_b64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+    },
+    {
+      "name": "test-255",
+      "epoch": 255,
+      "key_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+      "key_b64": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8="
+    }
+  ],
+  "count": 124,
+  "files": [
+    {
+      "path": "openai.chat/args-huge-digit-string.json",
+      "sha256": "4bcb460bc8e297ca217d060209a9b6789b77e071f7605124e409e29c64d2f405",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "numbers"
+    },
+    {
+      "path": "openai.chat/args-member-order.json",
+      "sha256": "16515f31fc7fc33332c2c4d58567478372f2024ae6de3ca869288cc8f7af2bdf",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "args"
+    },
+    {
+      "path": "openai.chat/args-raw-vs-valid.json",
+      "sha256": "4737e0526c021cd7581a147eb47bd0a3a481567777db9fd326c8323c23570557",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "unparsable-args"
+    },
+    {
+      "path": "openai.chat/args-scalar-values.json",
+      "sha256": "0f019aa9504c593e03dfbb448f7a8a330ae9321ad003734dfc0887eb23f41fd2",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "args"
+    },
+    {
+      "path": "openai.chat/args-string-escapes.json",
+      "sha256": "a626e50e68dc5e80e1f26199db296434cafc734ca8958ff4fa2776e44f9e156c",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "args"
+    },
+    {
+      "path": "openai.chat/args-unparsable-empty-string.json",
+      "sha256": "51b228d0542976da96508f530418f2f6ed38f29619d3a891904bc1fd080d1bfa",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "unparsable-args"
+    },
+    {
+      "path": "openai.chat/args-unparsable-leading-zero-number.json",
+      "sha256": "d9edbad00fe92a7d0a08f0de49f81f3c6729ee10fcb2974c8d4177ac3d35aab9",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "unparsable-args"
+    },
+    {
+      "path": "openai.chat/args-unparsable-nan-literal.json",
+      "sha256": "6737dd9affc288236f9588cbd8aa9bb889676f9177aaf6781ca2f8a0138e1a36",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "unparsable-args"
+    },
+    {
+      "path": "openai.chat/args-unparsable-raw-keeps-spaces.json",
+      "sha256": "cb6ef7d5fe957095f5c868c8e386817b1e7ce4ec5bc22a2a4b5e82e2903ad73f",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "unparsable-args"
+    },
+    {
+      "path": "openai.chat/args-unparsable-trailing-garbage.json",
+      "sha256": "2ca69968da93e6da7f7bc220400358593b9930d281872f56615945a73e8520f2",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "unparsable-args"
+    },
+    {
+      "path": "openai.chat/args-unparsable-truncated.json",
+      "sha256": "78d851e339d88ed8ad5c7db297564b4f2c484d8f2b465b5ae52e6d2315312eec",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "unparsable-args"
+    },
+    {
+      "path": "openai.chat/body-not-an-object.json",
+      "sha256": "3c3ed43136c1a8e62822ebe23961c060725af741e25051462b78dd8f19a4dc05",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "head"
+    },
+    {
+      "path": "openai.chat/content-adjacent-text-not-merged.json",
+      "sha256": "c24e68094cd205072d6d75a2ed89932809ed8bfbbe7f9fd09c639e79b964a71e",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "parts"
+    },
+    {
+      "path": "openai.chat/content-parts.json",
+      "sha256": "f7b3ebea9c9b3053a359f3a5cbbe9b385fb2381123f2bed7a74ddfda5bdfa5aa",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "parts"
+    },
+    {
+      "path": "openai.chat/content-string.json",
+      "sha256": "8a7707e59517284f3e470a0589eab7e5df82ffca3ba5bb5c214d6d363b8e0065",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "parts"
+    },
+    {
+      "path": "openai.chat/conv-anchor-reasoning-only-skipped.json",
+      "sha256": "ffa19ee377e37956b1fd3e36d915c94ae6ed399b78662e24e9389a39a4971ccc",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "conv-anchor"
+    },
+    {
+      "path": "openai.chat/conv-anchor-skips-opener.json",
+      "sha256": "8c4ddb9ab3603b1c4c21e52ad2231f395533c53402e24ead39b02e9fe8559588",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "conv-anchor"
+    },
+    {
+      "path": "openai.chat/conv-anchor-tool-call-counts.json",
+      "sha256": "ee97a3b4a4205eef2af71a6b7d599b07047e6c7498beae4f03f8892856bf1ed9",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "conv-anchor"
+    },
+    {
+      "path": "openai.chat/conv-base.json",
+      "sha256": "a753f0d7ecd659aef0629b045161e5dab8416bacda61356af613f9d6947247c6",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "conv-tools-free"
+    },
+    {
+      "path": "openai.chat/conv-longer.json",
+      "sha256": "03d91500bfcae2d064b730e373ca46009daecca0e3ccaf63f5efbfc799d45219",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "conv-tools-free"
+    },
+    {
+      "path": "openai.chat/conv-no-opener.json",
+      "sha256": "a68809b52726e7370e51fbea52ed3bdfb0555cec65aa5537a298c99513f4bafd",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "conv-anchor"
+    },
+    {
+      "path": "openai.chat/conv-none-all-empty.json",
+      "sha256": "66e3dd7c3e461d42c99545f0dac224c6f222b43e4a6e1009a3aa1ba21b4c82cf",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "conv-anchor"
+    },
+    {
+      "path": "openai.chat/conv-other-opener.json",
+      "sha256": "b89380e8013aef4e269170e10e6c0d18aa0af1c744dfd173fcd31be74ad8d152",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "conv-tools-free"
+    },
+    {
+      "path": "openai.chat/conv-other-system.json",
+      "sha256": "0a2806bbfde8f0372b190cc4d98319b4d856712e260ee86f148ffe0136ec81d7",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "conv-tools-free"
+    },
+    {
+      "path": "openai.chat/conv-other-tools.json",
+      "sha256": "140816e5b55cfc8d4af7ec6ddd119754e69326b3df4c817fb45d7c7ff9e94403",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "conv-tools-free"
+    },
+    {
+      "path": "openai.chat/conv-spacing-insensitive.json",
+      "sha256": "55301324fda4a0618db045d0a467fd070dd5f8522a4ade011bcda13388f5e8b2",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "conv-tools-free"
+    },
+    {
+      "path": "openai.chat/custom-tool-call.json",
+      "sha256": "1e74c659c428a4bc1feb90524c97b99f4ce16249e0287cd4b0d5fe5b90b9c083",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "tool-refs"
+    },
+    {
+      "path": "openai.chat/depth-128-ok.json",
+      "sha256": "f3931bfde3456284175d94506c058fe2f30d9fccdfed5b11a99c6660ec6cc289",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "depth-cap"
+    },
+    {
+      "path": "openai.chat/depth-129-none.json",
+      "sha256": "3396ebd19688ccbda009e1eba8a698e36930942f8a2f3b9630c1a61ab8d2eaaa",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "depth-cap"
+    },
+    {
+      "path": "openai.chat/depth-5000-none.json",
+      "sha256": "5251bab58c423c6212003e89c69b826d6e149f46f9cd9fa6d1390085eda46e28",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "depth-cap"
+    },
+    {
+      "path": "openai.chat/depth-scalars-do-not-count.json",
+      "sha256": "e644567e497b9676a69c621e4b40c7ccd486b237cef811ca87c74d59ec471d1f",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "depth-cap"
+    },
+    {
+      "path": "openai.chat/depth-schema-129-none.json",
+      "sha256": "dfd46b1eb7f52ebb04d0b45f498d1fcc3b21de61f9d8d55fc7f998ff7b75723a",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "depth-cap"
+    },
+    {
+      "path": "openai.chat/developer-role-head.json",
+      "sha256": "afe54005f7755583b4bab4dc77b0a922cba681ee295685c566b3675106bd0cf6",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "head"
+    },
+    {
+      "path": "openai.chat/duplicate-keys-args.json",
+      "sha256": "968426aca4c6e00d37b0d625bc4519aa1d9297514af4009778628c1e77aa1a34",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "duplicate-keys"
+    },
+    {
+      "path": "openai.chat/duplicate-keys-message.json",
+      "sha256": "95ef7b69c26c388afeff2a93fbc67470cdb33a977176204f2e936b6e17ab4528",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "duplicate-keys"
+    },
+    {
+      "path": "openai.chat/duplicate-keys-surrogate-merge.json",
+      "sha256": "c4db7413c44b0fc16d4f3257968b63f2e6ee0337f19961b5d27c663e36083fea",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "duplicate-keys"
+    },
+    {
+      "path": "openai.chat/empty-assistant-text.json",
+      "sha256": "bd810201ee432ddf38efc9d8a819f1453ad0c49a412df859e2dcda3590794baf",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "parts"
+    },
+    {
+      "path": "openai.chat/empty-messages.json",
+      "sha256": "dd3f76f654fbc4f4e36fad769b224c332a1fb1a4426d5607754fe684c7958e3b",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "head"
+    },
+    {
+      "path": "openai.chat/empty-text-dropped.json",
+      "sha256": "845b0b12e25d8146b2f3be256ff3c43fdacfc639b85b6eb86f269706cab9c335",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "parts"
+    },
+    {
+      "path": "openai.chat/head-only.json",
+      "sha256": "47534db01e72deb0ebdd352cf5ba8e3cde88f67123af2d9849ba858bcf4f3646",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "head"
+    },
+    {
+      "path": "openai.chat/id-reused-across-turns.json",
+      "sha256": "e94bab615ed60a4a1e48c7760b5993c3bd7df7e6da493372377d0c07b3d7133f",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "tool-refs"
+    },
+    {
+      "path": "openai.chat/image-data-url.json",
+      "sha256": "245ccb9fdc458b1fdadb084cc1a0f4e86703e3817999c522449822959745bc1e",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "media"
+    },
+    {
+      "path": "openai.chat/legacy-functions.json",
+      "sha256": "923af54f867fe7512692ecae430ffc29a4b5f30fc1219fcbf073d24826dfb473",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "tool-refs"
+    },
+    {
+      "path": "openai.chat/loose-args-sorted.json",
+      "sha256": "6a9beb8da55a65487a3c0afa33430c2ff23d0b3c77de60cd44ff0d6a623cdf6d",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "loose"
+    },
+    {
+      "path": "openai.chat/loose-date-in-sentence-kept.json",
+      "sha256": "2bf97ef2a5a35637428715a2d49e428e374b43610d0e81b44b2859092faf6968",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "loose"
+    },
+    {
+      "path": "openai.chat/loose-date-line.json",
+      "sha256": "584bb2eeda19f196e111ac74e1ae4d4047d779bea48fe934960b9047b28d31fe",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "loose"
+    },
+    {
+      "path": "openai.chat/loose-datetime-lines.json",
+      "sha256": "032841b1ee85e860f5e1c68ba5501724c2cda5f88ba74db9b8ea8b36260da608",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "loose"
+    },
+    {
+      "path": "openai.chat/loose-empty-after-collapse.json",
+      "sha256": "72ecef880ba215adbde21d750c4b0da21ea70dfbb90ab4f2d0e1bc05119c76e3",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "loose"
+    },
+    {
+      "path": "openai.chat/loose-reasoning-dropped.json",
+      "sha256": "3204c5cb23efec452ea4829d7524d9041b9cb0bde4ed66ca6e77fb4102c3642d",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "loose"
+    },
+    {
+      "path": "openai.chat/loose-schema-sorted.json",
+      "sha256": "4c472c49aed10bfeb392c7f18e2dc926cf2280df6a8ce995221f86fd38e86c30",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "loose"
+    },
+    {
+      "path": "openai.chat/loose-system-prompt.json",
+      "sha256": "a33d33fdf22ab851dbee1e019e69e5ccd361ad7e7621accc6db869e494ede7ca",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "loose"
+    },
+    {
+      "path": "openai.chat/loose-system-reminder.json",
+      "sha256": "e310539d6f97ff75e0459bfb769ae7d82d2c313e08e71528491f197dd7c9cd45",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "loose"
+    },
+    {
+      "path": "openai.chat/loose-tag-case-insensitive.json",
+      "sha256": "956e91e78b8953e19dc0204e61f657c2b3ccf56a85561f87bcd27fb05ab16b5a",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "loose"
+    },
+    {
+      "path": "openai.chat/loose-tool-result-text.json",
+      "sha256": "6b8bcb198664adbb464ead4cb2ce32c70e07d91b3b2a1e558fafb042e168c343",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "loose"
+    },
+    {
+      "path": "openai.chat/loose-unclosed-tag.json",
+      "sha256": "f4e0c5d07241c5e109049d3000b6e877c5bd70288ffcf68d78951c3217b9b1cf",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "loose"
+    },
+    {
+      "path": "openai.chat/loose-whitespace-ascii.json",
+      "sha256": "8cbb57640fbfc87571d5000c1e3cf481fbdf5e802649c6c609f2b3fbc308863d",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "loose"
+    },
+    {
+      "path": "openai.chat/loose-whitespace-unicode.json",
+      "sha256": "d53b79e2fb1f5f371c8d771d7409b7016fe48fe812e74090fa8384b4904df29d",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "loose"
+    },
+    {
+      "path": "openai.chat/media-data-url-bad-base64.json",
+      "sha256": "b81fb335fe132b0a506517fa61408b2e35ef4a572ff13141eabcfaca40e5cf53",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "media"
+    },
+    {
+      "path": "openai.chat/media-data-url-base64-twin.json",
+      "sha256": "847879261dfea73b79b570c6c142000f5a7439b509c230ad05876137c81254af",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "media"
+    },
+    {
+      "path": "openai.chat/media-data-url-flag-case-params.json",
+      "sha256": "2a921256dfd791d61c9f2ca412827ef3844fa7e75aac9824827c13865299cc90",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "media"
+    },
+    {
+      "path": "openai.chat/media-data-url-no-mime.json",
+      "sha256": "ed495d907245231f68b047e867536e2aab5fa7a4d686c426e1c249cb0aff4727",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "media"
+    },
+    {
+      "path": "openai.chat/media-data-url-percent.json",
+      "sha256": "de8d1cf469f038155aa7c903df98b2e36ec0d522d40da756f9d7f57cb80a0848",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "media"
+    },
+    {
+      "path": "openai.chat/media-data-url-wrapped.json",
+      "sha256": "33cb297a56c78f1ae150c8e35d0ae43a7fd39c0d58aa8fd31f0cd4ea6c55a66f",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "media"
+    },
+    {
+      "path": "openai.chat/media-file-data-base64.json",
+      "sha256": "60212da16466b85d943e09108f7b11a5db6e368431b6aa6350bc8e22e315bb8d",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "media"
+    },
+    {
+      "path": "openai.chat/media-input-audio.json",
+      "sha256": "52257aadee3615980b82cd5cd0a40c66002553cc84f58eb76b746fa6e3419e3e",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "media"
+    },
+    {
+      "path": "openai.chat/media-url.json",
+      "sha256": "8e412747aebc2bcc2ecdacc8d275f87f25d1e47e899af723b156504c7b59341a",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "media"
+    },
+    {
+      "path": "openai.chat/media-url-vs-file-id.json",
+      "sha256": "263ed608718ed5bbb8976e684a411b4444fd2ec1efc4c70cd5d84db637e6fadc",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "media"
+    },
+    {
+      "path": "openai.chat/message-name.json",
+      "sha256": "5dfd1b5a20fb0074b8321a3e0cdfa46aa99c56c625aa7af443205bc7e1280a4f",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "parts"
+    },
+    {
+      "path": "openai.chat/multi-turn.json",
+      "sha256": "317432ea848224e342ea4fb19f9c14cc4f4c8597f2fc2e5537c37a6ac4638cc4",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "basics"
+    },
+    {
+      "path": "openai.chat/non-object-message.json",
+      "sha256": "010f84417a915383289358307f55c8b26e78ca535d839aa908edc9297c99d8cd",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "opaque"
+    },
+    {
+      "path": "openai.chat/non-object-tool-call.json",
+      "sha256": "7face5da946c24459cccab6b1ac63ca1ced695c2366fb71f2598044dc03d7a49",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "tool-refs"
+    },
+    {
+      "path": "openai.chat/numbers-exponent-forms.json",
+      "sha256": "98f423306b52cc030f82822fb27dad7df8da6fb45e61aba49aff42f7f87c7113",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "numbers"
+    },
+    {
+      "path": "openai.chat/numbers-floats.json",
+      "sha256": "7d61cb9390ea448f9ff05c56eb188dc7e16f576ad133b42300f8a5abb55a260e",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "numbers"
+    },
+    {
+      "path": "openai.chat/numbers-int-limits.json",
+      "sha256": "fb7532d4466acb9b95bdfaeb3dd53bac2e60fe6a16a3f104909f02c33961b29f",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "numbers"
+    },
+    {
+      "path": "openai.chat/numbers-negative-zero.json",
+      "sha256": "9b93e064e0902ee9546e314df2e407275403548bc174c2ca6f930876dd91e30d",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "numbers"
+    },
+    {
+      "path": "openai.chat/numbers-overflow-null.json",
+      "sha256": "ffef319d65bb86f31f8000ce338f7f676ae7a2f2721dcda0662a698badaff941",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "numbers"
+    },
+    {
+      "path": "openai.chat/reasoning-absent.json",
+      "sha256": "434efbf285d9feaace37d774279597770e07830c356d1721881cb88387d2ed58",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "loose"
+    },
+    {
+      "path": "openai.chat/reasoning-content-field.json",
+      "sha256": "052aea315f3d20815d299bb85da30ef5622bb07c0b3c3bd357d38dceb5e9d5a7",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "parts"
+    },
+    {
+      "path": "openai.chat/reasoning-field-alias.json",
+      "sha256": "6038fde191feff7c3507f3b619229e62c36547ab5af13e4dffb962f71d87b211",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "parts"
+    },
+    {
+      "path": "openai.chat/refusal-and-audio.json",
+      "sha256": "a4d374bfc4b48f5908467ae4abbbb37472b94607fb63533edb956dc61e6ccf30",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "opaque"
+    },
+    {
+      "path": "openai.chat/reminder-absent.json",
+      "sha256": "f324e6e03753424e198a68e598bd4bcd43b00926a695989b9951f46ea21ab07d",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "loose"
+    },
+    {
+      "path": "openai.chat/repeated-id-in-message.json",
+      "sha256": "21362bfa1bfcb4f602ff5d7f2293e953c32e317e949b1c6c69767171a476ed0c",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "tool-refs"
+    },
+    {
+      "path": "openai.chat/reply-reasoning-not-sent-back.json",
+      "sha256": "47e13d37472b8adca2950ba1ab9a148f26174bb28b6cb058e5d3e364453d3a12",
+      "level": 3,
+      "dialect": "openai.chat",
+      "category": "reply"
+    },
+    {
+      "path": "openai.chat/reply-reasoning-sent-back.json",
+      "sha256": "8e717cc73d680bd8600c7e474bb6c42bd574c305ac4c47b80d8d65a5c93492b8",
+      "level": 3,
+      "dialect": "openai.chat",
+      "category": "reply"
+    },
+    {
+      "path": "openai.chat/reply-text.json",
+      "sha256": "49626e5b8f90f9239d8dcee868e87f30673083b8ea620781f50905614e480b63",
+      "level": 3,
+      "dialect": "openai.chat",
+      "category": "reply"
+    },
+    {
+      "path": "openai.chat/reply-tool-calls.json",
+      "sha256": "f352023113ed0bbe2a35e380b4034092b6ad3a298473ebe73d8e34c8d1ccb609",
+      "level": 3,
+      "dialect": "openai.chat",
+      "category": "reply"
+    },
+    {
+      "path": "openai.chat/request-parameters-ignored.json",
+      "sha256": "fc42819b9423be5c031fe49c95efbbd0a86060066b6251590b0912c85902b3c9",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "basics"
+    },
+    {
+      "path": "openai.chat/result-before-call.json",
+      "sha256": "cb7f57b41c398a54a182ea331471fa3f4ce906da2e0866a656baed353c7f36a9",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "tool-refs"
+    },
+    {
+      "path": "openai.chat/result-missing-call.json",
+      "sha256": "6a13639b702ede6edf9e161b090746b8c3792579ae77fb4f2e236e258418d8d5",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "tool-refs"
+    },
+    {
+      "path": "openai.chat/results-out-of-order.json",
+      "sha256": "e1587458514d27b3a160e6c6bced2480ed921c22993fa78d61ace33ff421aebb",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "tool-refs"
+    },
+    {
+      "path": "openai.chat/scope-both.json",
+      "sha256": "67aac1edd4f172815a7bf312b9db63640af9da0b198bbb436e667a42047415da",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "scope"
+    },
+    {
+      "path": "openai.chat/scope-cache-salt.json",
+      "sha256": "358e0a6e8998a4bff6f3fcb87b9e22f1512ddd7739fb8b0344bb542531cb9cef",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "scope"
+    },
+    {
+      "path": "openai.chat/scope-conv.json",
+      "sha256": "56761b756373769b54de5aa3553b056bf907366651ef487ca336ec33e7340fbe",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "scope"
+    },
+    {
+      "path": "openai.chat/scope-empty-values.json",
+      "sha256": "eb2a659606527c1db295a9fedf94e28aaf99bfdc51285e085b7e500a92463fcf",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "scope"
+    },
+    {
+      "path": "openai.chat/scope-tenant.json",
+      "sha256": "a6436fc8ed9664b493835788d2bc29f40644bf7dab9931f4c55d7c7b09abb7a4",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "scope"
+    },
+    {
+      "path": "openai.chat/size-at-cap.json",
+      "sha256": "55539991e6a5aec8e951da5d4010e15866f27ae6440330bf2ae69fbb890ca53d",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "size-cap"
+    },
+    {
+      "path": "openai.chat/size-over-cap.json",
+      "sha256": "fd5568aa5b7392180c5eadffe4b049482ee0e721ad476734fff3e757b9749471",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "size-cap"
+    },
+    {
+      "path": "openai.chat/size-tiny-cap.json",
+      "sha256": "088d040c7f57fd51ad3ee21ca44213183d6d1e77b35fbb790441c74e8b9f10d6",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "size-cap"
+    },
+    {
+      "path": "openai.chat/system-as-developer-message.json",
+      "sha256": "2d9f895f206897c0a502662db2f243d45c0c8fd94f382f551eed17fe6c2dfa9f",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "head"
+    },
+    {
+      "path": "openai.chat/system-as-system-message.json",
+      "sha256": "56cb0a9fabb23780f3c66e5e0dbe7b3248688f5cab01bfead24a363c47d3f2f6",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "head"
+    },
+    {
+      "path": "openai.chat/system-mid-conversation.json",
+      "sha256": "e2882054012b2ade7089358c0e739ae5c20d62cd76d882f98a5f8451cd7e02a4",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "head"
+    },
+    {
+      "path": "openai.chat/system-user.json",
+      "sha256": "2d19af725d41ff4a8588448393f05257c000301b9bb194ce1c0f5a7c223fb1dd",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "basics"
+    },
+    {
+      "path": "openai.chat/tool-call-arguments-missing.json",
+      "sha256": "cb6b43389e8754c8805bd1cbcce9bff0cc6a6c65abec6d657198bbfa84c77318",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "unparsable-args"
+    },
+    {
+      "path": "openai.chat/tool-no-parameters.json",
+      "sha256": "2de39344cbf364bd51ad466259f7ed2c91c015222db0c21317a1fc46cedf490a",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "parts"
+    },
+    {
+      "path": "openai.chat/tool-result-with-image.json",
+      "sha256": "25158f65212bb6694bbfa334ebb84a84c0f3b247358fff6d2eedbc65bba3ef44",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "media"
+    },
+    {
+      "path": "openai.chat/tool-roundtrip.json",
+      "sha256": "f7809710f32474c8e1b980e78c07ceb0ad5e07f32190d825cc3b15f92f623776",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "basics"
+    },
+    {
+      "path": "openai.chat/tool-unknown-type.json",
+      "sha256": "d92444a16bfa9854369287b3b43dec218574aba411629cc0dae27c6059704e56",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "parts"
+    },
+    {
+      "path": "openai.chat/tools-no-description.json",
+      "sha256": "18527209d3c5766708e7c83637a26726a33258ec7671f017b37a96fd64a7c233",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "basics"
+    },
+    {
+      "path": "openai.chat/unicode-astral.json",
+      "sha256": "14a3f74cde8a52f097118e75a58c5728dbb793ba0efb117ab81a44d751473125",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "unicode"
+    },
+    {
+      "path": "openai.chat/unicode-astral-literal.json",
+      "sha256": "cc5869983c376689ccee0d7a7074659b915b39c6a5bbc4cad2936bbe8151555d",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "unicode"
+    },
+    {
+      "path": "openai.chat/unicode-fffd-literal.json",
+      "sha256": "af20cd6bca5874177550753add78cbf25eecf6efc8b4093f5cab65edb71c07dd",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "unicode"
+    },
+    {
+      "path": "openai.chat/unicode-last-content-literal.json",
+      "sha256": "d0171bc9daffd4c6a92dede9a9befcd789f433623e55d5ea20ac6c9ef5f5e21d",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "duplicate-keys"
+    },
+    {
+      "path": "openai.chat/unicode-lone-surrogate-high.json",
+      "sha256": "5e3f4b66c730e4578f0d3264e996fa17f98a87dd59bbfd1680ba6d9551d4ea4e",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "unicode"
+    },
+    {
+      "path": "openai.chat/unicode-lone-surrogate-in-args.json",
+      "sha256": "49d49fb992d1a72329674a483ededbb608eba52d90d777f9c8e964ded5a395f0",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "unicode"
+    },
+    {
+      "path": "openai.chat/unicode-lone-surrogate-in-names.json",
+      "sha256": "7a7268ff4e6ce106a2a5cc156e7d63c793bdfefd4ff1758930896acff5eb0aa1",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "unicode"
+    },
+    {
+      "path": "openai.chat/unicode-lone-surrogate-low.json",
+      "sha256": "22265b352a33e05a2ffc606de4f93edae3f6851cf7b42eddbcd70a9a98156eb4",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "unicode"
+    },
+    {
+      "path": "openai.chat/unicode-nbsp-exact.json",
+      "sha256": "571705860bbd381939afc6081abed513bb8ca4b1b6141a31a0ed933a5fd1f917",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "unicode"
+    },
+    {
+      "path": "openai.chat/unicode-no-normalisation.json",
+      "sha256": "7c1731e6809e38ad73f3cb6fd70a3d7f7c35613065afd685ca6e82816f3d9ba2",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "unicode"
+    },
+    {
+      "path": "openai.chat/unicode-reversed-pair.json",
+      "sha256": "05e9011aa956dd2c9d99ca01ed4fcdfa282a1e5be70df4ed66698784cb4076ca",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "unicode"
+    },
+    {
+      "path": "openai.chat/unicode-separators-1c-1f.json",
+      "sha256": "0d32f1dbe9e299538e57d91cd9c2fa32ed2c3f6e67c1cc14c56a8fd69a7db7c7",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "unicode"
+    },
+    {
+      "path": "openai.chat/unicode-surrogate-pair-escape.json",
+      "sha256": "d1fa7df395130b13f6b3717fc3e608597935a1e652dddf78b9bcf501f13c1037",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "unicode"
+    },
+    {
+      "path": "openai.chat/unknown-content-part.json",
+      "sha256": "9d973db696f2d097e37fe7abe9f1035a712b4808f13cd38b2488dc7bc66f4d68",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "opaque"
+    },
+    {
+      "path": "openai.chat/user-only.json",
+      "sha256": "8130985a42ecca47cc743f646f67081ff262768aef08ff3bdc216d6e6586903d",
+      "level": 1,
+      "dialect": "openai.chat",
+      "category": "basics"
+    },
+    {
+      "path": "openai.chat/whitespace-unicode-collapsed.json",
+      "sha256": "7d185d07cfb24c5e36a38fcc1dfb9637f43487e76284dfcb8a8486d497d1357c",
+      "level": 2,
+      "dialect": "openai.chat",
+      "category": "loose"
+    }
+  ]
+}

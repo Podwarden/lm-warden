@@ -43,7 +43,7 @@ def test_store_errors_fall_back_to_the_supervisor() -> None:
 
 def test_usage_route_carries_the_daemons_errors(tmp_data_dir: Any, client: Any) -> None:
     _plain, admin = _routes(client, tmp_data_dir)
-    nk = client.app.state.cobs2_key.key
+    nk = client.app.state.kvsig_key.secret
     st = {**_stats(nk), "pool_error": POOL, "nvme_error": DISK}
     client.app.state.kv_store = _Sup(_Client(st))
     client.app.state.kv_stats_cache = None

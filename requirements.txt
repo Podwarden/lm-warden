@@ -22,3 +22,11 @@ docker==7.1.0
 # HTTP 500 KeyError: 'AVIF'. Bump together with the vLLM base; the Dockerfile
 # asserts this pin still satisfies vLLM's own requirement.
 Pillow==12.3.0
+# Conversation identity (content-derived, keyed ids): app/kvsig_layer is built on
+# this package's PUBLIC API only. An exact pin on purpose: ids are persisted
+# (request_history, lens tables), so a new kvsig release is a reviewed bump that
+# must keep the pinned vectors (tests/unit/kvsig_layer/test_vectors_pinned.py)
+# green or ship with an epoch bump. The [native] extra adds kvsig's Rust core
+# (about 4x faster per request, the same ids); kvsig uses it when installed, and
+# KVSIG_IMPL=python|native forces a backend. The Dockerfile checks it is loaded.
+kvsig[native]==0.2.0

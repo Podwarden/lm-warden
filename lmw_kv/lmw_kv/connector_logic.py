@@ -35,17 +35,61 @@ import sys
 import threading
 import time
 from array import array
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol, TypeGuard
 
 from lmw_kv import calib
 from lmw_kv.calib import TieredCounts  # noqa: F401  (the client's lookup_many reply)
 from lmw_kv.keys import Namespace, namespace_id, root_key
-from lmw_kv.scopes import TENANT_BYTES, scope_tag
+from lmw_kv.scopes import TENANT_BYTES, scope_tag, session_tag
 
 log = logging.getLogger("lmw_kv.connector")
+
+
+class Outcomes:
+    """Match and load outcomes of this process, counted per request (cheap increments)
+    and logged at INFO at most once a minute, as the deltas of that minute plus the
+    totals, and only when that minute had an outcome other than ``match_ok`` or ``load_ok``. The scheduler process counts the ``match_*`` ones, the worker the ``load_*``
+    ones; there is no channel from the connector to the daemon's stats, so the engine log
+    is where they are read. ``logger`` is replaced by the connector with vLLM's own."""
+
+    PERIOD_S = 60.0
+    #: Outcomes that alone never make a line: the minute went as it should.
+    QUIET = frozenset({"match_ok", "load_ok"})
+
+    def __init__(self) -> None:
+        self.counts: dict[str, int] = {}
+        self.logger: logging.Logger = log
+        self._shown: dict[str, int] = {}
+        self._at = time.monotonic()
+        self._lock = threading.Lock()
+
+    def note(self, name: str) -> None:
+        with self._lock:
+            self.counts[name] = self.counts.get(name, 0) + 1
+        self.maybe_log()
+
+    def maybe_log(self, now: float | None = None) -> bool:
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            if now - self._at < self.PERIOD_S:
+                return False
+            self._at = now
+            delta = {k: v - self._shown.get(k, 0) for k, v in self.counts.items()}
+            delta = {k: v for k, v in delta.items() if v}
+            self._shown = dict(self.counts)
+            total = dict(self.counts)
+        # A minute of only ``match_ok`` and ``load_ok`` has nothing to report.
+        if any(k not in self.QUIET for k in delta):
+            self.logger.info("KV outcomes, last minute %s, total %s", delta, total)
+            return True
+        return False
+
+
+OUTCOMES = Outcomes()
 
 KEY_ENV = "LMW_KV_KEY_FILE"
 DEFAULT_MIN_TOKENS = 2048
@@ -295,10 +339,41 @@ class GroupDesc:
     window_tokens: int = (
         0  # >0: only the blocks covering the last N tokens are kept (saved at a prompt's end)
     )
+    #: a ring buffer (vLLM's ``CircularBufferManager``) whose capacity divides the block
+    #: size, e.g. Qwen4's QSA indexer holding its open compression group: at every block
+    #: boundary it holds nothing a restored prefix needs, so it is never matched, saved or
+    #: loaded
+    ring: bool = False
 
     @property
     def name(self) -> str:
         return f"g{self.gid}.{self.kind}"
+
+
+#: The state-layer copy layout, part of a hybrid model's namespace: bumping it retires every
+#: state block saved by an earlier layout (see ``state_page_geometry``).
+STATE_LAYOUT = 2
+
+
+def state_page_geometry(
+    block_stride_bytes: int, part_bytes: Sequence[int], page_bytes: int
+) -> tuple[int, int]:
+    """(bytes between consecutive blocks, bytes to copy per block) of one state layer.
+
+    ``part_bytes`` are the bytes per block of each tensor vLLM hands the layer (conv and
+    ssm on upstream vLLM, one packed tensor on others). One tensor: its own block stride
+    and its own bytes, never the (possibly padded) page, which on a block-major layout
+    would reach into the next layer's data. Several tensors: the page they share, as
+    upstream lays them out back to back inside it.
+    """
+    if block_stride_bytes <= 0 or page_bytes <= 0 or not part_bytes:
+        raise ValueError("bad state layer geometry")
+    if len(part_bytes) == 1:
+        size = min(int(part_bytes[0]), page_bytes)
+        if size > block_stride_bytes:
+            raise ValueError("a state block is larger than the distance between blocks")
+        return block_stride_bytes, size
+    return max(block_stride_bytes, page_bytes), page_bytes
 
 
 def role_of(group: GroupDesc) -> str:
@@ -410,6 +485,21 @@ def window_positions(g: GroupDesc, end_block: int, bs: int) -> range:
     return range(min(first, end_block), end_block)
 
 
+def chunk_blocks_for(chunk_tokens: int, bs: int) -> int:
+    """Blocks in a chunk of ``chunk_tokens`` tokens: rounded up to whole blocks; 0 when off."""
+    if chunk_tokens <= 0:
+        return 0
+    return max(1, -(-chunk_tokens // max(bs, 1)))
+
+
+def _env_tokens(name: str) -> int:
+    try:
+        return max(0, int(os.environ.get(name) or 0))
+    except ValueError:
+        log.warning("%s is not a whole number; ignored", name)
+        return 0
+
+
 def matched_blocks(
     lookup: Callable[[bytes, list[bytes]], int],
     attn_ns: Sequence[bytes],
@@ -420,6 +510,7 @@ def matched_blocks(
     bs: int = 1,
     lookup_many: LookupMany | None = None,
     info: dict[str, Any] | None = None,
+    chunk_blocks: int = 0,
 ) -> int:
     """Leading blocks loadable: stored in every attention group, and with every state
     group's snapshot at the last one. Any failure is a miss (0).
@@ -429,17 +520,23 @@ def matched_blocks(
     (NVMe-only blocks in the prefix) and ``lines`` (the daemon's cost model); keys are
     absent when the daemon is older (the tiers are unknown).
 
-    With ``lookup_many`` (the daemon's batched lookup) the whole answer takes two calls
+    With ``lookup_many`` (the daemon's batched lookup) the whole answer takes three calls
     at most, whatever the number of groups: one for the attention groups, one for every
-    probe of the state and window groups."""
+    probe of the state and window groups, and, when none of those found an anchor, one
+    more for the ``DEEP_PROBES`` positions below them. With ``chunk_blocks`` (per-chunk window
+    storage on, batched path only) one more call looks at the chunk boundaries below those."""
     try:
         if lookup_many is not None:
-            return _matched_batched(lookup_many, attn_ns, state_ns, keys, probes, windows, bs, info)
+            return _matched_batched(
+                lookup_many, attn_ns, state_ns, keys, probes, windows, bs, info, chunk_blocks
+            )
         n = len(keys)
         for ns in attn_ns:
             if n == 0:
                 return 0
             n = min(n, int(lookup(ns, list(keys[:n]))))
+        if info is not None:
+            info["attn_n"] = n
         if n <= 0 or not (state_ns or windows):
             return max(n, 0)
         for i in range(n - 1, max(n - 1 - probes, -1), -1):
@@ -490,8 +587,9 @@ def _matched_batched(
     windows: Sequence[tuple[bytes, GroupDesc]],
     bs: int,
     info: dict[str, Any] | None = None,
+    chunk_blocks: int = 0,
 ) -> int:
-    """``matched_blocks`` in two daemon calls. The same answer as the call-per-group walk:
+    """``matched_blocks`` in at most three daemon calls (four with ``chunk_blocks``). The same answer as the call-per-group walk:
     the shortest stored prefix over the attention groups, then the last block at or
     before it (within ``probes``) where every state and window group is whole."""
     n = len(keys)
@@ -504,10 +602,51 @@ def _matched_batched(
             return 0
         n = min(n, *counts)
         if info is not None:
+            info["attn_n"] = n  # before the state and window anchors are probed
             _note_tiers(info, counts, n)
     if n <= 0 or not (state_ns or windows):
         return max(n, 0)
-    ends = range(n - 1, max(n - 1 - probes, -1), -1)
+    top = n
+    found = _anchor_at(
+        lookup_many, state_ns, windows, keys, bs, range(n - 1, max(n - 1 - probes, -1), -1)
+    )
+    if found == 0:
+        # No anchor in the last ``probes`` blocks: the deepest whole one
+        # below them, in one more call of at most DEEP_PROBES positions, not nothing.
+        lo = max(top - probes - DEEP_PROBES, -1)
+        found = _anchor_at(
+            lookup_many, state_ns, windows, keys, bs, range(top - 1 - probes, lo, -1)
+        )
+    if found == 0 and chunk_blocks > 0 and windows:
+        # Windows stored per chunk sit only at chunk boundaries (block counts that are
+        # multiples of ``chunk_blocks``): look at those below the consecutive probes.
+        top_m = max(top - probes - DEEP_PROBES, 0) // chunk_blocks
+        if top_m > 0:
+            first = top_m * chunk_blocks - 1
+            stop = max(first - DEEP_PROBES * chunk_blocks, -1)
+            found = _anchor_at(
+                lookup_many, state_ns, windows, keys, bs, range(first, stop, -chunk_blocks)
+            )
+    return found
+
+
+#: ``matched_blocks``: how many more positions below the ``probes`` are searched for an
+#: anchor (state or window snapshot) when none is near the end.
+DEEP_PROBES = 240
+
+
+def _anchor_at(
+    lookup_many: LookupMany,
+    state_ns: Sequence[bytes],
+    windows: Sequence[tuple[bytes, GroupDesc]],
+    keys: Sequence[bytes],
+    bs: int,
+    ends: range,
+) -> int:
+    """The highest ``i + 1`` for ``i`` in ``ends`` (highest first) where every state and
+    window group is whole at block ``i``; 0 if none (one daemon call)."""
+    if len(ends) == 0:
+        return 0
     queries: list[tuple[bytes, Sequence[bytes]]] = []
     for i in ends:
         queries += [(ns, [keys[i]]) for ns in state_ns]
@@ -528,7 +667,27 @@ def _matched_batched(
 
 POLICY_ENV = "LMW_KV_LOAD_POLICY"
 MIN_LOAD_ENV = "LMW_KV_MIN_LOAD_TOKENS"
+#: ``LMW_KV_PREFETCH=0`` turns the lookup-time promotion of NVMe blocks off.
+PREFETCH_ENV = "LMW_KV_PREFETCH"
+#: Most attention blocks one request asks the daemon to promote (the rest load from NVMe).
+PREFETCH_MAX_BLOCKS = 512
+#: After a failed ``prefetch`` call (an older daemon, a busy one) none is sent for this long.
+PREFETCH_PAUSE_S = 30.0
 POLICIES = ("always", "calibrated")
+#: ``LMW_KV_WINDOW_CHUNK_TOKENS=N`` (N > 0): store each sliding-window group's trailing window at
+#: every N-token boundary of a prompt, not only at the prompt's end, so a later prompt that shares
+#: only the first part of it can resume there. Off (0) by default: it stores the window groups'
+#: bytes for (nearly) every token. Rounded up to a whole number of blocks.
+WINDOW_CHUNK_ENV = "LMW_KV_WINDOW_CHUNK_TOKENS"
+#: The chunk size the shadow counters assume when the feature is off (what LMCache uses).
+SHADOW_CHUNK_ENV = "LMW_KV_SHADOW_CHUNK_TOKENS"
+DEFAULT_SHADOW_CHUNK_TOKENS = 256
+#: ``_note_session``: at most this many keys of a chain are noted, one every this many blocks
+#: back from the end, so a prefix cut short by an eviction can still be found.
+SESSION_TIPS = 8
+SESSION_TIP_STEP = 32
+#: The shadow counters are sent to the daemon at most this often (seconds).
+SHADOW_FLUSH_S = 5.0
 
 
 def slot_wait_budget(
@@ -668,6 +827,9 @@ class SaveEntry:
     #: The block's index in its prefix chain (the daemon's parent check); None for a
     #: state block, whose parent belongs to the attention chain.
     depth: int | None = None
+    #: A per-chunk window snapshot that is not the prompt's end anchor: the store keeps it in
+    #: spare RAM only and drops it first (protocol minor 12).
+    spec: bool = False
 
     @property
     def scope(self) -> bytes:
@@ -697,6 +859,10 @@ class _LookupClient(Protocol):
     def lookup(self, ns_id: bytes, keys: list[bytes]) -> int: ...
 
 
+#: What the scheduler counts for the daemon's ``stats.shadow`` (``Store.record_shadow``).
+_SHADOW_KEYS = ("lookups", "lookups_missed", "matched_tokens", "hypothetical_tokens")
+
+
 @dataclass
 class _Req:
     keys: list[bytes]
@@ -706,8 +872,16 @@ class _Req:
     prompt_len: int
     tenant: bytes = field(default=b"", repr=False)
     saved_upto: int = 0  # blocks [0, saved_upto) are stored or already sent to save
+    #: per window group: positions below this are already offered for saving (per-chunk windows)
+    win_saved: dict[int, int] = field(default_factory=dict)
+    #: ``lmw_warm`` of the request, the api's lookup ref of its session: when set, the store is
+    #: told where this session's prefix ends when the request finishes (``_note_session``)
+    session: str = ""
+    warm: bool = False
     matched: int = 0  # blocks the last match found
     computed: int = 0  # GPU-computed tokens at the last match
+    #: state-group positions already sent to save from vLLM's boundary-state hand-off
+    states_saved: set[tuple[int, int]] = field(default_factory=set)
 
     @property
     def salt(self) -> bytes:
@@ -719,10 +893,23 @@ class _Req:
 
 
 BlockLists = Sequence[Sequence[int | None]]  # per group, per block position; None = null
+#: vLLM's exact Mamba / GDN boundary-state hand-off for one step, where the engine has it
+#: (``SchedulerOutput.kv_connector_block_state.boundary_state_offloads``): request id ->
+#: (KV-cache group id, block id, boundary in tokens). Such engines keep states sparsely and
+#: relocate them inside the block table, so a state cannot be read by position there.
+BoundaryStates = Mapping[str, Sequence[tuple[int, int, int]]]
 
 
 #: Bound on the refused-request set, should ``finished`` never come for some.
 _MAX_REFUSED = 65536
+#: A request vLLM asks about again (it waits for GPU blocks) reuses its last lookup for this
+#: long instead of asking the daemon again: every scheduler step would otherwise repeat the
+#: probes and the prefetch request, and under load that flood slows the daemon's real loads.
+RESOLVE_REUSE_S = 2.0
+#: Every this many decisions that skip a fitted tier's NVMe tokens as "recompute cheaper",
+#: one loads them anyway, so the NVMe line keeps getting samples: a line made slow by a
+#: busy minute would otherwise never be measured again and loads from NVMe would stay off.
+EXPLORE_EVERY = 8
 
 
 class SchedulerLogic:
@@ -742,8 +929,19 @@ class SchedulerLogic:
         async_max_s: float = 1.0,
         policy: str | None = None,
         min_load_tokens: int | None = None,
+        prefetch: bool | None = None,
+        window_chunk_tokens: int | None = None,
+        shadow_chunk_tokens: int | None = None,
     ) -> None:
-        """``policy``: ``calibrated`` (default) loads only what the daemon's cost model says
+        """``window_chunk_tokens`` (default ``LMW_KV_WINDOW_CHUNK_TOKENS``, else 0 = off): store
+        each window group's trailing window at every chunk boundary of a prompt, so a prefix
+        can be resumed part-way through (see ``_plan_saves``). ``shadow_chunk_tokens``
+        (default ``LMW_KV_SHADOW_CHUNK_TOKENS``, else 256): the chunk the always-on shadow
+        counters assume (``_note_shadow``); the feature's own chunk when it is on.
+        ``prefetch``: after a lookup that found NVMe-only blocks, ask the daemon to
+        promote them into RAM in the background (``Client.prefetch``, minor 7), so the load
+        finds them there or a request that was not loaded leaves them for the next one;
+        default on unless ``LMW_KV_PREFETCH=0``. ``policy``: ``calibrated`` (default) loads only what the daemon's cost model says
         beats recomputing it, ``always`` loads the whole stored prefix (the behaviour before
         minor 6); default ``LMW_KV_LOAD_POLICY``. ``min_load_tokens``: never load fewer
         tokens than this (default ``LMW_KV_MIN_LOAD_TOKENS``, else 0: the model's own
@@ -769,7 +967,33 @@ class SchedulerLogic:
             )
         except ValueError:
             self._floor = 0
+        self._prefetch = (
+            os.environ.get(PREFETCH_ENV, "1").strip() != "0" if prefetch is None else prefetch
+        ) and callable(getattr(client, "prefetch", None))
+        self._prefetch_pause_until = 0.0
+        self._chunk_blocks = chunk_blocks_for(
+            window_chunk_tokens
+            if window_chunk_tokens is not None
+            else _env_tokens(WINDOW_CHUNK_ENV),
+            block_size,
+        )
+        shadow_tokens = (
+            shadow_chunk_tokens
+            if shadow_chunk_tokens is not None
+            else (_env_tokens(SHADOW_CHUNK_ENV) or DEFAULT_SHADOW_CHUNK_TOKENS)
+        )
+        self._shadow_blocks = self._chunk_blocks or chunk_blocks_for(shadow_tokens, block_size)
+        self._shadow: dict[str, int] = dict.fromkeys(_SHADOW_KEYS, 0)
+        self._shadow_lock = threading.Lock()
+        self._shadow_at = time.monotonic()
+        self._shadow_pause_until = 0.0
+        self._session_pause_until = 0.0
+        self._store_ns_ids = dict(store_ns_ids)
         self._budget: dict[str, float] = {}  # req id -> its load's slot-wait budget
+        # req id -> (computed tokens, stored blocks, blocks to load, when) of its last lookup
+        self._resolved: dict[str, tuple[int, int, int, float]] = {}
+        self._prefetched: set[str] = set()  # requests whose prefetch was asked for
+        self._nvme_skips = 0  # decisions that skipped fitted NVMe tokens (``EXPLORE_EVERY``)
         self._decided: set[str] = set()  # requests whose decision the daemon was told of
         self._async_lookup = async_lookup
         self._async_max_s = async_max_s
@@ -782,14 +1006,15 @@ class SchedulerLogic:
         self._secret = secret
         self._cfg = cfg
         self._ns_id = model_ns_id
-        self._groups = list(groups)
+        # ring groups hold nothing at a block boundary: the store never touches them
+        self._groups = [g for g in groups if not g.ring]
         self._attn_ns = [
-            store_ns_ids[g.gid] for g in groups if not g.is_state and g.window_tokens <= 0
+            store_ns_ids[g.gid] for g in self._groups if not g.is_state and g.window_tokens <= 0
         ]
         self._win = [
-            (store_ns_ids[g.gid], g) for g in groups if not g.is_state and g.window_tokens > 0
+            (store_ns_ids[g.gid], g) for g in self._groups if not g.is_state and g.window_tokens > 0
         ]
-        self._state_ns = [store_ns_ids[g.gid] for g in groups if g.is_state]
+        self._state_ns = [store_ns_ids[g.gid] for g in self._groups if g.is_state]
         self._bs = block_size
         self._probes = probes
         self._reqs: dict[str, _Req] = {}
@@ -833,7 +1058,16 @@ class SchedulerLogic:
                 self._win,
                 self._bs,
             )
-            if self._pool is None:
+            last = self._resolved.get(req_id)
+            fresh = True
+            if (
+                last is not None
+                and last[0] == num_computed_tokens
+                and time.monotonic() - last[3] < RESOLVE_REUSE_S
+            ):
+                n, load = last[1], last[2]
+                fresh = False
+            elif self._pool is None:
                 n, load = self._resolve(
                     req_id,
                     args,
@@ -865,6 +1099,10 @@ class SchedulerLogic:
                 else:
                     n, load = fut.result()
                 del self._pending[req_id]
+            if fresh:
+                if len(self._resolved) >= _MAX_REFUSED:
+                    self._resolved.clear()
+                self._resolved[req_id] = (num_computed_tokens, n, load, time.monotonic())
             req.matched, req.computed = load, num_computed_tokens
             req.saved_upto = max(req.saved_upto, n)  # all of it is stored, loaded or not
             ext = matched_beyond_gpu(num_computed_tokens, load, self._bs)
@@ -891,14 +1129,32 @@ class SchedulerLogic:
         """(blocks stored, blocks to load): the stored prefix, then what is worth loading.
         Runs on the lookup thread when there is one."""
         info: dict[str, Any] = {}
-        n = matched_blocks(lookup, *args, lookup_many=lookup_many, info=info)
+        n = matched_blocks(
+            lookup, *args, lookup_many=lookup_many, info=info, chunk_blocks=self._chunk_blocks
+        )
+        self._note_match(req_id, n, info.get("attn_n"))
+        self._note_shadow(n, info.get("attn_n"), computed)
         if n <= 0 or self._policy == "always":
+            if n > 0:
+                self._start_prefetch(req_id, args, n, info)
             return n, n
         try:
             lines = info.get("lines") or calib.default_lines()
             dec = decide_load(
                 lines, self._bs, computed, n, info.get("ram_lead"), info.get("nvme"), self._floor
             )
+            if dec.skipped_nvme > 0 and lines["nvme"].fitted:
+                self._nvme_skips += 1
+                if self._nvme_skips % EXPLORE_EVERY == 0:
+                    # measure NVMe again: decide as if its line had no samples yet
+                    unfit = {**lines, "nvme": replace(lines["nvme"], fitted=False)}
+                    probe = decide_load(
+                        unfit, self._bs, computed, n, info.get("ram_lead"), info.get("nvme"),
+                        self._floor,
+                    )  # fmt: skip
+                    if probe.loaded_nvme > 0:
+                        dec = replace(probe, why=probe.why + " (exploring: NVMe re-measured)")
+                        log.info("KV load of %s: %s", req_id, dec.why)
             load = dec.blocks
             if dec.partial and load > computed // self._bs and (self._state_ns or self._win):
                 # a hybrid model's load must end where every state group is whole
@@ -912,6 +1168,7 @@ class SchedulerLogic:
                     self._win,
                     self._bs,
                     lookup_many=lookup_many,
+                    chunk_blocks=self._chunk_blocks,
                 )
                 if load * self._bs <= computed:
                     dec = replace(
@@ -922,6 +1179,7 @@ class SchedulerLogic:
                     )
                     load = computed // self._bs
             self._report(req_id, dec)
+            self._start_prefetch(req_id, args, n, info)
             tokens = max(load * self._bs - computed, 0)
             ram_t = min(dec.loaded_ram, tokens)
             if len(self._budget) >= _MAX_REFUSED:
@@ -931,6 +1189,136 @@ class SchedulerLogic:
         except Exception as exc:  # fail open: load it all, as before
             log.warning("KV load decision failed, loading everything: %s", exc)
             return n, n
+
+    def _start_prefetch(
+        self, req_id: str, args: tuple[Any, ...], n: int, info: Mapping[str, Any]
+    ) -> None:
+        """Ask the daemon to promote the NVMe part of the stored prefix into RAM, on a thread
+        (the scheduler never waits for it). Both when the load will take it (the reads then
+        overlap with scheduling and block allocation) and when recomputing was cheaper (the
+        next request for it finds RAM). Fail open: any problem only means no prefetch."""
+        if not self._prefetch or (info.get("nvme") or 0) <= 0:
+            return
+        now = time.monotonic()
+        if now < self._prefetch_pause_until:
+            return
+        req = self._reqs.get(req_id)
+        if req is None or req_id in self._prefetched:
+            return  # asked once: the daemon is already promoting it
+        if len(self._prefetched) >= _MAX_REFUSED:
+            self._prefetched.clear()
+        self._prefetched.add(req_id)
+        lead = int(info.get("ram_lead") or 0)
+        keys = req.keys
+        queries: list[tuple[bytes, list[bytes]]] = [
+            (ns, keys[lead : min(n, lead + PREFETCH_MAX_BLOCKS)]) for ns in self._attn_ns
+        ]
+        queries += [(ns, [keys[n - 1]]) for ns in self._state_ns]
+        queries += [
+            (ns, [keys[j] for j in window_positions(g, n, self._bs)]) for ns, g in self._win
+        ]
+        queries = [(ns, ks) for ns, ks in queries if ks]
+        if not queries:
+            return
+        threading.Thread(
+            target=self._send_prefetch,
+            args=(queries, req.tenant),
+            name="lmw-kv-prefetch-ask",
+            daemon=True,
+        ).start()
+
+    def _send_prefetch(self, queries: list[tuple[bytes, list[bytes]]], tenant: bytes) -> None:
+        try:
+            for ns, ks in queries:
+                if self._client.prefetch(ns, ks, tenant=tenant) is None:  # type: ignore[attr-defined]
+                    self._prefetch_pause_until = time.monotonic() + PREFETCH_PAUSE_S
+                    return
+        except Exception as exc:  # fail open
+            log.debug("prefetch failed: %r", exc)
+
+    def _note_match(self, req_id: str, n: int, attn_n: int | None) -> None:
+        """Count the outcome of one lookup: found, none stored at all, or stored in the
+        attention groups but no anchor (state or window snapshot) found, which is the
+        whole prefix lost to a missing snapshot. A zero for a request this scheduler has
+        already offered saves for (``saved_upto`` > 0) is a zero in the middle of a session."""
+        note = OUTCOMES.note
+        if n > 0:
+            note("match_ok")
+        elif attn_n is not None and attn_n > 0:
+            note("match_n_pos_anchor_zero")
+        else:
+            req = self._reqs.get(req_id)
+            note(
+                "match_n_zero_midsession"
+                if req is not None and req.saved_upto > 0
+                else "match_n_zero"
+            )
+
+    def _note_shadow(self, n: int, attn_n: int | None, computed: int) -> None:
+        """The shadow measurement (always on, a few additions per lookup): for a model with
+        sliding-window groups, how many prompt tokens past the GPU's own would have matched had
+        the window groups been stored at every chunk boundary.
+
+        ``n`` is what matches now (blocks; the window anchors gate it). ``attn_n`` is how far
+        the full-attention groups match on their own, which is what per-chunk window storage
+        would allow, rounded down to a chunk boundary (a block count that is a multiple of
+        the chunk), and never less than ``n``. Both are counted as tokens beyond the GPU's own
+        prefix (``computed``). Only the window anchors are assumed to be missing: with state
+        groups (GDN, Mamba) the figure is an upper bound, since a state snapshot gates the
+        match too. A cheap estimate from one lookup, not a replay: it does not know what the
+        saves would have cost, or whether the load would have been worth its time."""
+        if not self._win or attn_n is None:
+            return
+        cb = self._shadow_blocks
+        hyp = max(n, (attn_n // cb) * cb)
+        bs = self._bs
+        got = max(n * bs - computed, 0)
+        would = max(hyp * bs - computed, 0)
+        with self._shadow_lock:
+            sh = self._shadow
+            sh["lookups"] += 1
+            sh["lookups_missed"] += 1 if would > got else 0
+            sh["matched_tokens"] += got
+            sh["hypothetical_tokens"] += would
+        self._flush_shadow()
+
+    def _flush_shadow(self, force: bool = False) -> None:
+        """Send the shadow counts to the daemon (``Client.record_shadow``, minor 8), at most
+        every ``SHADOW_FLUSH_S``, on a thread: the scheduler never waits for it. Fail open: a
+        daemon without the op is not asked again for ``PREFETCH_PAUSE_S`` and the counts
+        accumulated meanwhile are dropped."""
+        send = getattr(self._client, "record_shadow", None)
+        now = time.monotonic()
+        if not callable(send) or now < self._shadow_pause_until:
+            return
+        with self._shadow_lock:
+            if not force and now - self._shadow_at < SHADOW_FLUSH_S:
+                return
+            if not self._shadow["lookups"]:
+                return
+            self._shadow_at = now
+            batch, self._shadow = self._shadow, dict.fromkeys(_SHADOW_KEYS, 0)
+        threading.Thread(
+            target=self._send_shadow,
+            args=(send, batch),
+            name="lmw-kv-shadow",
+            daemon=True,
+        ).start()
+
+    def _send_shadow(self, send: Callable[..., Any], batch: dict[str, int]) -> None:
+        try:
+            r = send(
+                batch["lookups"],
+                batch["lookups_missed"],
+                batch["matched_tokens"],
+                batch["hypothetical_tokens"],
+                self._shadow_blocks * self._bs,
+                self._chunk_blocks > 0,
+            )
+            if r is None:
+                self._shadow_pause_until = time.monotonic() + PREFETCH_PAUSE_S
+        except Exception as exc:  # fail open
+            log.debug("shadow counters not sent: %r", exc)
 
     def _report(self, req_id: str, dec: LoadDecision) -> None:
         """Tell the daemon of a decision that skipped something (once per request)."""
@@ -943,7 +1331,15 @@ class SchedulerLogic:
         rec = getattr(self._client, "record_decision", None)
         if callable(rec):
             try:
-                rec(dec.loaded_ram, dec.loaded_nvme, dec.skipped_ram, dec.skipped_nvme, dec.why)
+                own = {"owner": self._cfg.owner} if self._cfg.owner else {}  # its model's line
+                rec(
+                    dec.loaded_ram,
+                    dec.loaded_nvme,
+                    dec.skipped_ram,
+                    dec.skipped_nvme,
+                    dec.why,
+                    **own,
+                )
             except Exception as exc:  # a counter
                 log.debug("record_decision failed: %r", exc)
 
@@ -984,6 +1380,11 @@ class SchedulerLogic:
             prompt_len=len(token_ids),
             tenant=tenant,
         )
+        # ``lmw_warm`` is the api's lookup ref of the session (what ``/api/kv/live`` shows as
+        # the session): the one id the api can name again later. Absent: not noted.
+        ref = p.get("lmw_warm")
+        req.session = ref if isinstance(ref, str) and 0 < len(ref) <= 256 else ""
+        req.warm = bool(req.session)
         self._reqs[req_id] = req
         return req
 
@@ -1043,19 +1444,57 @@ class SchedulerLogic:
         self,
         scheduled: Iterable[tuple[str, int, int]],
         get_blocks: Callable[[str], BlockLists | None],
+        boundary_states: BoundaryStates | None = None,
     ) -> StepPlan:
         """``build_connector_meta``: this step's loads and saves.
 
         ``scheduled`` is (request id, computed tokens before the step, tokens scheduled).
+        ``boundary_states`` is vLLM's boundary-state hand-off when the engine has one (even
+        empty): state groups are then saved only from it, never read by position.
         """
         plan = StepPlan(self._pending_loads, [])
         self._pending_loads = []
+        exact = boundary_states is not None
         for rid, nct, nsched in scheduled:
             try:
-                self._plan_saves(plan, rid, nct, nsched, get_blocks)
+                self._plan_saves(plan, rid, nct, nsched, get_blocks, exact_states=exact)
             except Exception as exc:  # fail open: drop this request's saves
                 log.warning("KV save planning failed for %s: %s", rid, exc)
+        # a handed-off state holds its committed bytes until the end of the step that offers
+        # it, so it is saved in that step
+        for rid, offers in (boundary_states or {}).items():
+            try:
+                self._plan_state_handoffs(plan, rid, offers)
+            except Exception as exc:  # fail open: drop this request's state saves
+                log.warning("KV state hand-off failed for %s: %s", rid, exc)
         return plan
+
+    def _plan_state_handoffs(
+        self, plan: StepPlan, rid: str, offers: Sequence[tuple[int, int, int]]
+    ) -> None:
+        """Save the state snapshots vLLM handed over for ``rid``: each one under the key of
+        the prompt block its boundary ends, from the exact block vLLM named, once per
+        position. Boundaries off a block edge or past the prompt's whole blocks are skipped
+        (the store is keyed by whole prompt blocks), as are non-state groups."""
+        req = self._reqs.get(rid)
+        if req is None or not req.keys:
+            return
+        state_gids = {g.gid for g in self._groups if g.is_state}
+        planned = []
+        for gid, block_id, boundary in offers:
+            gid, block_id, boundary = int(gid), int(block_id), int(boundary)
+            if gid not in state_gids or boundary <= 0 or boundary % self._bs:
+                continue
+            bi = boundary // self._bs - 1
+            if bi >= len(req.keys) or (gid, bi) in req.states_saved:
+                continue
+            parent = req.keys[bi - 1] if bi > 0 else req.root
+            planned.append(
+                (gid, bi, SaveEntry(req.keys[bi], parent, req.scope, gid, block_id, req.tenant))
+            )
+        for gid, bi, entry in planned:  # only once every offer parsed
+            req.states_saved.add((gid, bi))
+            plan.saves.append(entry)
 
     def _plan_saves(
         self,
@@ -1064,6 +1503,8 @@ class SchedulerLogic:
         nct: int,
         nsched: int,
         get_blocks: Callable[[str], BlockLists | None],
+        *,
+        exact_states: bool = False,
     ) -> None:
         req = self._reqs.get(rid)
         if req is None or not req.keys:
@@ -1079,12 +1520,19 @@ class SchedulerLogic:
         state_at = full - 1 if end_tok % self._bs == 0 else None  # materialised this step
         for g in self._groups:
             gb = blocks[g.gid] if g.gid < len(blocks) else []
+            end_set: set[int] = set()
             if g.is_state:
-                positions = [state_at] if state_at is not None else []
-            elif g.window_tokens > 0:  # the window at the prompt's end only
+                # with vLLM's exact hand-off the state is saved from it (_plan_state_handoffs)
+                positions = [state_at] if state_at is not None and not exact_states else []
+            elif g.window_tokens > 0:
+                # the window at the prompt's end; with per-chunk windows also at every chunk
+                # boundary this step crossed
                 positions = (
                     list(window_positions(g, full, self._bs)) if end_tok >= req.prompt_len else []
                 )
+                end_set = set(positions)
+                if self._chunk_blocks:
+                    positions = self._chunk_window_positions(req, g, gb, done, full, positions)
             else:
                 positions = list(range(done, full))
             for bi in positions:
@@ -1101,20 +1549,82 @@ class SchedulerLogic:
                         bid,
                         req.tenant,
                         None if (g.is_state or g.window_tokens > 0) else bi,
+                        spec=bool(self._chunk_blocks)
+                        and g.window_tokens > 0
+                        and not g.is_state
+                        and bi not in end_set,
                     )
                 )
         req.saved_upto = full
+
+    def _note_session(self, req: _Req) -> None:
+        """Tell the daemon where this request's session prefix ends, so it can be kept warm later
+        (only a request the api marked ``lmw_warm``, which it does when that feature is on).
+        A few keys of the chain, the deepest last (the deepest may still be on its way into the
+        store, or be evicted): on a thread, fail open, and not again for ``PREFETCH_PAUSE_S``
+        after a daemon that does not know the op."""
+        note = getattr(self._client, "note_session", None)
+        n = min(req.saved_upto, len(req.keys))
+        if not callable(note) or n <= 0 or time.monotonic() < self._session_pause_until:
+            return
+        tips = [req.keys[i] for i in range(n - 1, -1, -SESSION_TIP_STEP)][:SESSION_TIPS][::-1]
+        ns = (self._attn_ns or [next(iter(self._store_ns_ids.values()))])[0]
+        threading.Thread(
+            target=self._send_session,
+            args=(note, session_tag(req.tenant, req.session), req.tenant, ns, tips),
+            name="lmw-kv-session",
+            daemon=True,
+        ).start()
+
+    def _send_session(self, note: Callable[..., Any], *args: Any) -> None:
+        try:
+            if note(*args) is None:
+                self._session_pause_until = time.monotonic() + PREFETCH_PAUSE_S
+        except Exception as exc:  # fail open
+            log.debug("session not noted: %r", exc)
+
+    def _chunk_window_positions(
+        self,
+        req: _Req,
+        g: GroupDesc,
+        gb: Sequence[int | None],
+        done: int,
+        full: int,
+        end_positions: list[int],
+    ) -> list[int]:
+        """Positions of window group ``g`` to save this step with per-chunk windows: the
+        trailing window of every chunk boundary ``b`` in ``(done, full]`` (``b`` a multiple of
+        the chunk's blocks), plus ``end_positions`` (the prompt-end anchor). A boundary whose
+        window has a block vLLM no longer holds (null) is skipped whole: half a window never
+        matches. A position already offered by an earlier boundary (windows overlap when the
+        chunk is shorter than the window) is not offered again."""
+        cb = self._chunk_blocks
+        want: set[int] = set(end_positions)
+        for b in range((done // cb + 1) * cb, full + 1, cb):
+            pos = window_positions(g, b, self._bs)
+            if all(0 <= j < len(gb) and gb[j] is not None for j in pos):
+                want.update(pos)
+        low = req.win_saved.get(g.gid, 0)
+        # the end anchor must stay whole even when part of it was offered before
+        out = sorted(j for j in want if j >= low or j in end_positions)
+        if want:
+            req.win_saved[g.gid] = max(low, max(want) + 1)
+        return out
 
     def finished(self, req_id: str) -> None:
         """``request_finished``: forget the request. Blocks are never held for us: vLLM
         itself keeps a request's blocks while it waits for a load (``WAITING_FOR_REMOTE_KVS``)
         and frees them when the load is reported in ``finished_recving``."""
-        self._reqs.pop(req_id, None)
+        done = self._reqs.pop(req_id, None)
+        if done is not None and done.warm and done.session:
+            self._note_session(done)
         self._load_tried.discard(req_id)
         self._refused.discard(req_id)
         self._pending.pop(req_id, None)
         self._decided.discard(req_id)
         self._budget.pop(req_id, None)
+        self._resolved.pop(req_id, None)
+        self._prefetched.discard(req_id)
 
 
 # ---- worker side --------------------------------------------------------------
@@ -1227,7 +1737,8 @@ def serve_loads(
                     record(job, nvme, time.perf_counter() - t0)
                 except Exception as exc:  # the hit count is an optimisation
                     log.debug("LM Warden KV: record_hits failed: %r", exc)
-            elif record_failed is not None:
+            OUTCOMES.note("load_ok" if nvme is not None else "load_failed")
+            if nvme is None and record_failed is not None:
                 try:  # the turn's tiers are then "none loaded", not unknown
                     record_failed(job, time.perf_counter() - t0)
                 except Exception as exc:
@@ -1361,6 +1872,7 @@ def _load(
                 empties += 1
                 pause = LOAD_RETRY_S if empties <= LOAD_EMPTY_RETRIES else LOAD_SLOW_RETRY_S
                 if waited + pause > job.slot_wait_s:
+                    OUTCOMES.note("load_failed_timeout")  # waited its whole slot budget
                     return None
                 waited += pause
                 sleep(pause)  # another rank's or request's window frees soon
@@ -1570,6 +2082,8 @@ def attach_store(
     model: bytes,
     rank: int,
     groups: Sequence[GroupDesc],
+    payload: str = "",
+    raw: Mapping[int, int] | None = None,
 ) -> dict[int, bytes]:
     """Register the worker's store namespaces and map the daemon's RAM file, in that order.
 
@@ -1583,9 +2097,9 @@ def attach_store(
     """
     roles = {g.gid: role_of(g) for g in groups}
     who = (owner, model, rank, roles)
-    _register_all(client, namespaces, nvme, staging, who)
+    _register_all(client, namespaces, nvme, staging, who, payload, raw)
     map_ram()
-    ids = _register_all(client, namespaces, nvme, staging, who)
+    ids = _register_all(client, namespaces, nvme, staging, who, payload, raw)
     if not same_file():
         raise SetupError("the daemon restarted during setup")
     return ids
@@ -1597,6 +2111,8 @@ def _register_all(
     nvme: bool,
     staging: bool,
     who: tuple[str, bytes, int, Mapping[int, str]],
+    payload: str = "",
+    raw: Mapping[int, int] | None = None,
 ) -> dict[int, bytes]:
     owner, model, rank, roles = who
     ids: dict[int, bytes] = {}
@@ -1614,11 +2130,183 @@ def _register_all(
             role=role,
             rank=rank,
             staging=staging,
+            **({"payload": payload} if payload else {}),
+            **({"raw_bytes": {next(iter(groups)): raw[gid]}} if payload and raw else {}),
         )
         if got != want:
             raise SetupError(f"register_ns for group {gid} failed or disagreed")
         ids[gid] = want
     return ids
+
+
+class UseGate:
+    """Lets worker threads use the mapped RAM file, and lets one thread wait them out.
+
+    A thread wraps each use of the mapping in ``with gate.use() as ok:`` and touches it
+    only when ``ok``. ``drain`` closes the gate and waits until no thread is inside, so the
+    mapping can be replaced without a copy still reading the old pages (an unmapped page
+    under a running ``cudaMemcpyAsync`` is a crash, not a miss). ``reopen`` lets threads in
+    again."""
+
+    def __init__(self) -> None:
+        self._cv = threading.Condition()
+        self._active = 0
+        self._open = True
+
+    @contextmanager
+    def use(self) -> Iterator[bool]:
+        with self._cv:
+            ok = self._open
+            if ok:
+                self._active += 1
+        try:
+            yield ok
+        finally:
+            if ok:
+                with self._cv:
+                    self._active -= 1
+                    self._cv.notify_all()
+
+    def drain(self, timeout_s: float) -> bool:
+        """Close the gate and wait up to ``timeout_s`` for the users to leave; on a timeout the
+        gate is opened again and False comes back."""
+        with self._cv:
+            self._open = False
+            if self._cv.wait_for(lambda: self._active == 0, timeout_s):
+                return True
+            self._open = True
+            return False
+
+    def reopen(self) -> None:
+        with self._cv:
+            self._open = True
+
+
+def reattach_step(
+    gate: UseGate,
+    release: Callable[[], None],
+    attach: Callable[[], None],
+    *,
+    drain_s: float = 5.0,
+) -> bool:
+    """One try at attaching again, in the order that cannot deadlock with the daemon.
+
+    The old mapping goes first, every time: wait for the copies that use it (``gate``), then
+    ``release`` it (unpin, unmap). A restarted daemon may be waiting for the room that old
+    pool holds in ``/dev/shm`` (a deleted file still counts while anyone maps it), so
+    nothing is attached to, or waited for, before it is let go. Only then ``attach``
+    (hello, which must show a pool, register, map, register). False: try again later (a
+    copy is still running, or the daemon has no pool yet); the gate is open again either
+    way, and the loads and saves meanwhile are misses and skips (the caller's ``ready`` is
+    off)."""
+    if not gate.drain(drain_s):
+        return False
+    try:
+        release()
+        attach()
+        return True
+    except Exception as exc:  # noqa: BLE001 -- the next try may work
+        log.debug("LM Warden KV attach failed: %r", exc)
+        try:
+            release()
+        except Exception:  # noqa: BLE001
+            pass
+        return False
+    finally:
+        gate.reopen()
+
+
+class Ticker:
+    """Calls ``fn()`` every ``period_s`` on a daemon thread until ``close()``; never dies of
+    an exception in ``fn``. The connector's liveness watch: a worker with no traffic
+    still notices that the daemon's RAM file went away or changed."""
+
+    def __init__(self, fn: Callable[[], None], period_s: float, name: str = "lmw-kv-watch") -> None:
+        self._fn = fn
+        self._period = period_s
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name=name, daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def close(self) -> None:
+        self._stop.set()
+        if self._thread.is_alive() and self._thread is not threading.current_thread():
+            self._thread.join(timeout=5)
+
+    def _run(self) -> None:
+        while not self._stop.wait(self._period):
+            try:
+                self._fn()
+            except Exception as exc:  # noqa: BLE001
+                log.debug("LM Warden KV watch failed: %r", exc)
+
+
+class Reattacher:
+    """Retries ``attempt()`` with back-off after ``lost()``, on a thread of its own.
+
+    ``attempt`` returns True once the worker is attached again (or no longer needs to be),
+    False or raises to be tried later. The delay doubles from ``first_s`` to ``max_s``; one
+    thread runs at a time, and a ``lost()`` that arrives while it runs is not missed."""
+
+    def __init__(
+        self,
+        attempt: Callable[[], bool],
+        *,
+        first_s: float = 1.0,
+        max_s: float = 30.0,
+        name: str = "lmw-kv-reattach",
+    ) -> None:
+        self._attempt = attempt
+        self._first_s, self._max_s, self._name = first_s, max_s, name
+        self._lock = threading.Lock()
+        self._thread: threading.Thread | None = None
+        self._pending = False
+        self._closed = threading.Event()
+        self.attempts = 0
+
+    def lost(self) -> None:
+        with self._lock:
+            if self._closed.is_set():
+                return
+            self._pending = True
+            if self._thread is not None and self._thread.is_alive():
+                return
+            self._thread = threading.Thread(target=self._run, name=self._name, daemon=True)
+            self._thread.start()
+
+    def running(self) -> bool:
+        with self._lock:
+            return self._thread is not None and self._thread.is_alive()
+
+    def close(self) -> None:
+        self._closed.set()
+        t = self._thread
+        if t is not None and t is not threading.current_thread():
+            t.join(timeout=5)
+
+    def _run(self) -> None:
+        delay = self._first_s
+        while not self._closed.is_set():
+            with self._lock:
+                self._pending = False
+            if self._closed.wait(delay):
+                return
+            self.attempts += 1
+            try:
+                ok = bool(self._attempt())
+            except Exception as exc:  # noqa: BLE001 -- never let the thread die
+                log.debug("LM Warden KV: reattach attempt failed: %r", exc)
+                ok = False
+            if ok:
+                with self._lock:
+                    if not self._pending:
+                        self._thread = None
+                        return
+                delay = self._first_s  # lost again while we were attaching
+                continue
+            delay = min(delay * 2, self._max_s)
 
 
 def hit_split(job: LoadJob, nvme: Sequence[int], block_size: int) -> tuple[int, int]:
@@ -1637,24 +2325,40 @@ def hit_split(job: LoadJob, nvme: Sequence[int], block_size: int) -> tuple[int, 
     return job.tokens - nvme_tokens, nvme_tokens
 
 
-def record_failed_load(client: Any, job: LoadJob, elapsed: float, rank: int) -> None:
+def record_failed_load(
+    client: Any, job: LoadJob, elapsed: float, rank: int, owner: str = ""
+) -> None:
     """Rank 0 records that a load failed: no tokens from either tier and the time it wasted.
 
     The request then reads "nothing loaded" (served = what the engine cached itself), not
     "unknown", and the cost model learns nothing from it (a load with no tokens is no sample).
     """
     if rank == 0:
-        client.record_hits(job.tag, 0, 0, elapsed, tenant=job.tenant)
+        client.record_hits(job.tag, 0, 0, elapsed, tenant=job.tenant, **_owner_kw(owner))
 
 
 def record_load_hits(
-    client: Any, job: LoadJob, nvme: Sequence[int], elapsed: float, block_size: int, rank: int
+    client: Any,
+    job: LoadJob,
+    nvme: Sequence[int],
+    elapsed: float,
+    block_size: int,
+    rank: int,
+    owner: str = "",
 ) -> None:
     """Rank 0 records a good load's hits for its turn, attributed to the job's tenant."""
     if rank != 0:
         return
     ram_tokens, nvme_tokens = hit_split(job, nvme, block_size)
-    client.record_hits(job.tag, ram_tokens, nvme_tokens, elapsed, tenant=job.tenant)
+    client.record_hits(
+        job.tag, ram_tokens, nvme_tokens, elapsed, tenant=job.tenant, **_owner_kw(owner)
+    )
+
+
+def _owner_kw(owner: str) -> dict[str, str]:
+    """``owner=`` for a calibration call (minor 13) only when there is one: the load then
+    teaches that model's cost line, not the shared one."""
+    return {"owner": owner} if owner else {}
 
 
 def run_saves(
@@ -1686,11 +2390,13 @@ def run_saves(
             {
                 "ns": ns_ids[s.gid], "key": s.key, "parent": s.parent, "scope": s.scope,
                 "tenant": s.tenant, "scope_tag": s.scope_tag, "depth": s.depth,
+                **({"spec": True} if s.spec else {}),
             }
             for s in saves
         ]  # fmt: skip
         got = client.begin_saves(blocks)  # type: ignore[attr-defined]
         if got is None:  # the call failed: the daemon holds nothing of this step
+            OUTCOMES.note("save_failed")
             return 0
         for s, offs in zip(saves, got, strict=True):
             if offs is None:
@@ -1706,6 +2412,7 @@ def run_saves(
             raise RuntimeError("the daemon's RAM file was replaced")
     except Exception as exc:  # fail open
         log.warning("KV save failed, dropped: %s", exc)
+        OUTCOMES.note("save_failed")
         if pending or refused:
             client.abort_saves(pending + refused)  # type: ignore[attr-defined]
         return 0
@@ -1714,6 +2421,119 @@ def run_saves(
     if not pending:
         return 0
     return len(pending) if client.commit_saves(pending) else 0  # type: ignore[attr-defined]
+
+
+# ---- direct saves: GPU -> the daemon's slot, with no staging buffer in between ---------
+
+
+class SaveCancelled(Exception):
+    """A direct save was given up (the next step needed its GPU blocks); nothing is stored."""
+
+
+class DirectSave:
+    """One step's saves, written from the GPU straight into the slots ``begin_saves`` hands out.
+
+    The staged path copies GPU -> a pinned staging buffer on the step's critical path, and
+    then the save thread copies that buffer into each slot. Here the engine only records an
+    event after the forward pass and hands the step to the save thread, which asks the
+    daemon for the slots and then enqueues the GPU -> slot copies itself. That makes the
+    copies' enqueueing asynchronous to the step, so the next step must not start its kernels
+    (which may reuse a block the copies still read) before they are enqueued:
+    ``DirectSaves.settle`` is that barrier."""
+
+    def __init__(self, saves: list[SaveEntry], fwd: Any) -> None:
+        self.saves = saves
+        self.fwd = fwd  # the step's "forward done" event, waited on by the save stream
+        self.lock = threading.Lock()  # held while a copy is enqueued, and by ``cancel``
+        self.cancelled = False
+        self.copied = 0
+        self.fwd_waited = False
+        self.done: Any = None  # an event after the last copy enqueued
+        self.enqueued = threading.Event()  # set once nothing more will be enqueued
+
+
+class DirectSaves:
+    """The direct-save jobs in flight, and the barrier the next step waits on."""
+
+    def __init__(self, wait_s: float = 5.0) -> None:
+        self._lock = threading.Lock()
+        self._open: list[DirectSave] = []
+        self._last_done: Any = None
+        self._wait_s = wait_s
+        self.cancelled_jobs = 0
+
+    def submit(self, job: DirectSave) -> None:
+        with self._lock:
+            self._open.append(job)
+
+    def finish(self, job: DirectSave) -> None:
+        """The job will enqueue nothing more (it ran, failed or was cancelled)."""
+        with self._lock:
+            if job in self._open:
+                self._open.remove(job)
+            if job.done is not None:
+                self._last_done = job.done
+        job.enqueued.set()
+
+    def settle(self, record: Callable[[], Any]) -> Any:
+        """Before a step's kernels: wait (up to ``wait_s``) for every job to have enqueued its
+        copies, and cancel the ones that did not make it (their copies are refused from then on,
+        and the save is aborted); returns the event the step's stream must wait on, covering every
+        copy enqueued so far, or None. ``record()`` makes such an event on the save stream. A
+        cancelled save is only a future cache miss; a step that overwrote a block still being
+        read would be wrong output."""
+        with self._lock:
+            jobs = list(self._open)
+        end = time.monotonic() + self._wait_s
+        late = [j for j in jobs if not j.enqueued.wait(max(0.0, end - time.monotonic()))]
+        ev: Any = None
+        for j in late:
+            with j.lock:  # no copy is being enqueued; none will be after this
+                j.cancelled = True
+                if j.copied:
+                    ev = record()
+            self.cancelled_jobs += 1
+        with self._lock:
+            return ev if ev is not None else self._last_done
+
+
+def run_direct_save(
+    client: _WorkerClient,
+    job: DirectSave,
+    ns_ids: Mapping[int, bytes],
+    names: Mapping[int, str],
+    sizes: Mapping[int, int],
+    limit: int,
+    copy_one: Callable[[DirectSave, int, Any, int], None],
+    flush: Callable[[DirectSave], None],
+    record: Callable[[], Any],
+    wait_done: Callable[[Any], None],
+    same_file: Callable[[], bool],
+) -> int:
+    """``run_saves`` for a ``DirectSave``: begin the step's saves, enqueue each block's GPU -> slot
+    copy (``copy_one``, called with the job lock held; ``flush`` issues what it queued), wait for
+    them (``wait_done`` on the event ``record`` makes), then commit. The same failure behaviour:
+    a failed or cancelled copy, or a replaced RAM file, aborts every slot begun. Returns blocks
+    committed. The caller calls ``DirectSaves.finish`` afterwards, whatever happened here."""
+
+    def copy(gid: int, block_id: Any, off: int) -> None:
+        with job.lock:
+            if job.cancelled:
+                raise SaveCancelled("the step moved on")
+            copy_one(job, gid, block_id, off)
+            job.copied += 1
+
+    def sync() -> None:
+        with job.lock:
+            if job.cancelled:
+                raise SaveCancelled("the step moved on")
+            flush(job)
+            job.done = record()
+        wait_done(job.done)  # outside the lock: the next step may cancel meanwhile
+
+    n = run_saves(client, job.saves, ns_ids, names, sizes, limit, copy, sync, same_file)
+    # A job that began no slot (all stored) has copied nothing: nothing for a step to wait for.
+    return n
 
 
 def _run_saves_each(

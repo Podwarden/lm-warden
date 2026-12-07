@@ -5,7 +5,7 @@ Choosing a model for your cards means choosing a quantisation, an engine (vLLM o
 ## Set it up in three steps
 
 1. **Install LM Warden** on the GPU host (see [INSTALL.md](INSTALL.md)) and finish the setup wizard.
-2. **Issue an admin token** in Settings → Access Tokens, with an expiry of 30 days. Export it as `VW_ADMIN_TOKEN`, and the warden's address as `W`, in the shell your agent uses.
+2. **Issue an admin token** in Settings → Access & security, with an expiry of 30 days. Export it as `VW_ADMIN_TOKEN`, and the warden's address as `W`, in the shell your agent uses.
 3. **Start your agent**: Claude Code, Codex CLI or another one that can run shell commands. It can use a hosted model for this job; the model it is tuning is the one on your cards.
 
 ## What the agent uses
@@ -67,7 +67,7 @@ Write the results to ./model-comparison.md with a recommendation, and leave the 
 - An admin token has full admin rights over the warden: models, keys and settings. There are no narrower scopes yet. Give it a short expiry.
 - A stress run deliberately crashes an engine to find its limit. Run these prompts on a warden nobody else depends on.
 - Downloads are large. The prompts ask the agent to check fit before pulling, but watch your disk.
-- Revoke the admin token in Settings → Access Tokens when the job is done.
+- Revoke the admin token in Settings → Access & security when the job is done.
 
 ## Related
 

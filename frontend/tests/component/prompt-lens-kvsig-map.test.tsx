@@ -179,7 +179,7 @@ describe('key scope isolation (G-R11)', () => {
   it('no internal names render in either scope', () => {
     for (const scope of ['key', 'admin'] as const) {
       const { container, unmount } = render(<Block r={withOtherKey} scope={scope} />);
-      expect(container.textContent).not.toMatch(/cobs2|loose\/1|god[ -]?mode/i);
+      expect(container.textContent).not.toMatch(/loose\/1|god[ -]?mode/i);
       unmount();
     }
   });

@@ -5,8 +5,9 @@ import {
   RUNTIME_NETWORKING_KEYS,
   RUNTIME_ANALYTICS_KEYS,
   RUNTIME_UPDATE_KEYS,
-  RUNTIME_SESSIONS_KEYS,
-  RUNTIME_MAINTENANCE_KEYS,
+  RUNTIME_ACCESS_KEYS,
+  RUNTIME_MODELS_KEYS,
+  RUNTIME_PRIVACY_KEYS,
 } from '@/lib/settings-hints';
 
 // ---------------------------------------------------------------------------
@@ -35,8 +36,9 @@ describe('settings tab membership — RUNTIME_*_KEYS partition RUNTIME_HINTS', (
     ...RUNTIME_NETWORKING_KEYS,
     ...RUNTIME_ANALYTICS_KEYS,
     ...RUNTIME_UPDATE_KEYS,
-    ...RUNTIME_SESSIONS_KEYS,
-    ...RUNTIME_MAINTENANCE_KEYS,
+    ...RUNTIME_ACCESS_KEYS,
+    ...RUNTIME_MODELS_KEYS,
+    ...RUNTIME_PRIVACY_KEYS,
   ];
 
   it('every RUNTIME_HINTS key appears in exactly one tab array', () => {

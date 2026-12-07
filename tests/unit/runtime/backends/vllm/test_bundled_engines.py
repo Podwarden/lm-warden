@@ -54,11 +54,11 @@ def test_lists_only_dirs_with_executable_vllm(engines_root):
 
 
 def test_bin_path_for_present_engine(engines_root):
-    _make_engine(engines_root, "0.34.0rc1.dev1202-pr69165")
+    _make_engine(engines_root, "0.34.1rc1.dev248-g8c102bebd")
 
-    bin_path = engines.bundled_engine_bin("0.34.0rc1.dev1202-pr69165")
+    bin_path = engines.bundled_engine_bin("0.34.1rc1.dev248-g8c102bebd")
 
-    assert bin_path == engines_root / "0.34.0rc1.dev1202-pr69165" / "bin" / "vllm"
+    assert bin_path == engines_root / "0.34.1rc1.dev248-g8c102bebd" / "bin" / "vllm"
 
 
 def test_missing_root_lists_nothing(engines_root):
@@ -82,7 +82,7 @@ def test_bad_version_ids_are_refused(bad):
 
 @pytest.mark.parametrize(
     "good",
-    ["0.34.0rc1.dev1202-pr69165", "0.20.0", "1.0.0+build.42", "a", "x" * 64],
+    ["0.34.1rc1.dev248-g8c102bebd", "0.20.0", "1.0.0+build.42", "a", "x" * 64],
 )
 def test_good_version_ids_are_accepted(good):
     assert engines.validate_version_id(good) == good

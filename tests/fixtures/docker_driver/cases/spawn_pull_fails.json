@@ -1,0 +1,41 @@
+{
+  "spec": {
+    "model_id": "m1",
+    "model_arg": "Qwen/Qwen3-0.6B",
+    "argv": [
+      "vllm",
+      "serve",
+      "Qwen/Qwen3-0.6B",
+      "--host",
+      "0.0.0.0",
+      "--port",
+      "8001",
+      "--served-model-name",
+      "m1"
+    ],
+    "env": {
+      "HF_HUB_CACHE": "/root/.cache/huggingface/hub",
+      "CUDA_VISIBLE_DEVICES": "0",
+      "VLLM_USE_V1": "1"
+    },
+    "port": 8001,
+    "image": null,
+    "gpu_indices": [
+      0
+    ],
+    "backend": "vllm"
+  },
+  "driver_env": {},
+  "daemon": {
+    "images": [],
+    "fail": {
+      "image_create": {
+        "status": 404,
+        "message": "pull access denied for vllm/vllm-openai, repository does not exist or may require 'docker login': denied: requested access to the resource is denied"
+      }
+    }
+  },
+  "steps": [
+    "spawn"
+  ]
+}

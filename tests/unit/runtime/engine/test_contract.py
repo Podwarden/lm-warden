@@ -36,3 +36,23 @@ def test_engine_spec_carries_the_backend_name():
     behaviour change -- it only makes the information available."""
     spec = EngineSpec(model_id="m", model_arg="x", argv=["vllm", "serve"], env={}, port=1)
     assert spec.backend == "vllm"
+
+
+def test_drivers_satisfy_the_engine_driver_protocol(tmp_path):
+    """Every driver the app can select has the protocol's members, and so do
+    the handles the subprocess drivers return."""
+    from app.runtime.engine.lmw_driver import LmwDockerDriver, LmwHandle, LmwSubprocessDriver
+    from app.runtime.engine.local_subprocess import LocalSubprocessDriver
+
+    for drv in (
+        LocalSubprocessDriver(log_dir=str(tmp_path)),
+        LmwSubprocessDriver(log_dir=str(tmp_path)),
+    ):
+        assert isinstance(drv, EngineDriver), type(drv).__name__
+        assert drv.supports_engine_image is False
+    docker = LmwDockerDriver(image="img:tag", log_dir=str(tmp_path))
+    assert isinstance(docker, EngineDriver)
+    assert docker.supports_engine_image is True
+    assert isinstance(LmwHandle(run_id="r", pid=1), EngineHandle)
+    # A docker run whose container never published its host pid.
+    assert isinstance(LmwHandle(run_id="r", pid=None), EngineHandle)

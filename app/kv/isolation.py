@@ -44,8 +44,8 @@ def tag_for(network_key: bytes) -> TagFor:
 def tag_for_state(app_state: Any) -> TagFor | None:
     """``tag_for`` under the app's network key, or None when there is none (or no
     ``lmw_kv`` package): the change then records no retired tag (fail open)."""
-    key_obj = getattr(app_state, "cobs2_key", None)
-    nk = getattr(key_obj, "key", None) if key_obj is not None else None
+    key_obj = getattr(app_state, "kvsig_key", None)
+    nk = getattr(key_obj, "secret", None) if key_obj is not None else None
     if not isinstance(nk, bytes):  # the proxy logs the missing key once
         return None
     try:

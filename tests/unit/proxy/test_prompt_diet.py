@@ -125,7 +125,7 @@ def test_forward_cuts_per_the_keys_diet_and_records_what_it_cut(tmp_data_dir, cl
 
     def _row():
         with sqlite3.connect(db_path) as db:
-            return db.execute("SELECT prompt_diet, cobs2_shape FROM request_history").fetchone()
+            return db.execute("SELECT prompt_diet, kvsig_shape FROM request_history").fetchone()
 
     diet, shape = wait_until(_row, what="history row")
     assert json.loads(diet) == {
@@ -151,7 +151,7 @@ def test_diet_failure_fails_open(tmp_data_dir, client, monkeypatch):
     def _boom(*a, **k):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr("app.proxy.routes.apply_diet", _boom)
+    monkeypatch.setattr("app.proxy.shaping.apply_diet", _boom)
     r, send = _go(client, _chat())
     assert r.status_code == 200 and len(json.loads(_sent(send))["tools"]) == 4
 

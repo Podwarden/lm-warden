@@ -128,7 +128,7 @@ Optional:
 | `VW_KV_LIVE_DAEMON_ALIVE_CMD` | none | exits 0 while a store daemon runs, for example `pgrep -f '[l]mw_kv[.]daemon'`. Without it G8 skips |
 | `VW_KV_LIVE_API_LOG_CMD` | none | prints the api log (G7c), for example `cat /data/logs/api-stdout.log` when the api's output is tee'd there |
 | `VW_KV_LIVE_SEGMENTS_CMD` | none | prints `<path> <size>` per segment file, for example `find /kv -name '*.seg' -printf '%p %s\n'`. Without it G12 skips |
-| `VW_KV_LIVE_NETWORK_KEY_FILE` | none | the cobs2 network key file (`/data/cobs2_network_key`), read only, for G7 and G7c |
+| `VW_KV_LIVE_NETWORK_KEY_FILE` | none | the kvsig network key file (`/data/kvsig_network_key`), read only, for G7 and G7c |
 | `VW_KV_LIVE_DB_PATH` | none | the database (`/data/vllm-warden.db`), opened read-only for the keys' tenant ids and epochs. Without these two G7c skips and G7 sends a random `lmw1:` value |
 | `VW_KV_LIVE_LOG_DIR` | none | the engine log directory (`/data/logs`): G7c reads every log file in it whole. Without it G7c reads `VW_KV_LIVE_LOG_CMD`'s lines written during the run |
 | `VW_KV_LIVE_CAPTURE_DIR` | none | the capture directory (`/data/capture`), grepped by G7c besides the capture API |

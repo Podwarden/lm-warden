@@ -78,7 +78,7 @@ from app.chat2.context import ContextState, derive_context
 from app.chat2.errors import api_error
 from app.chat2.events import StreamState, frame, normalize
 from app.chat2.history import PRESENT_OPTIONS_TOOL, build_messages
-from app.chat2.identity import current_user_id
+from app.chat2.identity import chat_token_id, current_user_id
 from app.chat2.ids import new_id
 from app.chat2.ledger import LedgerRepo, Usage
 from app.chat2.limits import ALLOWED_IMAGE_MIMES, MAX_IMAGES_PER_MESSAGE
@@ -93,6 +93,7 @@ from app.chat2.titles import (
 )
 from app.db.database import open_db
 from app.db.repos.tokens import TokenRepo
+from app.proxy.auth import chat_as_headers
 from app.utils.sse import sse_headers
 
 logger = logging.getLogger(__name__)
@@ -344,7 +345,13 @@ async def _turn_locked(
                 if m.role == "tool" and any(p.get("callId") in answered for p in m.parts):
                     raise api_error(409, "duplicate_tool_result", "tool call already answered")
 
-        secret = await _ensure_playground_secret(request)
+        # A key holder's turn runs on their own key; an admin's on the playground key.
+        key_id = chat_token_id(request)
+        if key_id is not None:
+            upstream_auth = chat_as_headers(request.app.state, key_id)
+        else:
+            secret = await _ensure_playground_secret(request)
+            upstream_auth = {"Authorization": f"Bearer {secret.plaintext}"}
 
         # --- persist the incoming turn --------------------------------------
         persisted: list[dict[str, Any]] = []
@@ -486,7 +493,7 @@ async def _turn_locked(
     user_text = "".join(p.text for p in (body.user_parts or []))
     upstream_url = f"http://127.0.0.1:{settings.bind_port}/v1/chat/completions"
     upstream_headers = {
-        "Authorization": f"Bearer {secret.plaintext}",
+        **upstream_auth,
         "Content-Type": "application/json",
         "Accept": "text/event-stream",
     }
@@ -523,7 +530,7 @@ async def _turn_locked(
             upstream_url=upstream_url,
             upstream_headers=upstream_headers,
             content=content,
-            secret_plaintext=secret.plaintext,
+            upstream_auth=upstream_auth,
         )
     )
     # Guarded: registered for logout / revoke and an admin token re-checked
@@ -559,7 +566,7 @@ async def _run_turn(
     upstream_url: str,
     upstream_headers: dict[str, str],
     content: bytes,
-    secret_plaintext: str,
+    upstream_auth: dict[str, str],
 ) -> None:
     """The detached runner: the whole former response generator, appending to
     the live-turn registry instead of yielding to one HTTP response.
@@ -706,7 +713,7 @@ async def _run_turn(
                     chat_id,
                     chat_model,
                     done_state.context_text,
-                    secret_plaintext,
+                    upstream_auth,
                     first=done_state.user_turns == 1,
                 )
             )
@@ -887,7 +894,7 @@ async def _llm_title(
     chat_id: str,
     model: str,  # noqa: ANN401
     context_text: str,
-    bearer: str,
+    upstream_auth: dict[str, str],
     *,
     first: bool = False,
 ) -> None:
@@ -901,7 +908,7 @@ async def _llm_title(
             r = await c.post(
                 f"http://127.0.0.1:{settings.bind_port}/v1/chat/completions",
                 json=payload,
-                headers={"Authorization": f"Bearer {bearer}"},
+                headers=upstream_auth,
             )
         if r.status_code != 200:
             return None

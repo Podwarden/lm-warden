@@ -231,3 +231,65 @@ def test_read_record_into_checks_the_crc_before_the_tag(
     monkeypatch.setattr(format_, "AESGCM", Spy)
     assert _into(tmp_path, loc, KEY, _k(1), "full") is None
     assert calls == []
+
+
+def _many(
+    tmp_path: Path, locs: list[Location], keys: list[bytes], groups: list[str], size: int = 128
+):
+    from lmw_kv.format import ReadBuffer, read_records_into
+
+    outs = [bytearray(size) for _ in locs]
+    items = [
+        (loc, k, g, memoryview(o)) for loc, k, g, o in zip(locs, keys, groups, outs, strict=True)
+    ]
+    got = read_records_into(tmp_path, items, KEY, ReadBuffer())
+    return [None if n is None else bytes(o[:n]) for n, o in zip(got, outs, strict=True)]
+
+
+def test_read_records_into_reads_a_blocks_adjacent_records_in_one_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A block's records lie back to back: one header read and one data read for all."""
+    w = SegmentWriter(tmp_path, NS_A, KEY)
+    groups = ["full", "swa0", "swa1", "swa2"]
+    payloads = [bytes([i]) * (20 + 30 * i) for i in range(4)]
+    locs = [w.append(_k(1), g, p) for g, p in zip(groups, payloads, strict=True)]
+    w.close()
+    reads: list[int] = []
+    real = os.preadv
+    monkeypatch.setattr(
+        os, "preadv", lambda fd, bufs, off: reads.append(off) or real(fd, bufs, off)
+    )
+    assert _many(tmp_path, locs, [_k(1)] * 4, groups) == payloads
+    assert reads == [locs[0].offset]
+
+
+def test_read_records_into_matches_read_record_across_segments_and_out_of_order(
+    tmp_path: Path,
+) -> None:
+    w = SegmentWriter(tmp_path, NS_A, KEY, segment_bytes=300)
+    payloads = [bytes([i]) * 100 for i in range(1, 6)]
+    locs = [w.append(_k(i), "full", p) for i, p in enumerate(payloads, start=1)]
+    w.close()
+    assert len({loc.segment for loc in locs}) > 1
+    order = [3, 0, 4, 1, 2]
+    got = _many(tmp_path, [locs[i] for i in order], [_k(i + 1) for i in order], ["full"] * 5)
+    assert got == [payloads[i] for i in order]
+
+
+def test_read_records_into_misses_only_the_damaged_or_mismatched_record(tmp_path: Path) -> None:
+    w = SegmentWriter(tmp_path, NS_A, KEY)
+    locs = [w.append(_k(i), "full", bytes([i]) * 40) for i in range(1, 5)]
+    w.close()
+    seg = tmp_path / "000001.seg"
+    b = bytearray(seg.read_bytes())
+    b[locs[1].offset + locs[1].length - 30] ^= 0x01  # record 2's ciphertext
+    seg.write_bytes(bytes(b))
+    keys = [_k(1), _k(2), _k(9), _k(4)]  # record 3 asked under the wrong block key
+    got = _many(tmp_path, locs, keys, ["full"] * 4)
+    assert got == [bytes([1]) * 40, None, None, bytes([4]) * 40]
+    missing = Location(99, locs[0].offset, locs[0].length)  # no such segment file
+    assert _many(tmp_path, [missing, locs[0]], [_k(1), _k(1)], ["full", "full"]) == [
+        None,
+        bytes([1]) * 40,
+    ]

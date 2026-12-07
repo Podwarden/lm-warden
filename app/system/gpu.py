@@ -1,13 +1,15 @@
 import asyncio
 import contextlib
+import dataclasses
 import logging
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 from app.models.capacity import UnifiedCapacity
+from app.system import lmw_internal
 
 logger = logging.getLogger(__name__)
 
@@ -903,7 +905,7 @@ def _record_primary_probe(state: GpuProbeState, error: str | None) -> None:
     elif state == "absent":
         logger.info("GPU telemetry absent: %s (CPU-only host?)", error)
     elif state == "ok" and previous in ("failing", "absent"):
-        logger.warning("GPU telemetry restored: nvidia-smi is answering again")
+        logger.warning("GPU telemetry restored: the GPU probe is answering again")
 
 
 def _first_line(*streams: bytes) -> str:
@@ -1025,6 +1027,11 @@ async def _apple_capacity() -> UnifiedCapacity:
     device ceiling comes from the pyobjc Metal probe. Any unreadable probe is
     None and ``UnifiedCapacity`` resolves it fail closed.
     """
+    if lmw_internal.enabled():
+        try:
+            return await lmw_internal.call("apple/capacity", parse=capacity_from_json)
+        except lmw_internal.Unavailable:
+            return UnifiedCapacity(memsize=None)  # budget 0: fail closed
     from app.system.apple.capacity_sysctl import (
         CAPACITY_SYSCTL_CMDS,
         parse_sysctl_uint,
@@ -1061,7 +1068,15 @@ async def query_gpus() -> list[GpuInfo]:
     ``sys.platform``: on the linux profile this runs nvidia-smi and returns
     [] if it is unavailable (byte-identical to before profiles existed); on
     the apple profile it runs ioreg AGXAccelerator and returns gpu_apple's
-    parse, or [] if the probe failed or saw no object."""
+    parse, or [] if the probe failed or saw no object.
+
+    Behind ``lmw`` (``VW_BEHIND_LMW=1``) the reading is ``lmw``'s
+    (``gpu/gpus``), and [] when it does not answer."""
+    if lmw_internal.enabled():
+        try:
+            return await lmw_internal.call("gpu/gpus", parse=gpu_infos_from_json)
+        except lmw_internal.Unavailable:
+            return []
     from app import platform_profile
     from app.system import gpu_apple
 
@@ -1070,6 +1085,22 @@ async def query_gpus() -> list[GpuInfo]:
         if out is None:
             return []
         return gpu_apple.parse_ioreg_agx_info(out, budget_mib=await _apple_budget_mib())
+    from app.system import gpu_nvml
+
+    raw = await gpu_nvml.snapshot()
+    if raw is not None:
+        _record_primary_probe("ok", None)
+        return [
+            GpuInfo(
+                index=g.index,
+                name=g.name,
+                memory_total_mib=g.memory_total_mib,
+                memory_used_mib=g.memory_used_mib,
+                utilization_pct=g.utilization_pct,
+                power_w=g.power_w,
+            )
+            for g in _gpus_from_nvml(raw)
+        ]
     stdout = await _run_nvidia_smi(NVIDIA_SMI_CMD)
     if stdout is None:
         return []
@@ -1100,9 +1131,11 @@ class _StaticFactsCache:
         *,
         ttl: float = STATIC_FACTS_TTL_SECONDS,
         clock: Callable[[], float] = time.monotonic,
+        probe: Callable[[], Awaitable[StaticGpuFacts]] | None = None,
     ) -> None:
         self._ttl = ttl
         self._clock = clock
+        self._probe = probe
         self._cached: StaticGpuFacts | None = None
         self._cached_at: float = -1e9
 
@@ -1114,7 +1147,7 @@ class _StaticFactsCache:
         now = self._clock()
         if self._cached is not None and (now - self._cached_at) < self._ttl:
             return self._cached
-        facts = await _probe_static_facts()
+        facts = await (self._probe or _probe_static_facts)()
         self._cached = facts
         self._cached_at = now
         return facts
@@ -1140,6 +1173,30 @@ async def _probe_static_facts() -> StaticGpuFacts:
 
 
 _static_facts_cache = _StaticFactsCache()
+
+
+async def _probe_pcie_caps() -> StaticGpuFacts:
+    """The one fact NVML does not export: ``pcie.link.gen.hostmax``, the
+    host side's PCIe ceiling. It is not derivable from the others (a card
+    and host that can both do Gen 4 can still negotiate Gen 3), so the NVML
+    path keeps this single nvidia-smi query, on the same 60 s cache."""
+    out = await _run_nvidia_smi(NVIDIA_SMI_PCIE_CAPS_CMD)
+    return StaticGpuFacts(pcie_caps=parse_pcie_caps_csv(out) if out is not None else {})
+
+
+_pcie_caps_cache = _StaticFactsCache(probe=_probe_pcie_caps)
+
+
+async def _probe_nvlink_speed() -> StaticGpuFacts:
+    """NVLink link speed (``link_speed_gbs``), which the NVML state call does
+    not carry: ``nvidia-smi nvlink -s``, the same parser as before. The NVML
+    path asks for it only when a card has an active link, so a box without
+    NVLink bridges never runs it."""
+    out = await _run_nvidia_smi(NVIDIA_SMI_NVLINK_CMD)
+    return StaticGpuFacts(nvlink=parse_nvlink_status(out) if out is not None else {})
+
+
+_nvlink_speed_cache = _StaticFactsCache(probe=_probe_nvlink_speed)
 
 
 class _ThrottleProbe:
@@ -1174,7 +1231,10 @@ def reset_static_facts_cache() -> None:
     """Test hook: forget the cached nvlink/thermal probes and the throttle
     spelling."""
     _static_facts_cache.reset()
+    _pcie_caps_cache.reset()
+    _nvlink_speed_cache.reset()
     _throttle_probe.reset()
+    _nvml_no_util_warned.clear()
 
 
 def merge_static_facts(gpus: list[GpuLive], facts: StaticGpuFacts) -> None:
@@ -1192,6 +1252,129 @@ def merge_static_facts(gpus: list[GpuLive], facts: StaticGpuFacts) -> None:
             g.pcie_gen_host_max = caps.host_max_gen
 
 
+# Cards already warned about for having no utilization counter: the probe runs
+# every few seconds, and one line per probe is noise (~1,300 lines an hour).
+_nvml_no_util_warned: set[int] = set()
+
+
+def _gpus_from_nvml(raw: dict[str, Any]) -> list[GpuLive]:
+    """``lmw_gpu.snapshot()["gpus"]`` -> GpuLive rows. Same row contract as
+    the CSV parser: identity, memory and utilization are required (a row
+    without them is skipped, as an "[N/A]" utilization is there; the warning
+    is logged once per card); every other field is None when NVML did not
+    report it."""
+    out: list[GpuLive] = []
+    for g in raw.get("gpus") or []:
+        if g.get("utilization_pct") is None:
+            idx = int(g.get("index", -1))
+            if idx not in _nvml_no_util_warned:
+                _nvml_no_util_warned.add(idx)
+                logger.warning("NVML: GPU %s reports no utilization; it is left out", idx)
+            continue
+        nvlink = g.get("nvlink")
+        throttle = g.get("throttle")
+        out.append(
+            GpuLive(
+                index=int(g["index"]),
+                uuid=g["uuid"],
+                name=g["name"],
+                memory_total_mib=int(g["memory_total_mib"]),
+                memory_used_mib=int(g["memory_used_mib"]),
+                memory_free_mib=int(g["memory_free_mib"]),
+                utilization_pct=int(g["utilization_pct"]),
+                compute_cap=g.get("compute_cap"),
+                bus_id=g.get("bus_id"),
+                temperature_c=g.get("temperature_c"),
+                fan_pct=g.get("fan_pct"),
+                power_w=g.get("power_w"),
+                power_limit_w=g.get("power_limit_w"),
+                ecc_enabled=g.get("ecc_enabled"),
+                pstate=g.get("pstate"),
+                sm_clock_mhz=g.get("sm_clock_mhz"),
+                sm_clock_max_mhz=g.get("sm_clock_max_mhz"),
+                mem_clock_mhz=g.get("mem_clock_mhz"),
+                mem_clock_max_mhz=g.get("mem_clock_max_mhz"),
+                pcie_gen_current=g.get("pcie_gen_current"),
+                pcie_gen_max=g.get("pcie_gen_max"),
+                pcie_width_current=g.get("pcie_width_current"),
+                pcie_width_max=g.get("pcie_width_max"),
+                pcie_gen_gpu_max=g.get("pcie_gen_gpu_max"),
+                temp_slowdown_c=g.get("temp_slowdown_c"),
+                temp_shutdown_c=g.get("temp_shutdown_c"),
+                temp_max_operating_c=g.get("temp_max_operating_c"),
+                # NVML has no per-link speed in the state call; None renders
+                # as "not reported", never as 0 GB/s.
+                nvlink=NvlinkStatus(
+                    state=nvlink["state"],
+                    active_links=int(nvlink["active_links"]),
+                    total_links=int(nvlink["total_links"]),
+                )
+                if nvlink is not None
+                else None,
+                throttle=ThrottleReasons(**throttle) if throttle is not None else None,
+            )
+        )
+    return out
+
+
+def _apps_from_nvml(raw: dict[str, Any]) -> list[GpuComputeApp]:
+    return [
+        GpuComputeApp(
+            pid=int(a["pid"]),
+            gpu_uuid=a["gpu_uuid"],
+            process_name=a["process_name"],
+            memory_mib=int(a["memory_mib"]),
+        )
+        for a in raw.get("apps") or []
+    ]
+
+
+def _topology_from_nvml(raw: dict[str, Any], listed: set[int] | None = None) -> GpuTopology | None:
+    """The matrix over the cards in ``listed`` (default: all): a card left out
+    of the GPU list is left out of the matrix too, rows and columns."""
+    t = raw.get("topology")
+    if t is None:
+        return None
+    indices = [int(i) for i in t["indices"]]
+    keep = [k for k, i in enumerate(indices) if listed is None or i in listed]
+    if not keep:
+        return None
+    return GpuTopology(
+        indices=[indices[k] for k in keep],
+        matrix=[[t["matrix"][r][c] for c in keep] for r in keep],
+    )
+
+
+async def _nvml_snapshot() -> GpuSnapshot | None:
+    """The NVML reading as a GpuSnapshot, or None to use nvidia-smi."""
+    from app.system import gpu_nvml
+
+    raw = await gpu_nvml.snapshot()
+    if raw is None:
+        return None
+    _record_primary_probe("ok", None)
+    gpus = _gpus_from_nvml(raw)
+    caps = (await _pcie_caps_cache.get()).pcie_caps
+    for g in gpus:
+        c = caps.get(g.index)
+        if c is not None:
+            g.pcie_gen_host_max = c.host_max_gen
+            if g.pcie_gen_gpu_max is None:
+                g.pcie_gen_gpu_max = c.gpu_max_gen
+    if any(g.nvlink is not None and g.nvlink.state == "active" for g in gpus):
+        speeds = (await _nvlink_speed_cache.get()).nvlink
+        for g in gpus:
+            smi = speeds.get(g.index)
+            if g.nvlink is not None and g.nvlink.state == "active" and smi is not None:
+                g.nvlink.link_speed_gbs = smi.link_speed_gbs
+    return GpuSnapshot(
+        gpus=gpus,
+        apps=_apps_from_nvml(raw),
+        probe_error=None,
+        topology=_topology_from_nvml(raw, {g.index for g in gpus}),
+    )
+
+
 async def query_gpu_snapshot() -> GpuSnapshot:
     """Live probe: per-GPU stats + telemetry + compute holders.
 
@@ -1199,7 +1382,18 @@ async def query_gpu_snapshot() -> GpuSnapshot:
     a populated `probe_error` so the API can surface the cause without 500'ing.
     The static nvlink/thermal facts come from a 60 s cache and are merged onto
     each row; when their probes failed the rows simply keep None there.
+
+    Behind ``lmw`` (``VW_BEHIND_LMW=1``) the snapshot is ``lmw``'s
+    (``gpu/snapshot``); when it does not answer, the snapshot is empty with
+    ``probe_error`` "GPU probe unavailable: <reason>".
     """
+    if lmw_internal.enabled():
+        try:
+            return await lmw_internal.call("gpu/snapshot", parse=snapshot_from_json)
+        except lmw_internal.Unavailable as e:
+            return GpuSnapshot(
+                gpus=[], apps=[], probe_error=f"GPU probe unavailable: {e.reason}", topology=None
+            )
     # Apple dispatch: ioreg AGXAccelerator gives the per-GPU readings; there is
     # no per-process GPU attribution on Apple (s8), so apps is always [].
     # Dispatches on the PROFILE, never sys.platform (Metal design s8).
@@ -1213,6 +1407,9 @@ async def query_gpu_snapshot() -> GpuSnapshot:
         gpus = gpu_apple.parse_ioreg_agx(out, budget_mib=await _apple_budget_mib())
         return GpuSnapshot(gpus=gpus, apps=[], probe_error=None, topology=None)
 
+    nvml = await _nvml_snapshot()
+    if nvml is not None:
+        return nvml
     live_out = await _run_nvidia_smi(NVIDIA_SMI_LIVE_CMD)
     if live_out is None:
         # The reason nvidia-smi gave (#255), e.g. "nvidia-smi exit 255: Failed
@@ -1232,3 +1429,60 @@ async def query_gpu_snapshot() -> GpuSnapshot:
     for g in gpus:
         g.throttle = throttle.get(g.index)
     return GpuSnapshot(gpus=gpus, apps=apps, probe_error=None, topology=facts.topology)
+
+
+# ---- rebuilding lmw's answers ----------------------------------------------
+# lmw's internal API answers with ``dataclasses.asdict`` of these values
+# (lmw/src/gpu/types.rs keeps the field names). The rebuilders accept exactly
+# those fields: an unknown or missing one raises, which the client reports as
+# a bad response.
+
+
+def _exact_fields(cls: type, raw: Any) -> dict[str, Any]:
+    """``raw`` when it is a dict with exactly ``cls``'s dataclass fields."""
+    names = {f.name for f in dataclasses.fields(cls)}
+    if not isinstance(raw, dict) or set(raw) != names:
+        raise ValueError(f"not a {cls.__name__}")
+    return dict(raw)
+
+
+def _gpu_live_from_json(raw: Any) -> GpuLive:
+    fields = _exact_fields(GpuLive, raw)
+    nvlink = fields.pop("nvlink")
+    throttle = fields.pop("throttle")
+    return GpuLive(
+        **fields,
+        nvlink=NvlinkStatus(**_exact_fields(NvlinkStatus, nvlink)) if nvlink is not None else None,
+        throttle=(
+            ThrottleReasons(**_exact_fields(ThrottleReasons, throttle))
+            if throttle is not None
+            else None
+        ),
+    )
+
+
+def snapshot_from_json(raw: Any) -> GpuSnapshot:
+    """``asdict(GpuSnapshot)`` back into a GpuSnapshot."""
+    fields = _exact_fields(GpuSnapshot, raw)
+    topology = fields["topology"]
+    return GpuSnapshot(
+        gpus=[_gpu_live_from_json(g) for g in fields["gpus"]],
+        apps=[GpuComputeApp(**_exact_fields(GpuComputeApp, a)) for a in fields["apps"]],
+        probe_error=fields["probe_error"],
+        topology=(
+            GpuTopology(**_exact_fields(GpuTopology, topology)) if topology is not None else None
+        ),
+    )
+
+
+def gpu_infos_from_json(raw: Any) -> list[GpuInfo]:
+    """``[asdict(GpuInfo)]`` back into GpuInfo rows."""
+    if not isinstance(raw, list):
+        raise ValueError("not a GpuInfo list")
+    return [GpuInfo(**_exact_fields(GpuInfo, g)) for g in raw]
+
+
+def capacity_from_json(raw: Any) -> UnifiedCapacity:
+    """lmw's ``apple/capacity`` readings (UnifiedReadings) back into a
+    UnifiedCapacity."""
+    return UnifiedCapacity(**_exact_fields(UnifiedCapacity, raw))

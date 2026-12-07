@@ -5,41 +5,33 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-ENGINE = ROOT / "deploy/engines/vllm-0.34.0rc1.dev1202-pr69165"
+ENGINE = ROOT / "deploy/engines/vllm-0.34.1rc1.dev248-g8c102bebd"
 WHEEL = (
-    "https://wheels.vllm.ai/a688ceac3979f7a9097e6d949db9bf91a5a42fde/"
-    "vllm-0.34.0rc1.dev1202%2Bga688ceac3-cp38-abi3-manylinux_2_28_x86_64.whl"
+    "https://wheels.vllm.ai/8c102bebd5bc6c19640be3931721be7c49a8d4b5/"
+    "vllm-0.34.1rc1.dev248%2Bg8c102bebd-cp38-abi3-manylinux_2_28_x86_64.whl"
 )
-THINK_SHA = "9bd29a9e401bd88b19c2d5dea1849023eacb18ef54c821703149a8a84769334b"
-SHA = "03009ff30b39ab213c0c3501331b975f71940a26fa969b17c66c0a1c48e17909"
 
 
-def test_install_script_pins_wheel_and_patch():
+def test_install_script_pins_the_unpatched_wheel():
     s = (ENGINE / "install.sh").read_text()
     assert "set -euo pipefail" in s
     assert WHEEL in s
-    assert SHA in s
-    assert "patch -p1" in s
-    assert THINK_SHA in s
-    assert "inkling-enable-thinking.diff" in s
-    assert s.index(SHA) < s.index(THINK_SHA)  # PR patch first
-    assert "--forward" in s
     assert "unsafe-best-match" in s
     assert "download.pytorch.org/whl/cu132" in s
     assert "--python /usr/bin/python3.12" in s
     assert "LMW_KV_SRC" in s
-    assert "e4m3" in s
+    assert "e4m3" not in s  # the wheel has no such marker file; the registry check is the smoke
     assert "Inkling2LoopForConditionalGeneration" in s
     # skips (no download) unless asked
     assert re.search(r'LMW_BUNDLED_VLLM:-0}" != "1"', s)
 
 
-def test_vendored_patch_matches_the_pinned_sha():
-    import hashlib
-
-    assert hashlib.sha256((ENGINE / "pr69165-vllm.diff").read_bytes()).hexdigest() == SHA
-    think = (ENGINE / "inkling-enable-thinking.diff").read_bytes()
-    assert hashlib.sha256(think).hexdigest() == THINK_SHA
+def test_engine_carries_no_vllm_patch():
+    """LM Warden uses upstream engines only: no patch step, no .diff files."""
+    s = (ENGINE / "install.sh").read_text()
+    assert "patch -p1" not in s
+    assert "apt-get" not in s
+    assert not list(ENGINE.glob("*.diff"))
 
 
 def test_community_dockerfile_bundles_by_default():
@@ -47,7 +39,7 @@ def test_community_dockerfile_bundles_by_default():
     assert "FROM vllm/vllm-openai@${VW_BASE_DIGEST} AS bundled-vllm" in s
     assert s.count("ARG LMW_BUNDLED_VLLM=1") == 1
     assert "source=deploy/engines" in s and "source=lmw_kv" in s
-    assert "vllm-0.34.0rc1.dev1202-pr69165/install.sh" in s
+    assert "vllm-0.34.1rc1.dev248-g8c102bebd/install.sh" in s
     # the final stage copies the engines dir, before the app source (an app-only
     # commit must not invalidate it)
     final = s.split("AS bundled-vllm")[1].split("\nFROM vllm/vllm-openai@${VW_BASE_DIGEST}\n")[1]

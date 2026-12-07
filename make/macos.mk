@@ -24,7 +24,9 @@
 #   make macos-requirements-check -- re-resolve and diff; fails on drift.
 #   make macos-bundle-python   -- macos-app, then embed the pinned
 #                                 python-build-standalone + requirements-macos.txt
-#                                 + app/ (scripts/macos/bundle-python.sh), the web
+#                                 + app/ (scripts/macos/bundle-python.sh), the
+#                                 lmw front door (scripts/macos/bundle-lmw.sh;
+#                                 needs cargo), the web
 #                                 UI export (scripts/macos/bundle-webui.sh;
 #                                 MACOS_WEBUI=0 leaves it out), sign
 #                                 inside-out and verify. Downloads are cached in
@@ -174,7 +176,8 @@ macos-requirements-check:
 # inside-out with the hardened runtime and the committed entitlements in
 # macos/entitlements (its per-item lines go to $(DIST_DIR)/sign-bundle.log) and
 # verify-bundle.sh checks the result, runtime flag and entitlement set
-# included (--require-sparkle: the binary must link
+# included (--require-lmw: Contents/Resources/bin/lmw and lmw-migrate must be
+# there; --require-sparkle: the binary must link
 # Sparkle and the framework's XPCs, Updater.app, Autoupdate and the framework
 # itself must each verify). macos-dmg packs this app. PYTHON_CACHE
 # can point outside the checkout (CI: a runner cache dir).
@@ -188,6 +191,14 @@ macos-requirements-check:
 # (no node, no next build): that bundle boots its API with no /ui (the
 # launcher passes no VW_WEBUI_DIR when Resources/webui/index.html is absent).
 # macos-dmg passes both through, so a DMG ships the UI unless told not to.
+#
+# The front door (Task 8): bundle-lmw.sh builds lmw and lmw-migrate from lmw/
+# (cargo, aarch64-apple-darwin, the bundled SQLite) into Contents/Resources/bin
+# -- the process the shell launches, which supervises the bundled interpreter --
+# and checks lmw's SQLite against the interpreter's (check-lmw-sqlite.sh), so it
+# runs after bundle-python.sh. Not optional: the app cannot start its server
+# without it. Cargo is $(CARGO) when set, else on PATH, else
+# $HOME/.cargo/bin/cargo; incremental builds land in lmw/target.
 #
 # llama.cpp-Metal (P5), bundled by default: bundle-llamacpp.sh builds the
 # pinned llama-server (Metal, static, kernels embedded; gated on `otool -L`
@@ -206,6 +217,9 @@ LLAMACPP_CACHE ?= $(HOME)/Library/Caches/lmw-macos-llamacpp
 macos-bundle-python: macos-app
 	@echo "==> embed python in $(DIST_DIR)/LM Warden.app"
 	scripts/macos/bundle-python.sh "$(DIST_DIR)/LM Warden.app" --cache-dir "$(PYTHON_CACHE)"
+	@echo "==> build and bundle lmw (the front door)"
+	@VERSION="$(VERSION)"; [ -n "$$VERSION" ] || VERSION="dev"; \
+	scripts/macos/bundle-lmw.sh "$(DIST_DIR)/LM Warden.app" --version "$$VERSION"
 	@if [ "$(MACOS_LLAMACPP)" = 0 ]; then \
 		echo "==> llama-server not bundled (MACOS_LLAMACPP=0)"; \
 	else \
@@ -225,7 +239,7 @@ macos-bundle-python: macos-app
 	@scripts/macos/sign-bundle.sh "$(DIST_DIR)/LM Warden.app" - > "$(DIST_DIR)/sign-bundle.log" \
 		|| { tail -n 20 "$(DIST_DIR)/sign-bundle.log"; exit 1; }
 	@tail -n 1 "$(DIST_DIR)/sign-bundle.log"
-	scripts/macos/verify-bundle.sh "$(DIST_DIR)/LM Warden.app" --require-sparkle
+	scripts/macos/verify-bundle.sh "$(DIST_DIR)/LM Warden.app" --require-sparkle --require-lmw
 
 # ---------------------------------------------------------------------------
 # macos-beta-dmg: a BETA DMG of a release tag (P8, OWNER DECISION 4).

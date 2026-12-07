@@ -385,6 +385,9 @@ async def default_compute_apps() -> list[GpuComputeApp]:
     Reuses the existing command and parser from ``app/system/gpu.py``. Returns
     ``[]`` if nvidia-smi is absent, fails, or times out — callers treat that as
     "no GPU memory attributable" (→ ``None`` gpu_mem_mib).
+
+    It keeps its own shell-out behind ``lmw`` too, this MR: a stateless read
+    that records no probe health; it moves with its owner later in the slice.
     """
     try:
         proc = await asyncio.create_subprocess_exec(

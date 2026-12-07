@@ -1,6 +1,6 @@
-"""The chat-ui source pin in frontend/Dockerfile cannot drift from package.json.
+"""The chat-ui source pin in the root Dockerfile cannot drift from package.json.
 
-frontend/Dockerfile compiles ``@podwarden/chat-ui`` from its public GitHub
+The root Dockerfile compiles ``@podwarden/chat-ui`` from its public GitHub
 source and overlays the result on what ``npm ci`` installed from the lockfile.
 That only makes sense while the two describe the SAME release: the lockfile is
 what pins chat-ui's ~20 runtime dependencies, and installing 0.1.23's
@@ -25,20 +25,20 @@ import re
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
-DOCKERFILE = REPO / "frontend" / "Dockerfile"
+DOCKERFILE = REPO / "Dockerfile"
 PACKAGE_JSON = REPO / "frontend" / "package.json"
 
 
 def _arg(name: str) -> str:
     m = re.search(rf"^ARG {name}=(\S+)", DOCKERFILE.read_text(), re.M)
-    assert m, f"frontend/Dockerfile must declare ARG {name} as a greppable line"
+    assert m, f"the root Dockerfile must declare ARG {name} as a greppable line"
     return m.group(1)
 
 
 def test_the_pinned_version_is_the_version_package_json_depends_on():
     declared = json.loads(PACKAGE_JSON.read_text())["dependencies"]["@podwarden/chat-ui"]
     assert _arg("CHATUI_VERSION") == declared, (
-        f"frontend/Dockerfile pins CHATUI_VERSION={_arg('CHATUI_VERSION')} but "
+        f"the root Dockerfile pins CHATUI_VERSION={_arg('CHATUI_VERSION')} but "
         f"frontend/package.json depends on @podwarden/chat-ui@{declared}. Bump "
         f"both, and point CHATUI_REF at the release commit carrying that version."
     )

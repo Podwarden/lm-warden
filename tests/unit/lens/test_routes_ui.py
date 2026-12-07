@@ -34,10 +34,10 @@ A, B = "tok1", "tok2"
 TURN = 9
 
 _ATTR = {
-    "cobs2_divergence_cause": "divergence_cause",
-    "cobs2_divergence_cause_own": "divergence_cause_own",
-    "cobs2_shape": "shape",
-    "cobs2_toolset": "toolset",
+    "kvsig_divergence_cause": "divergence_cause",
+    "kvsig_divergence_cause_own": "divergence_cause_own",
+    "kvsig_shape": "shape",
+    "kvsig_toolset": "toolset",
 }
 
 
@@ -58,8 +58,8 @@ def put_rows(db: Path, rows: list[Row], *, secret: str) -> None:
             d = {col: _value(getattr(r, _ATTR.get(col, col))) for col in store._COLS}
             d["started_iso"] = "2023-11-14T22:13:20Z"
             d["orphan"] = 0
-            if r.cobs2_session:
-                d["cobs2_sess_ref"] = sess_ref(secret, r.token_id, r.cobs2_session)
+            if r.kvsig_session:
+                d["kvsig_sess_ref"] = sess_ref(secret, r.token_id, r.kvsig_session)
             c.execute(
                 f"INSERT INTO request_history({', '.join(d)}) VALUES ({', '.join('?' * len(d))})",
                 tuple(d.values()),
@@ -71,7 +71,7 @@ def put_toolset(db: Path, token: str, names: dict[str, str], *, tools: int) -> N
     ents = seed.seeded_toolsets("bad_schema", tools=tools)[seed.TOOLSET]
     with sqlite3.connect(db) as c:
         c.execute(
-            "INSERT OR REPLACE INTO cobs2_toolsets(digest, tools, last_seen) VALUES (?, ?, ?)",
+            "INSERT OR REPLACE INTO kvsig_toolsets(digest, tools, last_seen) VALUES (?, ?, ?)",
             (seed.TOOLSET, json.dumps([list(e) for e in ents]), seed.T0),
         )
         for h, name in names.items():
@@ -93,7 +93,7 @@ def session_rows(token: str, prefix: str, **over: Any) -> list[Row]:
         return None if x is None else x.replace("req-fake", f"{prefix}-fake")
 
     return [
-        replace(r, id=rid(r.id) or "", cobs2_parent_req=rid(r.cobs2_parent_req), token_id=token)
+        replace(r, id=rid(r.id) or "", kvsig_parent_req=rid(r.kvsig_parent_req), token_id=token)
         for r in rows
     ]
 
@@ -151,6 +151,25 @@ def env(tmp_data_dir: Path, client: Any) -> Env:
     )
 
 
+def test_the_boot_prune_keeps_the_seeded_sessions(env: Env) -> None:
+    """The lifespan starts the stats pruner, whose first real prune runs at boot on its own
+    task, racing this fixture's seeding. The seeds are dated 2023 (seed.T0): under the
+    default 30-day retention a prune that landed after the seed deleted every request, and
+    any test on this fixture then saw a 404 or an empty session list (the old CI flake).
+    This runs that late prune to completion, the race's worst case, every time."""
+    import asyncio
+
+    from app.runtime.stats_pruner import prune_once
+
+    asyncio.run(prune_once(env.client.app.state.settings))
+    with sqlite3.connect(env.db) as c:
+        (n,) = c.execute("SELECT COUNT(*) FROM request_history").fetchone()
+    assert n == 48  # A's and B's 24 turns each
+    assert env.findings(env.a, req("reqa", 1)).json()["findings"] == []
+    score_all(env)
+    assert len(env.a.get(ME_LIST).json()["sessions"]) == 1
+
+
 # -- isolation (A-1) -----------------------------------------------------------------
 
 
@@ -195,7 +214,7 @@ def test_admin_reads_any_keys_findings(env: Env) -> None:
 def test_cross_key_seed_does_not_change_findings(env: Env) -> None:  # A-1
     before = env.findings(env.a).content
     # B: the same session id, toolset, tools and failures as A, on the same seconds.
-    twin = [replace(r, cobs2_session=seed.SESSION) for r in session_rows(B, "reqc")]
+    twin = [replace(r, kvsig_session=seed.SESSION) for r in session_rows(B, "reqc")]
     put_rows(env.db, twin, secret=env.secret)
     put_toolset(env.db, B, {seed.tool_hash(i): f"b_secret_{i}" for i in range(4)}, tools=4)
     with sqlite3.connect(env.db) as c:
@@ -360,9 +379,9 @@ def _one_turn(token: str, rid: str, session: str, at: float) -> Row:
         id=rid,
         token_id=token,
         session_key=session,
-        cobs2_session=session,
-        cobs2_conv=f"conv-{session}",
-        cobs2_node=f"node-{rid}",
+        kvsig_session=session,
+        kvsig_conv=f"conv-{session}",
+        kvsig_node=f"node-{rid}",
         started_at=at,
         finished_at=at + 1,
         lens_break="sys",
@@ -423,7 +442,7 @@ def sid(env: Env, token: str, sess: str = seed.SESSION) -> str:
 
 def put_short_session(env: Env, token: str, turns: int = 3) -> str:
     rows = [
-        replace(r, cobs2_session=SHORT, cobs2_conv="conv-short", session_key=SHORT)
+        replace(r, kvsig_session=SHORT, kvsig_conv="conv-short", session_key=SHORT)
         for r in session_rows(token, "reqs", turns=turns)
     ]
     put_rows(env.db, rows, secret=env.secret)
@@ -503,7 +522,7 @@ def test_scorecard_is_the_same_for_the_key_holder_and_the_admin(env: Env) -> Non
 
 def test_scorecard_ignores_other_keys_traffic(env: Env) -> None:  # A-1
     before = env.a.get(ME_CARD.format(sid(env, A))).content
-    twin = [replace(r, cobs2_session=seed.SESSION) for r in session_rows(B, "reqc")]
+    twin = [replace(r, kvsig_session=seed.SESSION) for r in session_rows(B, "reqc")]
     put_rows(env.db, twin, secret=env.secret)
     with sqlite3.connect(env.db) as c:
         c.execute(
@@ -634,8 +653,8 @@ def put_versioned(
     rows = [
         replace(
             r,
-            cobs2_session=sess,
-            cobs2_conv=f"conv-{sess}",
+            kvsig_session=sess,
+            kvsig_conv=f"conv-{sess}",
             session_key=sess,
             lens_version=version,
         )

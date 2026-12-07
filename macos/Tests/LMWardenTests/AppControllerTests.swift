@@ -101,6 +101,8 @@ final class AppControllerTests: XCTestCase {
     private let dataDir = "/tmp/warden-app/data"
     private let modelsDir = "/tmp/warden-app/data/models"
     private let pythonPath = "/usr/bin/python3"
+    private let lmwPath = "/opt/lmw/bin/lmw"
+    private let sqlDir = "/opt/app/db/sql"
     private let parentPID: Int32 = 4242
     private let port: Int = 8091
 
@@ -148,6 +150,8 @@ final class AppControllerTests: XCTestCase {
         }
         return AppEnvironment(
             pythonPath: pythonPath,
+            lmwPath: lmwPath,
+            sqlDir: sqlDir,
             applicationSupport: "/tmp/warden-app/support",
             parentPID: parentPID,
             baseEnvironment: baseEnvironment,
@@ -217,9 +221,9 @@ final class AppControllerTests: XCTestCase {
         XCTAssertEqual(spec.environment["VW_COOKIE_SECRET"], secret)
         XCTAssertEqual(spec.environment["LMW_PLATFORM_PROFILE"], "apple")
         XCTAssertEqual(spec.environment["VW_PARENT_PID"], String(parentPID))
-        let portIndex = spec.arguments.firstIndex(of: "--port")
-        XCTAssertNotNil(portIndex)
-        XCTAssertEqual(spec.arguments[portIndex! + 1], String(port))
+        XCTAssertEqual(spec.environment["VW_LISTEN"], "127.0.0.1:\(port)")
+        XCTAssertEqual(spec.environment["LMW_SQL_DIR"], sqlDir)
+        XCTAssertEqual(spec.executable.path, lmwPath)
     }
 
     // (a) first boot (empty store) generates and stores a secret.
@@ -354,7 +358,7 @@ final class AppControllerTests: XCTestCase {
         XCTAssertEqual(recording.launcher.launchCount, 2)
     }
 
-    // (b) shareOnLAN true: the spec advertises --host 0.0.0.0.
+    // (b) shareOnLAN true: lmw listens on 0.0.0.0.
     func testBootOptionsShareOnLANPassesAllInterfacesHost() throws {
         let appPaths = try AppPaths.resolve(applicationSupport: "/tmp/warden-app/support")
         let secret = String(repeating: "a", count: 32)
@@ -364,13 +368,12 @@ final class AppControllerTests: XCTestCase {
         let controller = AppController(environment: environment)
         let url = try controller.boot(options: BootOptions(shareOnLAN: true))
 
-        let hostIndex = recording.lastSpec!.arguments.firstIndex(of: "--host")
-        XCTAssertEqual(recording.lastSpec!.arguments[hostIndex! + 1], "0.0.0.0")
+        XCTAssertEqual(recording.lastSpec!.environment["VW_LISTEN"], "0.0.0.0:\(port)")
         // The UI URL stays loopback: the WKWebView is on this Mac.
         XCTAssertEqual(url, URL(string: "http://127.0.0.1:\(port)/ui/"))
     }
 
-    // (b) default options: the spec keeps --host 127.0.0.1.
+    // (b) default options: lmw keeps to 127.0.0.1.
     func testBootDefaultOptionsKeepLoopbackHost() throws {
         let appPaths = try AppPaths.resolve(applicationSupport: "/tmp/warden-app/support")
         let secret = String(repeating: "a", count: 32)
@@ -380,8 +383,7 @@ final class AppControllerTests: XCTestCase {
         let controller = AppController(environment: environment)
         _ = try controller.boot(options: BootOptions())
 
-        let hostIndex = recording.lastSpec!.arguments.firstIndex(of: "--host")
-        XCTAssertEqual(recording.lastSpec!.arguments[hostIndex! + 1], "127.0.0.1")
+        XCTAssertEqual(recording.lastSpec!.environment["VW_LISTEN"], "127.0.0.1:\(port)")
 
         // The bare boot() (the headless path) is the default-options path too:
         // it must bind loopback only, never all interfaces. Its own recording,
@@ -393,10 +395,7 @@ final class AppControllerTests: XCTestCase {
         ))
         _ = try controller2.boot()
         XCTAssertEqual(recording2.launcher.launchCount, 1)
-        let args2 = recording2.lastSpec!.arguments
-        let hostIndex2 = args2.firstIndex(of: "--host")
-        XCTAssertEqual(args2[hostIndex2! + 1], "127.0.0.1")
-        XCTAssertFalse(args2.contains("0.0.0.0"))
+        XCTAssertEqual(recording2.lastSpec!.environment["VW_LISTEN"], "127.0.0.1:\(port)")
         XCTAssertEqual(recording2.lastSpec!.environment["VW_HF_CACHE_DIR"], appPaths.modelsDir)
     }
 

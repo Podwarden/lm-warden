@@ -307,18 +307,18 @@ async def test_divergence_causes_counted_per_lens(tmp_path):
     p = await _db(tmp_path)
     async with open_db(p) as db:
         # relabelled miss, deep-diverged hit, and a compacted hit
-        await _ins(db, 1, cache_outcome="harness_rewrite", cobs2_divergence_cause="harness_rewrite")
+        await _ins(db, 1, cache_outcome="harness_rewrite", kvsig_divergence_cause="harness_rewrite")
         await _ins(
             db,
             2,
             cache_outcome="hit",
             diverged_at=3,
-            cobs2_divergence_cause="harness_rewrite",
+            kvsig_divergence_cause="harness_rewrite",
             cache_outcome_own="hit",
             diverged_at_own=3,
-            cobs2_divergence_cause_own="harness_rewrite",
+            kvsig_divergence_cause_own="harness_rewrite",
         )
-        await _ins(db, 3, cache_outcome="hit", cobs2_divergence_cause="compacted")
+        await _ins(db, 3, cache_outcome="hit", kvsig_divergence_cause="compacted")
         await _ins(db, 4, cache_outcome="lost")
         await db.commit()
         [s] = await query_cache_summary(db, since=0, model_ids=None)
@@ -341,11 +341,11 @@ async def test_top_diverging_counts_harness_rewrites(tmp_path):
             3,
             cache_outcome="hit",
             diverged_at=4,
-            cobs2_divergence_cause="harness_rewrite",
+            kvsig_divergence_cause="harness_rewrite",
             **common,
         )
         # a compaction is not "rewrites the start of its prompt"
-        await _ins(db, 4, cache_outcome="compacted", cobs2_divergence_cause="compacted", **common)
+        await _ins(db, 4, cache_outcome="compacted", kvsig_divergence_cause="compacted", **common)
         await db.commit()
         [s] = await query_cache_summary(db, since=0, model_ids=None)
     assert s["top_diverging"] == [{"token_id": "tB", "token_name": "b", "requests": 3}]
@@ -359,7 +359,7 @@ async def test_divergence_causes_count_only_broken_prefixes(tmp_path):
         i = 0
         for k in range(80):
             i += 1
-            kw = {"cobs2_divergence_cause": "compacted"} if k < 15 else {}
+            kw = {"kvsig_divergence_cause": "compacted"} if k < 15 else {}
             if k == 15:
                 kw = {"diverged_at": 4}
             await _ins(db, i, cache_outcome="hit", **kw)
@@ -372,7 +372,7 @@ async def test_divergence_causes_count_only_broken_prefixes(tmp_path):
             db,
             i,
             cache_outcome_own="partial",
-            cobs2_divergence_cause_own="compacted",
+            kvsig_divergence_cause_own="compacted",
         )
         i += 1
         await _ins(
@@ -380,7 +380,7 @@ async def test_divergence_causes_count_only_broken_prefixes(tmp_path):
             i,
             cache_outcome_own="hit",
             diverged_at_own=2,
-            cobs2_divergence_cause_own="harness_rewrite",
+            kvsig_divergence_cause_own="harness_rewrite",
         )
         await db.commit()
         [s] = await query_cache_summary(db, since=0, model_ids=None)

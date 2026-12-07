@@ -1,0 +1,137 @@
+{
+  "requests": [
+    {
+      "method": "GET",
+      "path": "/version",
+      "query": [],
+      "headers": {},
+      "body": null,
+      "response": {
+        "status": 200,
+        "body": {
+          "ApiVersion": "1.44",
+          "MinAPIVersion": "1.24",
+          "Version": "25.0.0-fake",
+          "Os": "linux",
+          "Arch": "amd64"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1.44/containers/vllm-warden-engine-m1/json",
+      "query": [],
+      "headers": {},
+      "body": null,
+      "response": {
+        "status": 404,
+        "body": {
+          "message": "No such container: vllm-warden-engine-m1"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1.44/containers/create",
+      "query": [
+        [
+          "name",
+          "vllm-warden-engine-m1"
+        ]
+      ],
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "ExposedPorts": {
+          "8001/tcp": {}
+        },
+        "Tty": false,
+        "OpenStdin": false,
+        "StdinOnce": false,
+        "AttachStdin": false,
+        "AttachStdout": false,
+        "AttachStderr": false,
+        "Env": [
+          "HF_HUB_CACHE=/root/.cache/huggingface/hub",
+          "CUDA_VISIBLE_DEVICES=0",
+          "VLLM_USE_V1=1"
+        ],
+        "Cmd": [
+          "serve",
+          "Qwen/Qwen3-0.6B",
+          "--host",
+          "0.0.0.0",
+          "--port",
+          "8001",
+          "--served-model-name",
+          "m1"
+        ],
+        "Image": "vllm/vllm-openai:v0.20.0",
+        "Volumes": {
+          "/root/.cache/huggingface": {}
+        },
+        "NetworkDisabled": false,
+        "Entrypoint": [
+          "vllm"
+        ],
+        "HostConfig": {
+          "ShmSize": 17179869184,
+          "IpcMode": "host",
+          "NetworkMode": "vllm-warden_default",
+          "Binds": [
+            "vllm-warden-hfcache:/root/.cache/huggingface:rw"
+          ],
+          "PortBindings": {
+            "8001/tcp": [
+              {
+                "HostIp": "",
+                "HostPort": "8001"
+              }
+            ]
+          },
+          "DeviceRequests": [
+            {
+              "Driver": "",
+              "Count": 0,
+              "DeviceIDs": [
+                "0"
+              ],
+              "Capabilities": [
+                [
+                  "gpu"
+                ]
+              ],
+              "Options": {}
+            }
+          ]
+        },
+        "NetworkingConfig": {
+          "vllm-warden_default": null
+        },
+        "Labels": {
+          "vllm-warden.model_id": "m1"
+        }
+      },
+      "response": {
+        "status": 409,
+        "body": {
+          "message": "Conflict. The container name \"/vllm-warden-engine-m1\" is already in use by container \"0123abcd\". You have to remove (or rename) that container to be able to reuse that name."
+        }
+      }
+    }
+  ],
+  "results": {
+    "pid": null,
+    "host": "vllm-warden-engine-m1",
+    "returncode": null,
+    "stats": null,
+    "error": {
+      "type": "APIError",
+      "status": 409,
+      "explanation": "Conflict. The container name \"/vllm-warden-engine-m1\" is already in use by container \"0123abcd\". You have to remove (or rename) that container to be able to reuse that name.",
+      "str": "409 Client Error for http+docker://localhost/v1.44/containers/create?name=vllm-warden-engine-m1: Conflict (\"Conflict. The container name \"/vllm-warden-engine-m1\" is already in use by container \"0123abcd\". You have to remove (or rename) that container to be able to reuse that name.\")"
+    },
+    "log": null
+  }
+}

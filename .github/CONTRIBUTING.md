@@ -114,12 +114,9 @@ The wide default exists because the *published* image has to run on hardware we
 do not have. If you are compiling anyway, you know your hardware, and one
 architecture is the right answer.
 
-Or one image at a time:
-
-```bash
-docker compose build api        # engine image: CUDA base + llama.cpp compile
-docker compose build ui         # UI image: chat-ui from source + Next.js build
-```
+`docker compose build` builds one image, `api`: the CUDA base, the llama.cpp
+compile and the web UI export (chat-ui from source + Next.js build). Caddy is
+pulled from Docker Hub.
 
 ### The `api` image
 
@@ -155,12 +152,14 @@ it. Expect a large download and 40+ GB of free disk. Every patch it applies is
 commented in `Dockerfile`, with the failure each one exists to prevent; read it
 before bumping the base digest.
 
-### The `ui` image
+### The web UI export
 
-It compiles
-[`@podwarden/chat-ui`](https://github.com/Podwarden/chat-ui) from source in its
-own build stage — cloned from GitHub at the exact commit pinned in
-`frontend/Dockerfile`:
+The web UI is a static export of `frontend/`, built inside the api image by the
+root `Dockerfile` and served by `lmw` at `/ui`. There is no separate UI image.
+The stage `webui-chatui` compiles
+[`@podwarden/chat-ui`](https://github.com/Podwarden/chat-ui) from source —
+cloned from GitHub at the exact commit pinned in the root `Dockerfile` — and
+`webui-build` builds the export with it:
 
 ```dockerfile
 ARG CHATUI_REPO=https://github.com/Podwarden/chat-ui.git
@@ -178,15 +177,18 @@ mismatch fails loudly instead of shipping a component the dependency graph was
 not resolved for.
 
 The pin is a SHA rather than a tag because the public chat-ui mirror carries no
-tags. To build against a fork or an unreleased chat-ui, override the args — no
-repo edit needed:
+tags. To build only the export, against a fork or an unreleased chat-ui if you
+like, override the args — no repo edit needed:
 
 ```bash
-docker build -t lm-warden-ui \
+docker buildx build --target webui-export \
   --build-arg CHATUI_REPO=https://github.com/you/chat-ui.git \
   --build-arg CHATUI_REF=<sha> --build-arg CHATUI_VERSION=<version> \
-  frontend/
+  --output type=local,dest=webui-out .
 ```
+
+`webui-out/` then holds the files `lmw` serves (`index.html` at its root). The
+same `--build-arg`s on a full image build put that UI into the api image.
 
 `CHATUI_VERSION` must still match what `frontend/package.json` depends on,
 because the lockfile supplies that release's dependency closure.
@@ -194,8 +196,8 @@ because the lockfile supplies that release's dependency closure.
 `@podwarden/chat-ui` is also on public npm, published from that same GitHub
 repository by OIDC trusted publishing with a provenance attestation, so a plain
 `npm ci` in `frontend/` (for `npm test`, `npm run typecheck`, or `next dev`)
-works without any of the above and without a token. The Docker build compiles
-from source anyway, so that what ships in the image is something you built
+works without any of the above and without a token. The image build compiles
+chat-ui from source anyway, so that what ships in the image is something you built
 rather than a tarball you downloaded.
 
 Every dev target runs in Docker — no host Python or Node required:

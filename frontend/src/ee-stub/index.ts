@@ -4,6 +4,7 @@ import type { EeModule } from "@/lib/ext/types";
 const ee: EeModule = {
   navItems: [],
   settingsTabs: [],
+  promptCacheFields: [],
   views: {},
   tokenPanels: {},
   loginProviders: [],

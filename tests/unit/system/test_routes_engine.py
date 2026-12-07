@@ -63,7 +63,7 @@ def test_engine_docker_capable_driver_reports_version_select(tmp_data_dir, clien
 
 def test_bundled_vllm_listed(tmp_data_dir, client, tmp_path, monkeypatch):
     root = tmp_path / "engines"
-    bin_dir = root / "0.34.0rc1.dev1202-pr69165" / "bin"
+    bin_dir = root / "0.34.1rc1.dev248-g8c102bebd" / "bin"
     bin_dir.mkdir(parents=True)
     vllm = bin_dir / "vllm"
     vllm.write_text("#!/bin/sh\n")
@@ -76,4 +76,4 @@ def test_bundled_vllm_listed(tmp_data_dir, client, tmp_path, monkeypatch):
 
     r = client.get("/api/system/engine", headers=auth)
     assert r.status_code == 200
-    assert r.json()["bundled_vllm"] == ["0.34.0rc1.dev1202-pr69165"]
+    assert r.json()["bundled_vllm"] == ["0.34.1rc1.dev248-g8c102bebd"]

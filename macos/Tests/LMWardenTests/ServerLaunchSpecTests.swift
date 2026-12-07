@@ -8,35 +8,87 @@ final class ServerLaunchSpecTests: XCTestCase {
     /// A valid 64-hex shell token, mirroring `ShellToken.generate`'s output.
     private var validShellToken: String { String(repeating: "ab", count: 32) }
 
-    /// `arguments` is exactly `-I -B -m uvicorn app.main:app --host <host>
-    /// --port <port>`, in that order, for both the default and a custom
-    /// host/port. `-B` is on the argv, not PYTHONDONTWRITEBYTECODE: `-I`
-    /// ignores every PYTHON* variable.
-    func testArgumentsExact() throws {
-        let spec = try ServerLaunchSpec.make(
-            pythonPath: "/opt/python/bin/python3",
-            port: 8000,
+    private func spec(
+        pythonPath: String = "/opt/python/bin/python3",
+        lmwPath: String = "/opt/lmw/bin/lmw",
+        sqlDir: String = "/opt/app/db/sql",
+        port: Int = 8000,
+        host: String = "127.0.0.1",
+        base: [String: String] = [:]
+    ) throws -> ServerLaunchSpec {
+        try ServerLaunchSpec.make(
+            pythonPath: pythonPath,
+            lmwPath: lmwPath,
+            sqlDir: sqlDir,
+            port: port,
             dataDir: "/data",
             parentPID: 4242,
-            cookieSecret: validSecret
-        )
-        XCTAssertEqual(
-            spec.arguments,
-            ["-I", "-B", "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"]
-        )
-
-        let custom = try ServerLaunchSpec.make(
-            pythonPath: "/opt/python/bin/python3",
-            port: 9123,
-            dataDir: "/data",
-            parentPID: 1,
             cookieSecret: validSecret,
-            host: "0.0.0.0"
+            host: host,
+            baseEnvironment: base
+        )
+    }
+
+    /// The shell starts `lmw` (Task 8), which starts the server itself: lmw
+    /// takes everything from its environment, so the argv carries nothing.
+    func testArgumentsEmpty() throws {
+        XCTAssertEqual(try spec().arguments, [])
+        XCTAssertEqual(try spec(port: 9123, host: "0.0.0.0").arguments, [])
+    }
+
+    /// lmw listens on VW_LISTEN = `<host>:<port>`: loopback by default, every
+    /// interface when the caller passes 0.0.0.0 (LAN sharing).
+    func testListenAddress() throws {
+        XCTAssertEqual(try spec().environment["VW_LISTEN"], "127.0.0.1:8000")
+        XCTAssertEqual(try spec(port: 9123, host: "0.0.0.0").environment["VW_LISTEN"], "0.0.0.0:9123")
+    }
+
+    /// LMW_PYTHON_CMD is the interpreter with `-I -B -m uvicorn app.main:app`
+    /// (lmw appends `--host 127.0.0.1 --port <p>`). `-B` is on the argv, not
+    /// PYTHONDONTWRITEBYTECODE: `-I` ignores every PYTHON* variable.
+    func testPythonCommand() throws {
+        XCTAssertEqual(
+            try spec().environment["LMW_PYTHON_CMD"],
+            "/opt/python/bin/python3 -I -B -m uvicorn app.main:app"
+        )
+    }
+
+    /// lmw shell-splits LMW_PYTHON_CMD, and the bundled interpreter's path has
+    /// spaces in it ("LM Warden.app", "LM Warden Server"): the path goes in
+    /// single quotes, an embedded single quote as `'\''`.
+    func testPythonCommandQuotesThePath() throws {
+        let bundled = ShellAppDelegate.bundledPythonPath(bundlePath: "/Applications/LM Warden.app")
+        XCTAssertEqual(
+            try spec(pythonPath: bundled).environment["LMW_PYTHON_CMD"],
+            "'/Applications/LM Warden.app/Contents/Resources/python/bin/LM Warden Server' -I -B -m uvicorn app.main:app"
         )
         XCTAssertEqual(
-            custom.arguments,
-            ["-I", "-B", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "9123"]
+            try spec(pythonPath: "/tmp/it's/python").environment["LMW_PYTHON_CMD"],
+            "'/tmp/it'\\''s/python' -I -B -m uvicorn app.main:app"
         )
+    }
+
+    /// LMW_SQL_DIR names the migrations lmw applies before it starts the app.
+    func testSQLDir() throws {
+        XCTAssertEqual(try spec().environment["LMW_SQL_DIR"], "/opt/app/db/sql")
+    }
+
+    /// The shell owns lmw's child settings: an inherited LMW_CHILD_PORT or
+    /// LMW_CHILD_READY_TIMEOUT_S never reaches lmw, nor a VW_LISTEN or
+    /// LMW_PYTHON_CMD other than the spec's own.
+    func testInheritedLMWSettingsDoNotLeak() throws {
+        let env = try spec(base: [
+            "LMW_CHILD_PORT": "9999",
+            "LMW_CHILD_READY_TIMEOUT_S": "1",
+            "VW_LISTEN": "0.0.0.0:1",
+            "LMW_PYTHON_CMD": "evil",
+            "LMW_SQL_DIR": "/elsewhere",
+        ]).environment
+        XCTAssertNil(env["LMW_CHILD_PORT"])
+        XCTAssertNil(env["LMW_CHILD_READY_TIMEOUT_S"])
+        XCTAssertEqual(env["VW_LISTEN"], "127.0.0.1:8000")
+        XCTAssertEqual(env["LMW_PYTHON_CMD"], "/opt/python/bin/python3 -I -B -m uvicorn app.main:app")
+        XCTAssertEqual(env["LMW_SQL_DIR"], "/opt/app/db/sql")
     }
 
     /// The shell launches the renamed interpreter bundle-python.sh lays down:
@@ -51,26 +103,58 @@ final class ServerLaunchSpecTests: XCTestCase {
             ShellAppDelegate.bundledPythonPath(bundlePath: "/Applications/LM Warden.app"),
             "/Applications/LM Warden.app/Contents/Resources/python/bin/LM Warden Server"
         )
-        let spec = try? ServerLaunchSpec.make(
-            pythonPath: ShellAppDelegate.bundledPythonPath(bundlePath: "/Applications/LM Warden.app"),
-            port: 8000,
-            dataDir: "/data",
-            parentPID: 1,
-            cookieSecret: validSecret
-        )
-        XCTAssertEqual(spec?.executable.lastPathComponent, "LM Warden Server")
     }
 
-    /// `executable` is the python path as a file URL.
-    func testExecutableURL() throws {
-        let spec = try ServerLaunchSpec.make(
-            pythonPath: "/opt/python/bin/python3",
-            port: 8000,
-            dataDir: "/data",
-            parentPID: 1,
-            cookieSecret: validSecret
+    /// The front door bundle-lmw.sh lays down: `Contents/Resources/bin/lmw`.
+    func testBundledLMWPath() throws {
+        let lmw = ShellAppDelegate.bundledLMWPath(bundlePath: "/Applications/LM Warden.app")
+        XCTAssertEqual(lmw, "/Applications/LM Warden.app/Contents/Resources/bin/lmw")
+        XCTAssertTrue(try spec(lmwPath: lmw).executable.path.hasSuffix("/Contents/Resources/bin/lmw"))
+    }
+
+    /// The migrations are the bundled app's own: site-packages/app/db/sql
+    /// under the embedded interpreter's lib/python3.X, whatever X is.
+    func testBundledSQLDir() {
+        let bundle = "/Applications/LM Warden.app"
+        var listed: [String] = []
+        let dir = ShellAppDelegate.bundledSQLDir(bundlePath: bundle) { path in
+            listed.append(path)
+            return ["libpython3.12.dylib", "pkgconfig", "python3.12"]
+        }
+        XCTAssertEqual(listed, ["/Applications/LM Warden.app/Contents/Resources/python/lib"])
+        XCTAssertEqual(
+            dir,
+            "/Applications/LM Warden.app/Contents/Resources/python/lib/python3.12/site-packages/app/db/sql"
         )
-        XCTAssertEqual(spec.executable, URL(fileURLWithPath: "/opt/python/bin/python3"))
+        // Nothing to list (no bundled python): the path is still absolute, so
+        // lmw's own "no such directory" names it in the server log.
+        XCTAssertEqual(
+            ShellAppDelegate.bundledSQLDir(bundlePath: bundle) { _ in [] },
+            "/Applications/LM Warden.app/Contents/Resources/python/lib/python3/site-packages/app/db/sql"
+        )
+    }
+
+    /// `executable` is the lmw path as a file URL.
+    func testExecutableURL() throws {
+        XCTAssertEqual(try spec().executable, URL(fileURLWithPath: "/opt/lmw/bin/lmw"))
+    }
+
+    /// lmw's path must be absolute: "" and "bin/lmw" throw `.relativeLMWPath`.
+    func testRelativeLMWPathThrows() {
+        for bad in ["", "bin/lmw"] {
+            XCTAssertThrowsError(try spec(lmwPath: bad)) { error in
+                XCTAssertEqual(error as? LaunchSpecError, .relativeLMWPath(bad))
+            }
+        }
+    }
+
+    /// The SQL dir must be absolute (lmw refuses a relative LMW_SQL_DIR).
+    func testRelativeSQLDirThrows() {
+        for bad in ["", "app/db/sql"] {
+            XCTAssertThrowsError(try spec(sqlDir: bad)) { error in
+                XCTAssertEqual(error as? LaunchSpecError, .relativeSQLDir(bad))
+            }
+        }
     }
 
     /// An empty `pythonPath` is rejected with `.emptyPythonPath`.
@@ -78,6 +162,8 @@ final class ServerLaunchSpecTests: XCTestCase {
         XCTAssertThrowsError(
             try ServerLaunchSpec.make(
                 pythonPath: "",
+                lmwPath: "/opt/lmw/bin/lmw",
+                sqlDir: "/opt/app/db/sql",
                 port: 8000,
                 dataDir: "/data",
                 parentPID: 1,
@@ -94,6 +180,8 @@ final class ServerLaunchSpecTests: XCTestCase {
         XCTAssertThrowsError(
             try ServerLaunchSpec.make(
                 pythonPath: "/opt/python/bin/python3",
+                lmwPath: "/opt/lmw/bin/lmw",
+                sqlDir: "/opt/app/db/sql",
                 port: 0,
                 dataDir: "/data",
                 parentPID: 1,
@@ -105,6 +193,8 @@ final class ServerLaunchSpecTests: XCTestCase {
         XCTAssertNoThrow(
             try ServerLaunchSpec.make(
                 pythonPath: "/opt/python/bin/python3",
+                lmwPath: "/opt/lmw/bin/lmw",
+                sqlDir: "/opt/app/db/sql",
                 port: 1,
                 dataDir: "/data",
                 parentPID: 1,
@@ -114,6 +204,8 @@ final class ServerLaunchSpecTests: XCTestCase {
         XCTAssertNoThrow(
             try ServerLaunchSpec.make(
                 pythonPath: "/opt/python/bin/python3",
+                lmwPath: "/opt/lmw/bin/lmw",
+                sqlDir: "/opt/app/db/sql",
                 port: 65535,
                 dataDir: "/data",
                 parentPID: 1,
@@ -123,6 +215,8 @@ final class ServerLaunchSpecTests: XCTestCase {
         XCTAssertThrowsError(
             try ServerLaunchSpec.make(
                 pythonPath: "/opt/python/bin/python3",
+                lmwPath: "/opt/lmw/bin/lmw",
+                sqlDir: "/opt/app/db/sql",
                 port: 65536,
                 dataDir: "/data",
                 parentPID: 1,
@@ -138,6 +232,8 @@ final class ServerLaunchSpecTests: XCTestCase {
         XCTAssertThrowsError(
             try ServerLaunchSpec.make(
                 pythonPath: "/opt/python/bin/python3",
+                lmwPath: "/opt/lmw/bin/lmw",
+                sqlDir: "/opt/app/db/sql",
                 port: 8000,
                 dataDir: "",
                 parentPID: 1,
@@ -149,6 +245,8 @@ final class ServerLaunchSpecTests: XCTestCase {
         XCTAssertThrowsError(
             try ServerLaunchSpec.make(
                 pythonPath: "/opt/python/bin/python3",
+                lmwPath: "/opt/lmw/bin/lmw",
+                sqlDir: "/opt/app/db/sql",
                 port: 8000,
                 dataDir: "data",
                 parentPID: 1,
@@ -164,6 +262,8 @@ final class ServerLaunchSpecTests: XCTestCase {
         XCTAssertThrowsError(
             try ServerLaunchSpec.make(
                 pythonPath: "/opt/python/bin/python3",
+                lmwPath: "/opt/lmw/bin/lmw",
+                sqlDir: "/opt/app/db/sql",
                 port: 8000,
                 dataDir: "/data",
                 parentPID: 1,
@@ -175,6 +275,8 @@ final class ServerLaunchSpecTests: XCTestCase {
         XCTAssertNoThrow(
             try ServerLaunchSpec.make(
                 pythonPath: "/opt/python/bin/python3",
+                lmwPath: "/opt/lmw/bin/lmw",
+                sqlDir: "/opt/app/db/sql",
                 port: 8000,
                 dataDir: "/data",
                 parentPID: 1,
@@ -189,6 +291,8 @@ final class ServerLaunchSpecTests: XCTestCase {
         XCTAssertThrowsError(
             try ServerLaunchSpec.make(
                 pythonPath: "/opt/python/bin/python3",
+                lmwPath: "/opt/lmw/bin/lmw",
+                sqlDir: "/opt/app/db/sql",
                 port: 8000,
                 dataDir: "/data",
                 parentPID: 1,
@@ -201,6 +305,8 @@ final class ServerLaunchSpecTests: XCTestCase {
         XCTAssertThrowsError(
             try ServerLaunchSpec.make(
                 pythonPath: "/opt/python/bin/python3",
+                lmwPath: "/opt/lmw/bin/lmw",
+                sqlDir: "/opt/app/db/sql",
                 port: 8000,
                 dataDir: "/data",
                 parentPID: 1,
@@ -217,6 +323,8 @@ final class ServerLaunchSpecTests: XCTestCase {
         XCTAssertThrowsError(
             try ServerLaunchSpec.make(
                 pythonPath: "",
+                lmwPath: "/opt/lmw/bin/lmw",
+                sqlDir: "/opt/app/db/sql",
                 port: 70000,
                 dataDir: "relative",
                 parentPID: 1,
@@ -229,6 +337,8 @@ final class ServerLaunchSpecTests: XCTestCase {
         XCTAssertThrowsError(
             try ServerLaunchSpec.make(
                 pythonPath: "/opt/python/bin/python3",
+                lmwPath: "/opt/lmw/bin/lmw",
+                sqlDir: "/opt/app/db/sql",
                 port: 70000,
                 dataDir: "relative",
                 parentPID: 1,
@@ -241,6 +351,8 @@ final class ServerLaunchSpecTests: XCTestCase {
         XCTAssertThrowsError(
             try ServerLaunchSpec.make(
                 pythonPath: "/opt/python/bin/python3",
+                lmwPath: "/opt/lmw/bin/lmw",
+                sqlDir: "/opt/app/db/sql",
                 port: 8000,
                 dataDir: "relative",
                 parentPID: 1,
@@ -249,12 +361,42 @@ final class ServerLaunchSpecTests: XCTestCase {
         ) { error in
             XCTAssertEqual(error as? LaunchSpecError, .relativeDataDir("relative"))
         }
+        // A relative lmw path comes right after the python path: before the port.
+        XCTAssertThrowsError(
+            try ServerLaunchSpec.make(
+                pythonPath: "/opt/python/bin/python3",
+                lmwPath: "lmw",
+                sqlDir: "sql",
+                port: 70000,
+                dataDir: "relative",
+                parentPID: 1,
+                cookieSecret: "short"
+            )
+        ) { error in
+            XCTAssertEqual(error as? LaunchSpecError, .relativeLMWPath("lmw"))
+        }
+        // A relative SQL dir comes right after the data dir: before the secret.
+        XCTAssertThrowsError(
+            try ServerLaunchSpec.make(
+                pythonPath: "/opt/python/bin/python3",
+                lmwPath: "/opt/lmw/bin/lmw",
+                sqlDir: "sql",
+                port: 8000,
+                dataDir: "/data",
+                parentPID: 1,
+                cookieSecret: "short"
+            )
+        ) { error in
+            XCTAssertEqual(error as? LaunchSpecError, .relativeSQLDir("sql"))
+        }
     }
 
     /// The overlay wins over a conflicting `baseEnvironment` key.
     func testOverlayWinsOverBase() throws {
         let spec = try ServerLaunchSpec.make(
             pythonPath: "/opt/python/bin/python3",
+            lmwPath: "/opt/lmw/bin/lmw",
+            sqlDir: "/opt/app/db/sql",
             port: 8000,
             dataDir: "/data",
             parentPID: 4242,
@@ -272,18 +414,21 @@ final class ServerLaunchSpecTests: XCTestCase {
     /// already in the base environment wins, and nil or "" leaves it out.
     func testBuildVersionPassedThrough() throws {
         let spec = try ServerLaunchSpec.make(
-            pythonPath: "/opt/python/bin/python3", port: 8000, dataDir: "/data",
+            pythonPath: "/opt/python/bin/python3", lmwPath: "/opt/lmw/bin/lmw", sqlDir: "/opt/app/db/sql",
+            port: 8000, dataDir: "/data",
             parentPID: 1, cookieSecret: validSecret, buildVersion: "v2026.11.20.1"
         )
         XCTAssertEqual(spec.environment["VW_BUILD_VERSION"], "v2026.11.20.1")
         let pinned = try ServerLaunchSpec.make(
-            pythonPath: "/opt/python/bin/python3", port: 8000, dataDir: "/data",
+            pythonPath: "/opt/python/bin/python3", lmwPath: "/opt/lmw/bin/lmw", sqlDir: "/opt/app/db/sql",
+            port: 8000, dataDir: "/data",
             parentPID: 1, cookieSecret: validSecret,
             baseEnvironment: ["VW_BUILD_VERSION": "v2026.01.01.1"], buildVersion: "v2026.11.20.1"
         )
         XCTAssertEqual(pinned.environment["VW_BUILD_VERSION"], "v2026.01.01.1")
         let none = try ServerLaunchSpec.make(
-            pythonPath: "/opt/python/bin/python3", port: 8000, dataDir: "/data",
+            pythonPath: "/opt/python/bin/python3", lmwPath: "/opt/lmw/bin/lmw", sqlDir: "/opt/app/db/sql",
+            port: 8000, dataDir: "/data",
             parentPID: 1, cookieSecret: validSecret, buildVersion: ""
         )
         XCTAssertNil(none.environment["VW_BUILD_VERSION"])
@@ -294,6 +439,8 @@ final class ServerLaunchSpecTests: XCTestCase {
     func testHfCacheDirOptional() throws {
         let withCache = try ServerLaunchSpec.make(
             pythonPath: "/opt/python/bin/python3",
+            lmwPath: "/opt/lmw/bin/lmw",
+            sqlDir: "/opt/app/db/sql",
             port: 8000,
             dataDir: "/data",
             parentPID: 1,
@@ -304,6 +451,8 @@ final class ServerLaunchSpecTests: XCTestCase {
 
         let nilCache = try ServerLaunchSpec.make(
             pythonPath: "/opt/python/bin/python3",
+            lmwPath: "/opt/lmw/bin/lmw",
+            sqlDir: "/opt/app/db/sql",
             port: 8000,
             dataDir: "/data",
             parentPID: 1,
@@ -315,6 +464,8 @@ final class ServerLaunchSpecTests: XCTestCase {
 
         let noBase = try ServerLaunchSpec.make(
             pythonPath: "/opt/python/bin/python3",
+            lmwPath: "/opt/lmw/bin/lmw",
+            sqlDir: "/opt/app/db/sql",
             port: 8000,
             dataDir: "/data",
             parentPID: 1,
@@ -328,6 +479,8 @@ final class ServerLaunchSpecTests: XCTestCase {
     func testPythonPathAndHomeRemoved() throws {
         let spec = try ServerLaunchSpec.make(
             pythonPath: "/opt/python/bin/python3",
+            lmwPath: "/opt/lmw/bin/lmw",
+            sqlDir: "/opt/app/db/sql",
             port: 8000,
             dataDir: "/data",
             parentPID: 1,
@@ -344,6 +497,8 @@ final class ServerLaunchSpecTests: XCTestCase {
     func testRedactedDescriptionHidesSecret() throws {
         let spec = try ServerLaunchSpec.make(
             pythonPath: "/opt/python/bin/python3",
+            lmwPath: "/opt/lmw/bin/lmw",
+            sqlDir: "/opt/app/db/sql",
             port: 8000,
             dataDir: "/data",
             parentPID: 1,
@@ -380,6 +535,8 @@ final class ServerLaunchSpecTests: XCTestCase {
     func testPlatformProfileIsApple() throws {
         let spec = try ServerLaunchSpec.make(
             pythonPath: "/opt/python/bin/python3",
+            lmwPath: "/opt/lmw/bin/lmw",
+            sqlDir: "/opt/app/db/sql",
             port: 8000,
             dataDir: "/data",
             parentPID: 1,
@@ -393,6 +550,8 @@ final class ServerLaunchSpecTests: XCTestCase {
     func testPlatformProfileOverridesBase() throws {
         let linuxBase = try ServerLaunchSpec.make(
             pythonPath: "/opt/python/bin/python3",
+            lmwPath: "/opt/lmw/bin/lmw",
+            sqlDir: "/opt/app/db/sql",
             port: 8000,
             dataDir: "/data",
             parentPID: 1,
@@ -403,6 +562,8 @@ final class ServerLaunchSpecTests: XCTestCase {
 
         let emptyBase = try ServerLaunchSpec.make(
             pythonPath: "/opt/python/bin/python3",
+            lmwPath: "/opt/lmw/bin/lmw",
+            sqlDir: "/opt/app/db/sql",
             port: 8000,
             dataDir: "/data",
             parentPID: 1,
@@ -423,6 +584,8 @@ final class ServerLaunchSpecTests: XCTestCase {
     func testRedactedDescriptionShowsProfile() throws {
         let spec = try ServerLaunchSpec.make(
             pythonPath: "/opt/python/bin/python3",
+            lmwPath: "/opt/lmw/bin/lmw",
+            sqlDir: "/opt/app/db/sql",
             port: 8000,
             dataDir: "/data",
             parentPID: 1,
@@ -446,6 +609,8 @@ final class ServerLaunchSpecTests: XCTestCase {
     func testShellTokenSetInEnvironment() throws {
         let spec = try ServerLaunchSpec.make(
             pythonPath: "/opt/python/bin/python3",
+            lmwPath: "/opt/lmw/bin/lmw",
+            sqlDir: "/opt/app/db/sql",
             port: 8000,
             dataDir: "/data",
             parentPID: 1,
@@ -459,6 +624,8 @@ final class ServerLaunchSpecTests: XCTestCase {
     func testShellTokenNilLeavesKeyAbsent() throws {
         let spec = try ServerLaunchSpec.make(
             pythonPath: "/opt/python/bin/python3",
+            lmwPath: "/opt/lmw/bin/lmw",
+            sqlDir: "/opt/app/db/sql",
             port: 8000,
             dataDir: "/data",
             parentPID: 1,
@@ -473,6 +640,8 @@ final class ServerLaunchSpecTests: XCTestCase {
         let inherited = String(repeating: "f", count: 32)
         let spec = try ServerLaunchSpec.make(
             pythonPath: "/opt/python/bin/python3",
+            lmwPath: "/opt/lmw/bin/lmw",
+            sqlDir: "/opt/app/db/sql",
             port: 8000,
             dataDir: "/data",
             parentPID: 1,
@@ -488,6 +657,8 @@ final class ServerLaunchSpecTests: XCTestCase {
         let baseValue = String(repeating: "c", count: 64)
         let spec = try ServerLaunchSpec.make(
             pythonPath: "/opt/python/bin/python3",
+            lmwPath: "/opt/lmw/bin/lmw",
+            sqlDir: "/opt/app/db/sql",
             port: 8000,
             dataDir: "/data",
             parentPID: 1,
@@ -504,6 +675,8 @@ final class ServerLaunchSpecTests: XCTestCase {
         XCTAssertThrowsError(
             try ServerLaunchSpec.make(
                 pythonPath: "/opt/python/bin/python3",
+                lmwPath: "/opt/lmw/bin/lmw",
+                sqlDir: "/opt/app/db/sql",
                 port: 8000,
                 dataDir: "/data",
                 parentPID: 1,
@@ -516,6 +689,8 @@ final class ServerLaunchSpecTests: XCTestCase {
         XCTAssertNoThrow(
             try ServerLaunchSpec.make(
                 pythonPath: "/opt/python/bin/python3",
+                lmwPath: "/opt/lmw/bin/lmw",
+                sqlDir: "/opt/app/db/sql",
                 port: 8000,
                 dataDir: "/data",
                 parentPID: 1,
@@ -526,6 +701,8 @@ final class ServerLaunchSpecTests: XCTestCase {
         XCTAssertNoThrow(
             try ServerLaunchSpec.make(
                 pythonPath: "/opt/python/bin/python3",
+                lmwPath: "/opt/lmw/bin/lmw",
+                sqlDir: "/opt/app/db/sql",
                 port: 8000,
                 dataDir: "/data",
                 parentPID: 1,
@@ -536,6 +713,8 @@ final class ServerLaunchSpecTests: XCTestCase {
         XCTAssertThrowsError(
             try ServerLaunchSpec.make(
                 pythonPath: "/opt/python/bin/python3",
+                lmwPath: "/opt/lmw/bin/lmw",
+                sqlDir: "/opt/app/db/sql",
                 port: 8000,
                 dataDir: "/data",
                 parentPID: 1,
@@ -555,6 +734,8 @@ final class ServerLaunchSpecTests: XCTestCase {
             XCTAssertThrowsError(
                 try ServerLaunchSpec.make(
                     pythonPath: "/opt/python/bin/python3",
+                    lmwPath: "/opt/lmw/bin/lmw",
+                    sqlDir: "/opt/app/db/sql",
                     port: 8000,
                     dataDir: "/data",
                     parentPID: 1,
@@ -572,6 +753,8 @@ final class ServerLaunchSpecTests: XCTestCase {
         XCTAssertThrowsError(
             try ServerLaunchSpec.make(
                 pythonPath: "/opt/python/bin/python3",
+                lmwPath: "/opt/lmw/bin/lmw",
+                sqlDir: "/opt/app/db/sql",
                 port: 8000,
                 dataDir: "/data",
                 parentPID: 1,
@@ -589,6 +772,8 @@ final class ServerLaunchSpecTests: XCTestCase {
         XCTAssertThrowsError(
             try ServerLaunchSpec.make(
                 pythonPath: "/opt/python/bin/python3",
+                lmwPath: "/opt/lmw/bin/lmw",
+                sqlDir: "/opt/app/db/sql",
                 port: 8000,
                 dataDir: "/data",
                 parentPID: 1,
@@ -605,6 +790,8 @@ final class ServerLaunchSpecTests: XCTestCase {
     func testRedactedDescriptionHidesShellToken() throws {
         let spec = try ServerLaunchSpec.make(
             pythonPath: "/opt/python/bin/python3",
+            lmwPath: "/opt/lmw/bin/lmw",
+            sqlDir: "/opt/app/db/sql",
             port: 8000,
             dataDir: "/data",
             parentPID: 1,
@@ -623,6 +810,8 @@ final class ServerLaunchSpecTests: XCTestCase {
         let secret = String(repeating: "s", count: 40)
         let spec = try ServerLaunchSpec.make(
             pythonPath: "/opt/python/bin/python3",
+            lmwPath: "/opt/lmw/bin/lmw",
+            sqlDir: "/opt/app/db/sql",
             port: 8000,
             dataDir: "/data",
             parentPID: 1,

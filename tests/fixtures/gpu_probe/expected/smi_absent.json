@@ -1,0 +1,14 @@
+{
+  "gpu/snapshot": {
+    "gpus": [],
+    "apps": [],
+    "probe_error": "nvidia-smi not found",
+    "topology": null
+  },
+  "gpu/gpus": [],
+  "gpu/nvml": null,
+  "health": {
+    "state": "absent",
+    "error": "nvidia-smi not found"
+  }
+}

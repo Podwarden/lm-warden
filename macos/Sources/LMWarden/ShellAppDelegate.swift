@@ -113,6 +113,8 @@ final class ShellCore: @unchecked Sendable {
     init(
         ui: ShellAppDelegate,
         pythonPath: String,
+        lmwPath: String,
+        sqlDir: String,
         applicationSupport: String,
         webuiDir: String?,
         canCheckForUpdates: Bool
@@ -122,9 +124,17 @@ final class ShellCore: @unchecked Sendable {
         let queue = self.queue
         let settings = ShellSettings(store: UserDefaults.standard)
         let schedule = Self.schedule(on: queue)
-        let live = AppEnvironment.live(pythonPath: pythonPath, applicationSupport: applicationSupport, schedule: schedule)
+        let live = AppEnvironment.live(
+            pythonPath: pythonPath,
+            lmwPath: lmwPath,
+            sqlDir: sqlDir,
+            applicationSupport: applicationSupport,
+            schedule: schedule
+        )
         let environment = AppEnvironment(
             pythonPath: live.pythonPath,
+            lmwPath: live.lmwPath,
+            sqlDir: live.sqlDir,
             applicationSupport: live.applicationSupport,
             parentPID: live.parentPID,
             baseEnvironment: live.baseEnvironment,
@@ -467,6 +477,30 @@ final class ShellAppDelegate: NSObject, NSApplicationDelegate {
         bundlePath + "/Contents/Resources/python/bin/" + bundledInterpreterName
     }
 
+    /// The front door inside the bundle (laid down by bundle-lmw.sh): the
+    /// process the shell launches and supervises; it starts the interpreter.
+    nonisolated static func bundledLMWPath(bundlePath: String = Bundle.main.bundlePath) -> String {
+        bundlePath + "/Contents/Resources/bin/lmw"
+    }
+
+    /// The bundled app's migrations, which lmw applies before it starts the
+    /// server: `app/db/sql` in the embedded interpreter's site-packages
+    /// (bundle-python.sh installs app/ there), under whichever
+    /// `lib/python3.X` the bundle carries (the highest when, oddly, several).
+    /// With none listed the path names `lib/python3`, which does not exist,
+    /// so lmw's start-up error names it in the server log.
+    nonisolated static func bundledSQLDir(
+        bundlePath: String = Bundle.main.bundlePath,
+        listDirectory: (String) -> [String] = { (try? FileManager.default.contentsOfDirectory(atPath: $0)) ?? [] }
+    ) -> String {
+        let lib = bundlePath + "/Contents/Resources/python/lib"
+        let versions = listDirectory(lib).filter { $0.hasPrefix("python3.") }
+        let newest = versions.max { a, b in
+            a.compare(b, options: .numeric) == .orderedAscending
+        } ?? "python3"
+        return lib + "/" + newest + "/site-packages/app/db/sql"
+    }
+
     /// The web UI export inside the bundle (laid down by bundle-webui.sh).
     nonisolated static func bundledWebUIPath(bundlePath: String = Bundle.main.bundlePath) -> String {
         bundlePath + "/Contents/Resources/webui"
@@ -546,6 +580,8 @@ final class ShellAppDelegate: NSObject, NSApplicationDelegate {
         let core = ShellCore(
             ui: self,
             pythonPath: Self.bundledPythonPath(),
+            lmwPath: Self.bundledLMWPath(),
+            sqlDir: Self.bundledSQLDir(),
             applicationSupport: AppPaths.defaultApplicationSupport(),
             webuiDir: Self.bundledWebUIDir(),
             canCheckForUpdates: updater.canCheckForUpdates

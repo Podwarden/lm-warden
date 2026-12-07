@@ -180,6 +180,8 @@ function installFetchStub(opts: {
   gpus: unknown[];
   allowedIndices?: number[] | null;
   backends?: unknown;
+  /** Hold the GPU answer until this settles (default: a short delay). */
+  gpusGate?: Promise<void>;
 }) {
   posted = null;
   const mock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -191,6 +193,9 @@ function installFetchStub(opts: {
     if (url === "/api/models/templates") return json([]);
     if (url === "/api/system/backends") return json(opts.backends ?? BACKENDS_NO_PIN);
     if (url === "/api/system/gpus") {
+      // The GPU probe answers after the engines do, as it can on a real box
+      // (it shells out to the driver). See `gpusReady`.
+      await (opts.gpusGate ?? new Promise((r) => setTimeout(r, 20)));
       return json({
         probed_at: "x",
         probe_error: null,
@@ -223,6 +228,14 @@ async function openDialog(opts: Parameters<typeof installFetchStub>[0]) {
   });
   fireEvent.click(screen.getByRole("button", { name: /discover/i }));
   await screen.findByTestId("file-table");
+}
+
+// The GPU list is fetched only once discovery answers, independently of the
+// engines (`/api/system/backends`), and the default selection arrives with it.
+// Until then the form holds no GPU, so Add stops at "Select at least one GPU"
+// and posts nothing. Wait for the default selection before submitting.
+async function gpusReady() {
+  await waitFor(() => expect(screen.getByLabelText(/#0/)).toBeChecked());
 }
 
 beforeEach(() => {
@@ -338,6 +351,7 @@ describe("add-model — engine version", () => {
     const field = await screen.findByTestId("engine-version");
     await waitFor(() => expect(field).not.toBeDisabled());
     fireEvent.change(field, { target: { value: "0.25.1" } });
+    await gpusReady();
     fireEvent.click(screen.getByRole("button", { name: /^add$/i }));
 
     await waitFor(() => expect(posted).not.toBeNull());
@@ -349,9 +363,15 @@ describe("add-model — engine version", () => {
     // Sending a version the driver will discard is the silent-no-op this whole
     // capability split exists to prevent. #215b: the field is hidden under the
     // subprocess driver, and the submit path still drops the pin.
-    await openDialog({ gpus: FREE_GPUS });
+    // The GPU answer is held until the engines' line is up, the order CI hit:
+    // a submit that does not wait for the default GPU posts nothing, every run.
+    let release!: () => void;
+    const gpusGate = new Promise<void>((r) => { release = r; });
+    await openDialog({ gpus: FREE_GPUS, gpusGate });
     fireEvent.click(screen.getByLabelText("select model.safetensors"));
     await screen.findByTestId("engine-version-fixed");
+    release();
+    await gpusReady();
     fireEvent.click(screen.getByRole("button", { name: /^add$/i }));
 
     await waitFor(() => expect(posted).not.toBeNull());

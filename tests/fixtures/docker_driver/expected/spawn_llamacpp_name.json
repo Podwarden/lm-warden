@@ -1,0 +1,399 @@
+{
+  "requests": [
+    {
+      "method": "GET",
+      "path": "/version",
+      "query": [],
+      "headers": {},
+      "body": null,
+      "response": {
+        "status": 200,
+        "body": {
+          "ApiVersion": "1.44",
+          "MinAPIVersion": "1.24",
+          "Version": "25.0.0-fake",
+          "Os": "linux",
+          "Arch": "amd64"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1.44/containers/vllm-warden-engine-m1-llamacpp/json",
+      "query": [],
+      "headers": {},
+      "body": null,
+      "response": {
+        "status": 404,
+        "body": {
+          "message": "No such container: vllm-warden-engine-m1-llamacpp"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1.44/containers/create",
+      "query": [
+        [
+          "name",
+          "vllm-warden-engine-m1-llamacpp"
+        ]
+      ],
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "ExposedPorts": {
+          "8002/tcp": {}
+        },
+        "Tty": false,
+        "OpenStdin": false,
+        "StdinOnce": false,
+        "AttachStdin": false,
+        "AttachStdout": false,
+        "AttachStderr": false,
+        "Env": [
+          "HF_HUB_CACHE=/root/.cache/huggingface/hub",
+          "CUDA_VISIBLE_DEVICES=0",
+          "VLLM_USE_V1=1"
+        ],
+        "Cmd": [
+          "-hf",
+          "unsloth/Qwen3-0.6B-GGUF:Q4_K_M",
+          "--host",
+          "0.0.0.0",
+          "--port",
+          "8002"
+        ],
+        "Image": "ghcr.io/ggml-org/llama.cpp:server-cuda",
+        "Volumes": {
+          "/root/.cache/huggingface": {}
+        },
+        "NetworkDisabled": false,
+        "Entrypoint": [
+          "/app/llama-server"
+        ],
+        "HostConfig": {
+          "ShmSize": 17179869184,
+          "IpcMode": "host",
+          "NetworkMode": "vllm-warden_default",
+          "Binds": [
+            "vllm-warden-hfcache:/root/.cache/huggingface:rw"
+          ],
+          "PortBindings": {
+            "8002/tcp": [
+              {
+                "HostIp": "",
+                "HostPort": "8002"
+              }
+            ]
+          },
+          "DeviceRequests": [
+            {
+              "Driver": "",
+              "Count": 0,
+              "DeviceIDs": [
+                "0"
+              ],
+              "Capabilities": [
+                [
+                  "gpu"
+                ]
+              ],
+              "Options": {}
+            }
+          ]
+        },
+        "NetworkingConfig": {
+          "vllm-warden_default": null
+        },
+        "Labels": {
+          "vllm-warden.model_id": "m1"
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "Id": "3d8327e4b9229ed326fe1d577db6f2cd68b360f4c4727333c43d17e136d0e6c8",
+          "Warnings": []
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1.44/containers/3d8327e4b9229ed326fe1d577db6f2cd68b360f4c4727333c43d17e136d0e6c8/json",
+      "query": [],
+      "headers": {},
+      "body": null,
+      "response": {
+        "status": 200,
+        "body": {
+          "Id": "3d8327e4b9229ed326fe1d577db6f2cd68b360f4c4727333c43d17e136d0e6c8",
+          "Name": "/vllm-warden-engine-m1-llamacpp",
+          "Image": "ghcr.io/ggml-org/llama.cpp:server-cuda",
+          "State": {
+            "Status": "created",
+            "Running": false,
+            "Pid": 0,
+            "ExitCode": 0
+          },
+          "Config": {
+            "Tty": false,
+            "Image": "ghcr.io/ggml-org/llama.cpp:server-cuda",
+            "Env": [
+              "HF_HUB_CACHE=/root/.cache/huggingface/hub",
+              "CUDA_VISIBLE_DEVICES=0",
+              "VLLM_USE_V1=1"
+            ],
+            "Entrypoint": [
+              "/app/llama-server"
+            ],
+            "Cmd": [
+              "-hf",
+              "unsloth/Qwen3-0.6B-GGUF:Q4_K_M",
+              "--host",
+              "0.0.0.0",
+              "--port",
+              "8002"
+            ],
+            "Labels": {
+              "vllm-warden.model_id": "m1"
+            }
+          },
+          "HostConfig": {
+            "ShmSize": 17179869184,
+            "IpcMode": "host",
+            "NetworkMode": "vllm-warden_default",
+            "Binds": [
+              "vllm-warden-hfcache:/root/.cache/huggingface:rw"
+            ],
+            "PortBindings": {
+              "8002/tcp": [
+                {
+                  "HostIp": "",
+                  "HostPort": "8002"
+                }
+              ]
+            },
+            "DeviceRequests": [
+              {
+                "Driver": "",
+                "Count": 0,
+                "DeviceIDs": [
+                  "0"
+                ],
+                "Capabilities": [
+                  [
+                    "gpu"
+                  ]
+                ],
+                "Options": {}
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1.44/containers/3d8327e4b9229ed326fe1d577db6f2cd68b360f4c4727333c43d17e136d0e6c8/start",
+      "query": [],
+      "headers": {},
+      "body": null,
+      "response": {
+        "status": 204,
+        "body": null
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1.44/containers/3d8327e4b9229ed326fe1d577db6f2cd68b360f4c4727333c43d17e136d0e6c8/json",
+      "query": [],
+      "headers": {},
+      "body": null,
+      "response": {
+        "status": 200,
+        "body": {
+          "Id": "3d8327e4b9229ed326fe1d577db6f2cd68b360f4c4727333c43d17e136d0e6c8",
+          "Name": "/vllm-warden-engine-m1-llamacpp",
+          "Image": "ghcr.io/ggml-org/llama.cpp:server-cuda",
+          "State": {
+            "Status": "running",
+            "Running": true,
+            "Pid": 4242,
+            "ExitCode": 0
+          },
+          "Config": {
+            "Tty": false,
+            "Image": "ghcr.io/ggml-org/llama.cpp:server-cuda",
+            "Env": [
+              "HF_HUB_CACHE=/root/.cache/huggingface/hub",
+              "CUDA_VISIBLE_DEVICES=0",
+              "VLLM_USE_V1=1"
+            ],
+            "Entrypoint": [
+              "/app/llama-server"
+            ],
+            "Cmd": [
+              "-hf",
+              "unsloth/Qwen3-0.6B-GGUF:Q4_K_M",
+              "--host",
+              "0.0.0.0",
+              "--port",
+              "8002"
+            ],
+            "Labels": {
+              "vllm-warden.model_id": "m1"
+            }
+          },
+          "HostConfig": {
+            "ShmSize": 17179869184,
+            "IpcMode": "host",
+            "NetworkMode": "vllm-warden_default",
+            "Binds": [
+              "vllm-warden-hfcache:/root/.cache/huggingface:rw"
+            ],
+            "PortBindings": {
+              "8002/tcp": [
+                {
+                  "HostIp": "",
+                  "HostPort": "8002"
+                }
+              ]
+            },
+            "DeviceRequests": [
+              {
+                "Driver": "",
+                "Count": 0,
+                "DeviceIDs": [
+                  "0"
+                ],
+                "Capabilities": [
+                  [
+                    "gpu"
+                  ]
+                ],
+                "Options": {}
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1.44/containers/3d8327e4b9229ed326fe1d577db6f2cd68b360f4c4727333c43d17e136d0e6c8/logs",
+      "query": [
+        [
+          "stderr",
+          "1"
+        ],
+        [
+          "stdout",
+          "1"
+        ],
+        [
+          "timestamps",
+          "0"
+        ],
+        [
+          "follow",
+          "1"
+        ],
+        [
+          "tail",
+          "all"
+        ]
+      ],
+      "headers": {},
+      "body": null,
+      "response": {
+        "status": 200,
+        "frames": []
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1.44/containers/3d8327e4b9229ed326fe1d577db6f2cd68b360f4c4727333c43d17e136d0e6c8/json",
+      "query": [],
+      "headers": {},
+      "body": null,
+      "response": {
+        "status": 200,
+        "body": {
+          "Id": "3d8327e4b9229ed326fe1d577db6f2cd68b360f4c4727333c43d17e136d0e6c8",
+          "Name": "/vllm-warden-engine-m1-llamacpp",
+          "Image": "ghcr.io/ggml-org/llama.cpp:server-cuda",
+          "State": {
+            "Status": "running",
+            "Running": true,
+            "Pid": 4242,
+            "ExitCode": 0
+          },
+          "Config": {
+            "Tty": false,
+            "Image": "ghcr.io/ggml-org/llama.cpp:server-cuda",
+            "Env": [
+              "HF_HUB_CACHE=/root/.cache/huggingface/hub",
+              "CUDA_VISIBLE_DEVICES=0",
+              "VLLM_USE_V1=1"
+            ],
+            "Entrypoint": [
+              "/app/llama-server"
+            ],
+            "Cmd": [
+              "-hf",
+              "unsloth/Qwen3-0.6B-GGUF:Q4_K_M",
+              "--host",
+              "0.0.0.0",
+              "--port",
+              "8002"
+            ],
+            "Labels": {
+              "vllm-warden.model_id": "m1"
+            }
+          },
+          "HostConfig": {
+            "ShmSize": 17179869184,
+            "IpcMode": "host",
+            "NetworkMode": "vllm-warden_default",
+            "Binds": [
+              "vllm-warden-hfcache:/root/.cache/huggingface:rw"
+            ],
+            "PortBindings": {
+              "8002/tcp": [
+                {
+                  "HostIp": "",
+                  "HostPort": "8002"
+                }
+              ]
+            },
+            "DeviceRequests": [
+              {
+                "Driver": "",
+                "Count": 0,
+                "DeviceIDs": [
+                  "0"
+                ],
+                "Capabilities": [
+                  [
+                    "gpu"
+                  ]
+                ],
+                "Options": {}
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "results": {
+    "pid": 4242,
+    "host": "vllm-warden-engine-m1-llamacpp",
+    "returncode": null,
+    "stats": null,
+    "error": null,
+    "log": "<SENTINEL>\n"
+  }
+}

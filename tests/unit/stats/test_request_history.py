@@ -407,7 +407,7 @@ async def test_v2_readers_skip_the_forest_columns(tmp_path):
     assert rh._COLUMNS == (
         rh._READ_COLUMNS
         + rh._FOREST_COLUMNS
-        + rh._COBS2_COLUMNS
+        + rh._KVSIG_COLUMNS
         + rh._SESSIONS_COLUMNS
         + rh._DIET_COLUMNS
         + rh._KV_ISO_COLUMNS

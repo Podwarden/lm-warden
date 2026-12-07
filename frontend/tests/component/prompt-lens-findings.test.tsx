@@ -319,7 +319,7 @@ describe('request findings in the request view', () => {
     expect(chip.textContent).not.toContain('Fix:');
   });
 
-  it('never renders the word cobs2, god mode, or (for a key holder) cached', async () => {
+  it('never renders god mode or (for a key holder) cached', async () => {
     const all = { turn: 9, findings: [...TURN9.findings, ...EXTRA, ...ALL], names: NAMES };
     for (const scope of ['admin', 'key'] as const) {
       const fn = scope === 'admin' ? h.admin : h.key;
@@ -330,7 +330,6 @@ describe('request findings in the request view', () => {
       const text = container.textContent ?? '';
       const titles = Array.from(strip.querySelectorAll('[title]')).map((e) => e.getAttribute('title') ?? '');
       for (const t of [text, ...titles]) {
-        expect(t).not.toMatch(/cobs2/i);
         expect(t).not.toMatch(/god ?mode/i);
       }
       if (scope === 'key') {

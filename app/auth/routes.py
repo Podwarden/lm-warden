@@ -83,6 +83,8 @@ async def login(body: LoginBody, request: Request, response: Response):
         raise too_many_attempts(wait, LOGIN_THROTTLED_MESSAGE)
     async with open_db(settings.db_path) as db:
         user = await UserRepo(db).get_by_username(body.username)
+    if user is not None and user.username.startswith("key:"):
+        user = None  # a key holder's chat owner row (app/chat2/identity.py): never a login
     # An unknown user is checked against a constant hash, so the response
     # time matches "user exists, wrong password" (and is refused whatever
     # the constant's password).

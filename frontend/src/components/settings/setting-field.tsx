@@ -5,6 +5,7 @@ import type { FieldHint } from "@/lib/settings-hints";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Select, type SelectOption } from "@/components/ui/select";
+import { FieldRow, NumberBox, RestartTag, Switch } from "@/components/settings/field-row";
 import { GpuChecklist, type GpuInfo } from "@/components/gpu/gpu-checklist";
 
 // ---------------------------------------------------------------------------
@@ -49,7 +50,7 @@ type CommonProps = {
    *  deleted), and no per-field "requires model-reload" badge (the page
    *  states the reload rule once, on its band heading). Default "legacy":
    *  the global settings tabs render exactly as before. */
-  chrome?: "legacy" | "token";
+  chrome?: "legacy" | "token" | "row";
   /** The draft differs from the saved value: an amber dot beside the label
    *  (aria-hidden) plus an sr-only "(unsaved)" in the hint — never inside
    *  the `<label>`, so the label's accessible name does not change. */
@@ -387,6 +388,52 @@ export function SettingField(props: Props) {
   const describedIds = describedBy ? `${describedBy} ${hintId}` : hintId;
   const longHintId = useId();
   const [moreOpen, setMoreOpen] = useState(false);
+
+  if (chrome === "row") {
+    const kind = isRestartBadge(field.restart) ? field.restart : null;
+    const control =
+      props.kind === "number" ? (
+        <span className="inline-flex items-center gap-2">
+          <NumberBox
+            id={inputId}
+            value={props.value === null ? "" : String(props.value)}
+            placeholder={props.placeholder}
+            disabled={disabled}
+            decimal={props.step !== undefined && props.step < 1}
+            onChange={(raw) => {
+              if (raw === "") return props.onChange(null);
+              const n = Number(raw);
+              if (Number.isFinite(n)) props.onChange(n);
+            }}
+          />
+          {field.unit && <span className="text-[12.5px] text-chat-muted">{field.unit}</span>}
+        </span>
+      ) : props.kind === "boolean" ? (
+        <Switch id={inputId} checked={props.value} disabled={disabled} onChange={props.onChange} describedBy={hintId} />
+      ) : props.kind === "text" ? (
+        <div className="max-w-[360px]">{renderControl(props, inputId, hintId, disabled)}</div>
+      ) : (
+        renderControl(props, inputId, hintId, disabled)
+      );
+    return (
+      <FieldRow
+        label={field.label}
+        htmlFor={props.kind === "gpu-set" || props.kind === "tristate" ? undefined : inputId}
+        tags={kind ? <RestartTag kind={kind} /> : null}
+        help={
+          <span id={hintId}>
+            {field.hint}
+            {dirty && <span className="sr-only"> (unsaved)</span>}
+          </span>
+        }
+        dirty={dirty}
+      >
+        {control}
+        {rightSlot}
+        {afterControl}
+      </FieldRow>
+    );
+  }
 
   // Restart badges: filter out "none" up front so the JSX below doesn't
   // need to repeat the check, and TypeScript-narrow the kind for the

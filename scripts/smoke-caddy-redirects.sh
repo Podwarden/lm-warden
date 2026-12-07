@@ -21,15 +21,11 @@ services:
     ports: ["18080:8080"]
     volumes:
       - $CADDYFILE:/etc/caddy/Caddyfile:ro
-    depends_on: [api, ui]
+    depends_on: [api]
   api:
     image: hashicorp/http-echo
     command: ["-text=mock-api", "-listen=:8080"]
     expose: ["8080"]
-  ui:
-    image: hashicorp/http-echo
-    command: ["-text=mock-ui", "-listen=:3000"]
-    expose: ["3000"]
 EOF
 
 docker compose -f "$COMPOSE_DIR/compose.yml" up -d >/dev/null
@@ -80,7 +76,7 @@ proxied() {
 # fallback handler; /api-keys must not be taken by /api/*, nor
 # /cache-aware-routing by the /cache redirect.
 for p in / /_landing /_landing/assets/shot-stats.webp /robots.txt /sitemap.xml /llms.txt /llms-full.txt \
-         /faq /api-keys /cache-aware-routing /coding-agents /coding-agents/codex-cli /agent-guide.md /no-such-page; do
+         /ui/ /ui/models/ /_next/static/x /faq /api-keys /cache-aware-routing /coding-agents /coding-agents/codex-cli /agent-guide.md /no-such-page; do
   proxied "$p"
 done
 

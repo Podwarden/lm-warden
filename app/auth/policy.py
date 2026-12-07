@@ -118,6 +118,27 @@ FOREST_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("PUT", "/api/me/prompt-lens/wontfix/{rule}"),
         ("DELETE", "/api/me/prompt-lens/wontfix/{rule}"),
     }
+    | {
+        # Chat (app/chat2/identity.py): a key holder's own chats, on their own key. An admin
+        # session or admin token opens these too (its own chats, on the playground key).
+        ("GET", "/api/chat2/_whoami"),
+        ("POST", "/api/chat2/chats"),
+        ("GET", "/api/chat2/chats"),
+        ("GET", "/api/chat2/chats/{chat_id}"),
+        ("PATCH", "/api/chat2/chats/{chat_id}"),
+        ("DELETE", "/api/chat2/chats/{chat_id}"),
+        ("DELETE", "/api/chat2/chats"),
+        ("POST", "/api/chat2/chats/{chat_id}/fork"),
+        ("GET", "/api/chat2/defaults"),
+        ("PUT", "/api/chat2/defaults"),
+        ("GET", "/api/chat2/models"),
+        ("GET", "/api/chat2/budget"),
+        ("POST", "/api/chat2/chats/{chat_id}/turns"),
+        ("POST", "/api/chat2/chats/{chat_id}/turn/abort"),
+        ("GET", "/api/chat2/chats/{chat_id}/turn/live"),
+        ("POST", "/api/chat2/attachments"),
+        ("DELETE", "/api/chat2/attachments/{attachment_id}"),
+    }
 )
 
 #: The key holder's ticket streams (ruling G-F2): a single-use ticket minted by

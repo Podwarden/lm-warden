@@ -18,7 +18,7 @@ CANARY = "CANARY-8e2c41f7-lens"
 ME = "/api/me/prompt-lens/requests/{}/findings"
 ADMIN = "/api/admin/prompt-lens/requests/{}/findings"
 #: Every column the lens added or reads (0045, 0055, 0063), and the shape and calls.
-LENS_COLUMNS = (*store._COLS[store._COLS.index("lens_break") :], "tools_out", "cobs2_shape")
+LENS_COLUMNS = (*store._COLS[store._COLS.index("lens_break") :], "tools_out", "kvsig_shape")
 
 
 def run_session_with_canary(client: Any, plaintext: str) -> None:

@@ -34,7 +34,7 @@ from starlette.responses import JSONResponse
 
 from app.proxy.auth import token_allows
 from app.proxy.model_cache import all_aliases, all_models
-from app.proxy.request_id import REQUEST_ID_HEADER
+from app.proxy.request_id import REQUEST_ID_HEADER, SHAPING_HEADER
 
 if TYPE_CHECKING:
     from fastapi import Request
@@ -395,7 +395,7 @@ def _is_anthropic(request: Request) -> bool:
 
 
 def render(request: Request, exc: ModelUnavailable) -> JSONResponse:
-    headers = {}
+    headers = {SHAPING_HEADER: "none"}  # refused before the shaping stage: nothing was shaped
     if exc.retry_after_s is not None:
         headers["Retry-After"] = str(exc.retry_after_s)
     if exc.request_id:

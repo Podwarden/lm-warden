@@ -79,6 +79,7 @@ export function KeyShell({
   children,
   fill = false,
   crumb,
+  testid = "prompt-lens-page",
 }: {
   children: React.ReactNode;
   /** The page takes the whole screen (Prompt Lens): no centred box, and the
@@ -86,6 +87,8 @@ export function KeyShell({
   fill?: boolean;
   /** A trail under the nav, "Home › <crumb>" (Home is the area's overview). */
   crumb?: string;
+  /** The full-screen page's test id (``fill`` only). */
+  testid?: string;
 }) {
   const path = usePathname() ?? "";
   const { data, error } = useMe<MeKey>("/api/me/key");
@@ -145,7 +148,7 @@ export function KeyShell({
     </div>
   );
   return fill ? (
-    <FullScreen testid="prompt-lens-page">{shell}</FullScreen>
+    <FullScreen testid={testid}>{shell}</FullScreen>
   ) : (
     <div className="mx-auto max-w-6xl px-4 py-4">{shell}</div>
   );

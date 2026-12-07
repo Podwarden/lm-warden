@@ -52,7 +52,7 @@ def _insert(db, rid, *, tok="tok1", sess="S", parent=None, fin=1000.0, dur=2.0, 
         "duration_s": dur,
         "started_iso": "2026-10-25T10:00:00Z",
         "orphan": 0,
-        "cobs2_session": sess,
+        "kvsig_session": sess,
         "session_key": sess,
         "parent_session_key": parent,
     }
@@ -66,7 +66,7 @@ def _insert(db, rid, *, tok="tok1", sess="S", parent=None, fin=1000.0, dur=2.0, 
 
 
 def test_lookup_ref(db):
-    _insert(db, "r1", cobs2_sess_ref="a" * 32)
+    _insert(db, "r1", kvsig_sess_ref="a" * 32)
     assert lookup_ref(db, "a" * 32) == ("tok1", "S")
     assert lookup_ref(db, "b" * 32) is None
 
@@ -120,11 +120,11 @@ def test_rows_decode_shape_and_tools_out_defensively(db):
     _insert(
         db,
         "ok",
-        cobs2_shape=json.dumps({"chars": 5}),
+        kvsig_shape=json.dumps({"chars": 5}),
         tools_out=json.dumps([["agent", "ab12cd34"]]),
         relayed=1,
     )
-    _insert(db, "bad", cobs2_shape="{nope", tools_out="[1,2", fin=1001.0)
+    _insert(db, "bad", kvsig_shape="{nope", tools_out="[1,2", fin=1001.0)
     rows, _ = rows_for(db, "tok1", ["S"], limit=10)
     by = {r.id: r for r in rows}
     assert by["ok"].shape == {"chars": 5} and by["ok"].tools_out == (("agent", "ab12cd34"),)
@@ -138,7 +138,7 @@ def test_queries_use_the_new_indexes(db):
     plan = " ".join(
         str(r) for r in db.execute("EXPLAIN QUERY PLAN " + store._ROWS_SQL_FOR(1), ("tok1", "S", 5))
     )
-    assert "idx_request_history_cobs2_session" in plan
+    assert "idx_request_history_kvsig_session" in plan
 
 
 def test_list_rows_skips_sessionless_and_respects_since(db):
@@ -157,7 +157,7 @@ def test_list_rows_skips_sessionless_and_respects_since(db):
 
 def test_toolsets_and_tool_names_are_scoped_to_the_token(db):
     db.execute(
-        "INSERT INTO cobs2_toolsets VALUES (?,?,?)",
+        "INSERT INTO kvsig_toolsets VALUES (?,?,?)",
         ("d" * 32, json.dumps([["h1", "agent", 10]]), 1.0),
     )
     db.executemany(
@@ -218,11 +218,11 @@ def test_list_rows_read_dw_and_chars_in_sql(db):
     _insert(
         db,
         "r1",
-        cobs2_shape='{"chars":4000,"dw":{"dup":10,"boil":20,"reason":30}}',
+        kvsig_shape='{"chars":4000,"dw":{"dup":10,"boil":20,"reason":30}}',
         tools_out='[["read","ab12cd34"]]',
     )
-    _insert(db, "r2", cobs2_shape='{"chars":4000}', fin=1001.0)
-    _insert(db, "r3", cobs2_shape="not json", fin=1002.0)
+    _insert(db, "r2", kvsig_shape='{"chars":4000}', fin=1001.0)
+    _insert(db, "r3", kvsig_shape="not json", fin=1002.0)
     rows = {r.id: r for r in list_rows(db, since=0, token_id=None)[0]}
     assert (
         rows["r1"].dw == (10, 20, 30)
@@ -274,14 +274,14 @@ def test_recent_toolset_calls_counts_per_tool_for_the_keys_last_sessions(db):
     # 22 sessions of tok1 with the toolset: s00 is the oldest; the last 20 are s02..s21.
     for i in range(22):
         out = json.dumps([["fn", "aaaaaaaa", "x1"], ["fn", "bbbbbbbb"]]) if i % 2 == 0 else "[]"
-        _insert(db, f"r{i:02d}", sess=f"s{i:02d}", fin=1000.0 + i, cobs2_toolset=ts, tools_out=out)
+        _insert(db, f"r{i:02d}", sess=f"s{i:02d}", fin=1000.0 + i, kvsig_toolset=ts, tools_out=out)
     # the oldest session called a tool nobody else did: outside the last 20
     _insert(
         db,
         "old",
         sess="s00",
         fin=1000.5,
-        cobs2_toolset=ts,
+        kvsig_toolset=ts,
         tools_out=json.dumps([["fn", "cccccccc"]]),
     )
     # another key, another toolset, and a malformed tools_out are never counted
@@ -291,7 +291,7 @@ def test_recent_toolset_calls_counts_per_tool_for_the_keys_last_sessions(db):
         tok="tok2",
         sess="f1",
         fin=1030.0,
-        cobs2_toolset=ts,
+        kvsig_toolset=ts,
         tools_out=json.dumps([["fn", "aaaaaaaa"]]),
     )
     _insert(
@@ -299,10 +299,10 @@ def test_recent_toolset_calls_counts_per_tool_for_the_keys_last_sessions(db):
         "other",
         sess="o1",
         fin=1031.0,
-        cobs2_toolset="e" * 32,
+        kvsig_toolset="e" * 32,
         tools_out=json.dumps([["fn", "dddddddd"]]),
     )
-    _insert(db, "bad", sess="s03", fin=1003.5, cobs2_toolset=ts, tools_out="not json")
+    _insert(db, "bad", sess="s03", fin=1003.5, kvsig_toolset=ts, tools_out="not json")
     got = recent_toolset_calls(db, "tok1", ts)
     assert got == {"aaaaaaaa": 10, "bbbbbbbb": 10}  # even sessions s02..s20
     assert recent_toolset_calls(db, "tok1", ts, limit=1) == {}  # s21 called nothing

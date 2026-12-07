@@ -124,10 +124,21 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Literal
 
-from lmw_kv import calib, ram
-from lmw_kv.fair import DEFAULT_OWNER_WEIGHT, Policy, over_order, parts, shares
+from lmw_kv import calib, ram, slotframe
+from lmw_kv import codec as codecs
+from lmw_kv.fair import (
+    DEFAULT_OWNER_WEIGHT,
+    Policy,
+    over_order,
+    parts,
+    pin_budget,
+    pin_floor,
+    pin_limit,
+    shares,
+)
 from lmw_kv.format import (
     HEADER_LEN,
     Location,
@@ -136,11 +147,12 @@ from lmw_kv.format import (
     _existing_segments,
     _seg_path,
     load_or_create_data_key,
-    read_record_into,
+    read_records_into,
     record_size,
 )
 from lmw_kv.keys import Namespace, namespace_id
 from lmw_kv.manifest import Entry, Manifest, PosRow
+from lmw_kv.pins import Pin, PinBook
 from lmw_kv.ram import RamPool, create_pool_file, discard_stale, fit_memory, fit_shm
 from lmw_kv.retired import RETIRED_NAME, RetiredScopes, RetiredStoreError
 from lmw_kv.reuse import REUSE_NAME, PosCounters, ReuseBook, empty_report
@@ -167,10 +179,28 @@ JOURNAL_MAX = 256
 RECLAIM_WAIT_S = 60.0
 #: How often an idle writer looks at the reclaim lane (a job does not wake the write queue).
 RECLAIM_POLL_S = 0.05
+#: A write refused because every reclaim plan was busy, or a RAM copy
+#: that lost its NVMe copy, is queued again (``Store._late``) at most this many times, each
+#: not sooner than ``LATE_RETRY_S`` after the last, then it stays RAM only (``write_skipped``).
+LATE_RETRIES = 3
+#: A reclaim plan that would drop more than this many times the
+#: segment's own records (descendants of blocks whose RAM copy is gone) is passed over for
+#: another segment, unless there is none.
+CASCADE_K = 4
+LATE_RETRY_S = 1.0
+#: A save offered for a stored block refreshes its NVMe record's
+#: last use at most this often (one manifest row per refresh).
+DUP_TOUCH_MIN_S = 60.0
 #: Pause after each segment a reclaim deleted, the lock free: waiting lookups get it.
 RECLAIM_NAP_S = 0.002
 HITS_MAX = 10_000
 MANIFEST_NAME = "manifest.db"
+#: Blocks a ``begin_saves`` or ``commit_saves`` handles per lock hold. One hold for a whole
+#: engine step (thousands of blocks with per-chunk window snapshots) held the lock 130 ms
+#: at p99 on VM 109, and loads queued behind it: their lock wait reached 6 s at p99.
+SAVE_HOLD_BLOCKS = 64
+#: Most RAM hits ``begin_load`` pins in one lock hold (``_pin_ram_run``).
+RAM_RUN_MAX = 256
 #: Longest a load waits for another load's promotion of the same block; then a miss.
 PROMOTE_WAIT_S = 10.0
 #: Worker threads that read, check and decrypt the NVMe records of a ``begin_load``'s
@@ -178,6 +208,43 @@ PROMOTE_WAIT_S = 10.0
 #: and ``AESGCM.decrypt_into`` release the GIL; 8 cover the test host's disk (4.3 GB/s
 #: at 4 threads of direct reads).
 PROMOTE_THREADS = 8
+#: A batching block codec (a GPU one) encodes up to this many waiting blocks, and at most this
+#: many raw bytes, in the call that encodes the block at the head of the write queue.
+AHEAD_ITEMS = 128
+AHEAD_BYTES = 64 << 20
+#: Longest wait between two tries at a RAM pool that did not fit (``Store._ram_retry_loop``).
+RAM_RETRY_MAX_WAIT_S = 15.0
+#: Watermark eviction (``Policy.ram_high_pct`` and friends): how often the background
+#: evictor looks when nothing woke it, and how long the writer leaves NVMe alone after a
+#: pass that could free nothing (every segment busy).
+WATERMARK_POLL_S = 0.5
+#: Pins are looked at for expiry this often (at most), by the background thread.
+PIN_SWEEP_S = 1.0
+#: Sessions the store remembers a prefix end for, and the longest chain one pin walks.
+SESSIONS_MAX = 8192
+PIN_CHAIN_MAX = 16384
+WATERMARK_NVME_RETRY_S = 1.0
+#: ``Store.prefetch``: a speculative promotion (NVMe to RAM before a load asks) never evicts
+#: anything: it takes a free slot only while at least this share of the pool's slots stays
+#: free afterwards, and never past the tenant's own RAM cap. Room is the loads' and the
+#: saves' first, a prefetch only uses what is idle.
+PREFETCH_KEEP_FREE_SHARE = 0.10
+#: A speculative block a lookup matched is not dropped for this long: the scheduler matches
+#: a request on it, then the worker loads it a step later. Dropping it in between fails the
+#: load, and a hybrid model then recomputes the whole request (vLLM takes no partial load).
+SPEC_MATCH_HOLD_S = 30.0
+#: The most speculative blocks one victim search looks at. Each one passed over goes to the
+#: back, so successive searches walk the whole list in turn; with thousands of snapshots
+#: under stored blocks (parents, never droppable) a full scan per eviction held the lock
+#: for over a second in one ``begin_load`` on VM 109.
+SPEC_SCAN_MAX = 256
+#: The clock of those holds (monotonic; not ``StoreConfig.clock``, which the lru golden counts).
+_mono = time.monotonic
+#: Most keys waiting for a prefetch worker at once; a call that would pass it queues the
+#: leading keys that fit (a prefix is only useful from its start).
+PREFETCH_QUEUE_MAX = 4096
+#: Prefetch worker threads: few, so that promotions a load is waiting for keep the rest.
+PREFETCH_THREADS = 2
 #: A namespace on NVMe that has not registered since the store opened is class dead only
 #: after this long (models load again after a restart).
 UNREGISTERED_GRACE_S = 1800.0
@@ -187,8 +254,6 @@ RANK_SLICE = 512
 RANK_TOP = 8
 RANK_DRAIN = 2048  # stale-heap entries moved to the new heap per reclaim
 RECLAIM_TRIES = 8
-#: A segment's dropped records count as dead bytes (reclaimed first) only from this share of it.
-MOSTLY_DEAD_NUM, MOSTLY_DEAD_DEN = 1, 2
 #: Segments of a capped tenant looked at per reclaim (its oldest first).
 CAPPED_SCAN = 1024
 #: (model, tenant) pairs whose eviction counts ``stats`` keeps, the most recently counted
@@ -204,6 +269,28 @@ STAGING_SAVE_SHARE = 0.5
 STAGING_SAVE_WAIT_S = 0.5
 STAGING_SAVE_WAIT_MAX_S = 1.5
 _NVME_ERRORS = (OSError, sqlite3.Error, RuntimeError)
+
+#: ``stats.losses``: ``evicted_not_durable`` blocks evicted while only in RAM with NVMe on
+#: (split into ``from_late``: still waiting for a queue slot, ``write_skipped``: the writer
+#: found no NVMe room, ``other``: a block whose NVMe copy was revoked, for instance by a
+#: reclaim); saves refused for want of a slot (``save_refused_noslot``) or by the fair policy
+#: (``save_refused_fair``); descendants an NVMe reclaim dropped beyond the segment's own
+#: records (``reclaim_cascade_dropped``); live records dropped with a segment that was
+#: reclaimed for its garbage (``reclaim_garbage_live_dropped``: a segment with a live record
+#: is no longer reclaimed for its garbage, so it stays 0 and is kept to show that); saves
+#: of an already stored block that refreshed its NVMe record's last use
+#: (``dup_save_touched``).
+_LOSS_KEYS = (
+    "evicted_not_durable", "evicted_not_durable_from_late", "evicted_not_durable_write_skipped",
+    "evicted_not_durable_other", "save_refused_noslot", "save_refused_fair",
+    "reclaim_cascade_dropped", "write_requeued", "reclaim_plans_refused_cascade",
+    "reclaim_garbage_live_dropped", "dup_save_touched",
+)  # fmt: skip
+#: ``stats.journal``: ops applied by kind, drains, and the time they took (sum and max, s).
+_JOURNAL_KEYS = (
+    "ops_put", "ops_touch", "ops_del", "ops_unlink", "ops_close", "drains",
+    "drain_s_sum", "drain_s_max",
+)  # fmt: skip
 
 _SAVING = "saving"
 _VALID = "valid"
@@ -241,6 +328,20 @@ class StoreConfig:
     #: The operator's cap when the daemon clamped ``nvme_cap_bytes`` (the cap in force) to
     #: the disk's room; None: ``nvme_cap_bytes`` is the operator's cap.
     nvme_cap_asked: int | None = None
+    #: Compression of blocks written to NVMe: ``off`` (the default) or the name of a codec of
+    #: the block codec plug-in (``codec.py``). Without a plug-in that has it, off with one
+    #: warning. Blocks already on disk keep what they were written with.
+    compress: str = "off"
+    #: A RAM pool that did not fit at start (``/dev/shm`` held by a deleted pool that an
+    #: engine still maps, for one) is tried again: first after ``ram_retry_first_s``, the wait
+    #: doubling up to ``RAM_RETRY_MAX_WAIT_S``, for at most ``ram_retry_max_s`` in all.
+    ram_retry_first_s: float = 1.0
+    ram_retry_max_s: float = 600.0
+    #: A retry that finds memory for only part of the pool waits this long (in all, from the
+    #: first retry) for the rest before it creates the smaller pool. A pool cannot grow once
+    #: engines map it, and the memory an old pool released often comes back in the minute
+    #: after the engines let go, so a full-size pool a little later beats a small one now.
+    ram_grow_wait_s: float = 120.0
 
 
 CALIB_ENV = "LMW_KV_CALIB_PATH"
@@ -289,6 +390,12 @@ class _Block:
     charged: int = 0  # bytes counted in RAM usage (0 until committed)
     depth: int = -1  # index in its prefix chain as saved (minor 2), -1 if unknown
     staging: bool = False  # in RAM only while in flight (its namespace was staging)
+    late: bool = False  # committed with the write queue full: waits in ``Store._late``
+    write_skipped: bool = False  # its NVMe write was refused (no room): RAM only for good
+    retries: int = 0  # times queued again (``Store._requeue_late``)
+    retry_after: float = 0.0  # monotonic time before which ``_queue_late`` leaves it be
+    spec: bool = False  # speculative (minor 12): spare RAM only, never written, dropped first
+    matched: float = 0.0  # a speculative block's last lookup hit (``_mono``): kept a while
 
 
 @dataclass(slots=True)
@@ -396,6 +503,13 @@ class _Ns:
     staging_by: dict[str, bool] = field(default_factory=dict)  # owner -> staging flag
     staging: bool = False  # S1: NVMe wanted and every owner registered staging
     block_size: int = 0  # tokens per block (one position), from the namespace it registered with
+    kv_dtype: str = ""  # the namespace's ``kv_dtype``: picks the compression transform
+    #: group payloads start with a ``slotframe`` header (the engine compressed them): the
+    #: store trims the unused tail on disk and never runs its own codec on them
+    slot_frames: bool = False
+    #: what the engine's raw groups would take (``register_ns`` ``raw_bytes``, informational):
+    #: only for ``stats.ram_pack``, never for a decision
+    raw_slot_bytes: int = 0
     #: ``groups`` as sorted (group, payload bytes) pairs: what a whole NVMe block holds
     group_sizes: tuple[tuple[str, int], ...] = ()
 
@@ -406,7 +520,9 @@ class _Ns:
 class Store:
     def __init__(self, cfg: StoreConfig) -> None:
         self.cfg = cfg
-        self.calib = calib.CostModel(calib_path(cfg))
+        self.calib = calib.CostModels(calib_path(cfg))
+        self._ns_owner: dict[bytes, str] = {}  # ``calib_owner``'s maps, read without the lock
+        self._single_owner = ""
         self.timing = Recorder(self._gauges)
         self._cond = TimedCondition(self.timing)
         # The latest store clock reading: the counters' "now", so they never call the
@@ -416,15 +532,49 @@ class Store:
         # Promotions run in these threads (made on the first NVMe load).
         self._promoters: ThreadPoolExecutor | None = None
         self._promoters_lock = threading.Lock()
+        # Speculative promotions (``prefetch``): their own few threads and a dedup set.
+        self._prefetchers: ThreadPoolExecutor | None = None
+        self._prefetching: set[_Ik] = set()
+        self._prefetch_counts: dict[str, int] = dict.fromkeys(
+            ("queued", "promoted", "already_ram", "refused_no_room", "failed"), 0
+        )
+        # Speculative blocks (minor 12, per-chunk window snapshots): oldest first. They take
+        # only spare RAM (``_alloc_speculative``), are never written to NVMe and are the first
+        # to go when room is needed, so they never cost a stored conversation its blocks.
+        self._spec: collections.OrderedDict[_Ik, None] = collections.OrderedDict()
+        self._spec_counts: dict[str, int] = dict.fromkeys(
+            ("saved", "refused", "dropped", "promoted", "loaded", "kept_matched"), 0
+        )
+        # The scheduler's shadow measurement of per-chunk window storage (``record_shadow``).
+        self._shadow_lock = threading.Lock()
+        self._shadow: dict[str, int | bool] = {
+            "lookups": 0,
+            "lookups_missed": 0,
+            "matched_tokens": 0,
+            "hypothetical_tokens": 0,
+            "chunk_tokens": 0,
+            "feature_on": False,
+        }
         # .defer: this begin_load hands promotions to the workers; .buf: a worker's buffer
         self._tls = threading.local()
         self._ns: dict[bytes, _Ns] = {}
         self._ram: OrderedDict[_Ik, _Block] = OrderedDict()  # least recently used first
         self._children: dict[_Ik, int] = {}  # RAM entries per parent
+        # The keys of those entries, per parent: what ``_plan_reclaim`` walks instead of
+        # scanning ``_ram``. Kept with every insert into and removal from ``_ram``.
+        self._ram_kids: dict[_Ik, set[bytes]] = {}
         self._pool: RamPool | None = None
         self._evictions = 0
         self._nvme_evictions = 0
         self._reclaim_stats: dict[str, float] = collections.defaultdict(float)
+        # Loss counters for ``stats.losses`` (lock held) and the manifest journal's
+        # for ``stats.journal`` (the journal thread; keys fixed here so a reader never sees
+        # the dict change size). Cheap increments only.
+        self._losses: dict[str, float] = dict.fromkeys(_LOSS_KEYS, 0.0)
+        self._cascade_cap = False  # ``_plan_reclaim`` passes over big cascades (while choosing)
+        self._cascade_hit = False  # ...and did, in the last plan
+        self._busy_plans = 0  # ``_plan_reclaim`` refusals for a busy block (a cheap read)
+        self._journal_stats: dict[str, float] = dict.fromkeys(_JOURNAL_KEYS, 0.0)
         self._hits: OrderedDict[str, dict[str, float]] = OrderedDict()
         self._load_ids = itertools.count(1)
         self._loads: dict[int, list[tuple[_Ik, _Block]]] = {}  # handle id -> what it pinned
@@ -433,6 +583,8 @@ class Store:
         self._ram_budget, self._pool_error = self._fit_budget(cfg)
         self._ram_budget, error = self._create_pool(cfg, self._ram_budget)
         self._pool_error = self._pool_error or error
+        self._stop = threading.Event()  # set by close(): ends the RAM pool retry
+        self._ram_retry: threading.Thread | None = None
         self._nvme_error = cfg.nvme_error  # why NVMe is off (the daemon's guards), or None
         # The operator's cap (``stats.nvme_cap_bytes``, minor 1); ``cfg.nvme_cap_bytes`` is
         # the cap in force (``stats.nvme_cap_effective_bytes``).
@@ -484,6 +636,25 @@ class Store:
         self._reuse_db: ReuseDb | None = None  # reuse.db, while the NVMe tier is on
         self._reuse_lock = threading.Lock()  # one reuse.db writer at a time
         self._policy = Policy()
+        # Keep-warm pins (``pin``): the book, the segments they hold, and when to look next.
+        self._pinbook = PinBook()
+        self._pin_segs: dict[tuple[bytes, int], int] = {}
+        self._pin_next = 0.0
+        self._pin_why = ""  # the last refusal's counter name, for the reply
+        # Lookups seen (``stats.lookups``): lock-free increments on the daemon's event loop.
+        self._lk: dict[str, int] = dict.fromkeys(
+            (
+                "queries",
+                "queries_hit",
+                "blocks_asked",
+                "blocks_ram",
+                "blocks_nvme",
+                "blocks_untiered",
+            ),
+            0,
+        )
+        # session tag -> (tenant, namespace, tips) as last noted by a connector (bounded, LRU)
+        self._sessions: OrderedDict[bytes, tuple[bytes, bytes, tuple[bytes, ...]]] = OrderedDict()
         self._nv_kids: dict[_Ik, int] = {}  # NVMe records per (ns, parent): the leaf test
         # The same, by name: (ns, parent) -> its child's key, or a set of them when it
         # has several (prompts that share a prefix). Reclaim plans walk it.
@@ -564,10 +735,44 @@ class Store:
         ):
             setattr(self, attr, self.timing.wrap(span_name, getattr(self, attr)))
         self._queue: queue.Queue[_Ik | None] = queue.Queue()  # bounded by _queue_room
+        #: frames made ahead of their turn by a batching block codec (writer thread only):
+        #: ``ik -> {group: (payload it was made from, frame)}`` (``_encode_ahead``)
+        self._ahead: dict[_Ik, dict[str, tuple[bytes, bytes]]] = {}
         #: reclaim jobs, drained by the writer before it takes the next write (under ``_cond``)
         self._reclaims: deque[_ReclaimJob] = deque()
+        # Watermark eviction (RAM): a thread that wakes when an allocation crosses the high
+        # mark. NVMe's runs on the writer thread, which owns the segments.
+        self._codec = self._pick_codec(cfg.compress)
+        #: groups the engine put in a slot-frame namespace, as the writer saw them
+        self._slot_stats: dict[str, int] = dict.fromkeys(
+            ("blocks", "compressed_blocks", "invalid", "raw_bytes", "stored_bytes"), 0
+        )
+        self._slot_reasons: dict[str, int] = {}  # raw frames by the reason the engine gave
+        self._slot_by_group: dict[str, dict[str, int]] = {}
+        self._compress_stats: dict[str, int] = dict.fromkeys(
+            ("blocks", "raw_record_bytes", "stored_record_bytes"), 0
+        )
+        #: records written by the transform their frame declared (``none``: whole block, or
+        #: stored raw), and the bytes they would have taken uncompressed and took
+        self._compress_by_transform: dict[str, dict[str, int]] = {}
+        self._wm_wake = threading.Event()
+        self._wm_stats: dict[str, float] = dict.fromkeys(
+            ("ram_passes", "ram_evicted", "nvme_passes", "nvme_freed_bytes"), 0.0
+        )
+        self._wm_nvme_retry_at = 0.0
         self._thread = threading.Thread(target=self._writer_loop, name="lmw-kv-writer", daemon=True)
         self._thread.start()
+        self._wm_thread = threading.Thread(
+            target=self._watermark_loop, name="lmw-kv-watermark", daemon=True
+        )
+        self._wm_thread.start()
+        if self._ram_budget == 0 and cfg.ram_bytes > 0:
+            # The pool did not fit now. Engines that still map an earlier pool let go once
+            # they notice its daemon is gone; the room they free is taken here, no restart.
+            self._ram_retry = threading.Thread(
+                target=self._ram_retry_loop, name="lmw-kv-ram-retry", daemon=True
+            )
+            self._ram_retry.start()
         # Applies the journal, so SQLite and file removals never slow the writer down.
         self._journal_thread = threading.Thread(
             target=self._journal_loop, name="lmw-kv-journal", daemon=True
@@ -599,8 +804,14 @@ class Store:
         role: str = "attention",
         rank: int = 0,
         staging: bool = False,
+        slot_frames: bool = False,
+        raw_bytes: dict[str, int] | None = None,
     ) -> bytes:
         """Register a namespace with its per-block bytes for each group; returns the ns id.
+
+        ``slot_frames``: every group payload begins with a ``slotframe`` header (its size
+        already includes the header's bytes) and may be shorter than the group; fixed by the
+        first registration.
 
         ``nvme`` False keeps the namespace's blocks in RAM only: no write-through and no
         loads from NVMe. The namespace keeps every ``owner`` that registered it; NVMe is
@@ -628,12 +839,16 @@ class Store:
             if known is not None:
                 if known.groups != dict(groups):
                     raise ValueError("namespace registered again with different group sizes")
+                if known.slot_frames != slot_frames:
+                    raise ValueError("namespace registered again with a different payload format")
                 info = known
             else:
                 info = _Ns(
                     ns_id, dict(groups), offsets, slot_bytes, ram_ok=False, nvme=nvme,
                     model=model or ns_id[:MODEL_LEN], role=role, rank=rank,
-                    block_size=int(ns.block_size),
+                    block_size=int(ns.block_size), kv_dtype=str(ns.kv_dtype),
+                    slot_frames=slot_frames,
+                    raw_slot_bytes=sum(_page_round(n) for n in (raw_bytes or {}).values()),
                 )  # fmt: skip
                 self._ns[ns_id] = info
             info.owners[owner] = nvme
@@ -641,6 +856,7 @@ class Store:
             if owner:
                 self._last_owner[info.model] = owner
             info.live = True
+            self._calib_owners_refresh()
             late = self._set_nvme(info)
             if not info.ram_ok:
                 info.ram_ok = self._fit_ram(info.slot_bytes)
@@ -667,6 +883,7 @@ class Store:
                     gone += 1
                 elif self._set_nvme(info):
                     late.append(ns_id)
+            self._calib_owners_refresh()
         for ns_id in late:
             self._open_late(ns_id)
         return gone
@@ -694,6 +911,8 @@ class Store:
             if b is not None:
                 if b.state == _SAVING or (b.scope_tag and hidden(b.scope_tag)):
                     break
+                if b.spec:  # a load may come for it: ``_spec_victim`` leaves it a while
+                    b.matched = _mono()
             else:
                 rec = nv.get(ik) if nvme else None
                 if rec is None or rec.groups != whole:
@@ -701,6 +920,11 @@ class Store:
                 if rec.scope_tag and hidden(rec.scope_tag):
                     break
             n += 1
+        lk = self._lk
+        lk["queries"] += 1
+        lk["queries_hit"] += 1 if n else 0
+        lk["blocks_asked"] += len(keys)
+        lk["blocks_untiered"] += n  # the plain lookup does not tell the tiers apart
         return n
 
     def lookup_tiers(self, ns_id: bytes, keys: Sequence[bytes]) -> list[int]:
@@ -723,6 +947,8 @@ class Store:
             if b is not None:
                 if b.state == _SAVING or (b.scope_tag and hidden(b.scope_tag)):
                     break
+                if b.spec:  # a load may come for it: ``_spec_victim`` leaves it a while
+                    b.matched = _mono()
                 in_ram += 1
                 if run:
                     lead += 1
@@ -734,6 +960,12 @@ class Store:
                     break
                 run = False
             n += 1
+        lk = self._lk
+        lk["queries"] += 1
+        lk["queries_hit"] += 1 if n else 0
+        lk["blocks_asked"] += len(keys)
+        lk["blocks_ram"] += in_ram
+        lk["blocks_nvme"] += n - in_ram
         blk = sum(size for _, size in whole)
         return [n, lead, in_ram, n - in_ram, in_ram * blk, (n - in_ram) * blk]
 
@@ -757,6 +989,7 @@ class Store:
         scope_tag: bytes = b"",
         pos: bytes = b"",
         depth: int | None = None,
+        spec: bool = False,
         _deadline: list[float] | None = None,
     ) -> dict[str, int] | None:
         """Reserve a RAM slot for a new block: group -> byte offset, or None.
@@ -770,6 +1003,11 @@ class Store:
         unless the parent is stored in this namespace (RAM in any state, or the NVMe
         index) and not hidden; the check reads in-memory indexes only. ``None`` and 0
         skip it.
+
+        ``spec`` (minor 12) marks a speculative block: it is given a slot only from spare
+        RAM (nothing is evicted for it, the tenant's cap holds), it is never written to NVMe
+        and it is the first block dropped when room is needed. Ignored in a staging
+        namespace.
         """
         # of this save's wait for staging room, once it waits (one for a whole batch)
         deadline: list[float] = [] if _deadline is None else _deadline
@@ -780,6 +1018,10 @@ class Store:
                 if info is None or self._hidden(scope_tag):
                     return None
                 if ik in self._ram or self._nvme_whole(info, key):
+                    held = self._ram.get(ik)
+                    if held is not None and held.spec and not spec:
+                        self._promote_spec(ik, held)
+                    self._touch_stored(ik)
                     return None
                 if info.staging and not self._staging_save_ok(info):
                     if self._staging_wait(info, deadline):
@@ -791,12 +1033,22 @@ class Store:
                     self._parent_refused += 1
                     return None
                 self._add_child(pk)  # the parent is no longer a leaf while this block exists
+                fair_before = self._losses["save_refused_fair"]
+                spec = spec and not info.staging
                 if info.staging:
                     slot = self._alloc(tenant, info.model, staging=True)
+                elif spec:
+                    slot = self._alloc_speculative(tenant)
+                    if slot is None:
+                        self._drop_child(pk)
+                        self._spec_counts["refused"] += 1
+                        return None
                 else:
                     slot = self._alloc(tenant, info.model)
                 if slot is None:
                     self._drop_child(pk)
+                    if not info.staging and self._losses["save_refused_fair"] == fair_before:
+                        self._losses["save_refused_noslot"] += 1
                     if info.staging:
                         if self._staging_wait(info, deadline):
                             continue
@@ -806,9 +1058,12 @@ class Store:
             b = _Block(
                 slot, parent, scope, _SAVING, model=info.model, pos=pos or key,
                 tenant=tenant, scope_tag=scope_tag, last_used=self._clock(),
-                depth=-1 if depth is None else depth, staging=info.staging,
+                depth=-1 if depth is None else depth, staging=info.staging, spec=spec,
             )  # fmt: skip
             self._ram[ik] = b
+            if spec:
+                self._spec[ik] = None
+            self._kids_add(ik, b)
             if b.staging:
                 self._staged[ik] = b
             self._pos_add("ram", (b.model, b.pos), ik)
@@ -818,41 +1073,67 @@ class Store:
             return self._offsets(info, slot)
 
     def begin_saves(self, blocks: Sequence[Mapping[str, Any]]) -> list[dict[str, int] | None]:
-        """``begin_save`` for every block of one engine step, in order, in one lock hold.
+        """``begin_save`` for every block of one engine step, in order, ``SAVE_HOLD_BLOCKS``
+        per lock hold.
 
         Each block is a mapping of ``begin_save``'s arguments (``ns`` for the namespace
         id); the reply has one entry per block. Order matters: a block's parent must come
-        before it (the parent check sees the blocks begun earlier in the same call).
-        Staging waits share one deadline, so a batch waits no longer than one block.
+        before it (the parent check sees the blocks begun earlier in the same call: they
+        are in the store, SAVING, between holds). Staging waits share one deadline, so a
+        batch waits no longer than one block.
         """
         deadline: list[float] = []
         out: list[dict[str, int] | None] = []
-        with self._cond:
-            for b in blocks:
-                kw = {k: v for k, v in b.items() if k not in ("ns", "key", "parent", "scope")}
-                out.append(
-                    self.begin_save(
-                        b["ns"],
-                        b["key"],
-                        b["parent"],
-                        b.get("scope", b""),
-                        _deadline=deadline,
-                        **kw,
+        for i in range(0, len(blocks), SAVE_HOLD_BLOCKS):
+            if i:
+                time.sleep(0)  # let a waiting load have the lock
+            with self._cond:
+                for b in blocks[i : i + SAVE_HOLD_BLOCKS]:
+                    kw = {k: v for k, v in b.items() if k not in ("ns", "key", "parent", "scope")}
+                    out.append(
+                        self.begin_save(
+                            b["ns"],
+                            b["key"],
+                            b["parent"],
+                            b.get("scope", b""),
+                            _deadline=deadline,
+                            **kw,
+                        )
                     )
-                )
         return out
 
     def commit_saves(self, pairs: Iterable[tuple[bytes, bytes]]) -> None:
-        """``commit_save`` for every (namespace id, key), in one lock hold."""
-        with self._cond:
-            for ns_id, key in pairs:
-                self.commit_save(ns_id, key)
+        """``commit_save`` for every (namespace id, key), ``SAVE_HOLD_BLOCKS`` per lock hold."""
+        todo = list(pairs)
+        for i in range(0, len(todo), SAVE_HOLD_BLOCKS):
+            if i:
+                time.sleep(0)
+            with self._cond:
+                for ns_id, key in todo[i : i + SAVE_HOLD_BLOCKS]:
+                    self.commit_save(ns_id, key)
 
     def abort_saves(self, pairs: Iterable[tuple[bytes, bytes]]) -> None:
         """``abort_save`` for every (namespace id, key), in one lock hold."""
         with self._cond:
             for ns_id, key in pairs:
                 self.abort_save(ns_id, key)
+
+    def _touch_stored(self, ik: _Ik) -> None:
+        """A save was offered for a block that is already stored (lock held). The engine computed it again, or served it from its own cache and is
+        now building on it: either way it is in use, and the blocks saved next are its
+        descendants. Without this its NVMe record keeps the age of its first save (a load
+        is the only other use), its segment becomes the oldest while the chain under it
+        grows, and the reclaim of that segment takes the whole chain (prefix closure) and,
+        through the position's peers, the fresh blocks of every other namespace."""
+        rec = self._nv.get(ik)
+        if rec is None:
+            return
+        now = self._clock()
+        if now - rec.last_used < DUP_TOUCH_MIN_S:
+            return  # used a moment ago: nothing to tell the ranking or the manifest
+        self._nv_touch(ik, now)
+        self._touch_nvme(*ik)  # the manifest too: a restart must not make it old again
+        self._losses["dup_save_touched"] += 1
 
     def _parent_stored(self, pk: _Ik) -> bool:
         """Is the parent block stored (RAM in any state, or NVMe) and not hidden?
@@ -880,25 +1161,35 @@ class Store:
             self._lru_touch((b.model, b.pos), b.last_used)
             self._charge_ram(ik, b)
             self._reuse.saved((b.model, b.pos), b.tenant, b.depth, b.last_used)
-            if not self._nvme_on(ns_id):
-                if b.staging:  # its write cannot land (S5)
-                    self._drop_staging(ik, b, "write_dropped")
+            if b.spec:
+                self._spec_counts["saved"] += 1
+                return  # RAM only: never queued for NVMe
+            self._queue_write(ik, b)
+
+    def _queue_write(self, ik: _Ik, b: _Block) -> None:
+        """Queue a committed block's NVMe write (lock held); with the queue full it waits
+        in ``_late``. A staging block whose write cannot land is dropped."""
+        ns_id = ik[0]
+        if not self._nvme_on(ns_id):
+            if b.staging:  # its write cannot land (S5)
+                self._drop_staging(ik, b, "write_dropped")
+            return
+        try:
+            if not self._queue_room():
+                raise queue.Full
+            self._queue.put_nowait(ik)
+        except queue.Full:
+            if b.staging:  # S3: aborted, never kept RAM-only
+                log.debug("write-through queue full; a staging block is dropped")
+                self._drop_staging(ik, b, "write_dropped")
                 return
-            try:
-                if not self._queue_room():
-                    raise queue.Full
-                self._queue.put_nowait(ik)
-            except queue.Full:
-                if b.staging:  # S3: aborted, never kept RAM-only
-                    log.debug("write-through queue full; a staging block is dropped")
-                    self._drop_staging(ik, b, "write_dropped")
-                    return
-                # RAM only for now: written once the queue has room, if it is still here
-                self._late.append(ik)
-                if len(self._late) > 4 * WRITE_QUEUE_MAX + 2 * len(self._ram):
-                    self._late = deque(k for k in self._late if k in self._ram)
-                return
-            b.queued = True
+            # RAM only for now: written once the queue has room, if it is still here
+            self._late.append(ik)
+            b.late = True
+            if len(self._late) > 4 * WRITE_QUEUE_MAX + 2 * len(self._ram):
+                self._late = deque(k for k in self._late if k in self._ram)
+            return
+        b.queued = True
 
     def _queue_room(self) -> bool:
         """May one more block wait for its NVMe write? (lock held)"""
@@ -910,15 +1201,20 @@ class Store:
         """Queue the blocks that found the queue full, oldest first, while it has room
         (lock held). One that left RAM meanwhile, or is on NVMe by now, is forgotten."""
         late = self._late
+        now = time.monotonic()
         while late and self._queue_room():
             ik = late.popleft()
             b = self._ram.get(ik)
             if b is None or b.state != _VALID or b.queued or b.durable or b.staging:
                 continue
+            if b.retry_after > now:  # a retry not due yet
+                late.appendleft(ik)
+                break
             if not self._nvme_on(ik[0]):
                 continue
             self._queue.put_nowait(ik)
             b.queued = True
+            b.late = False
             self._cand_refresh((b.model, b.pos))
 
     def abort_save(self, ns_id: bytes, key: bytes) -> None:
@@ -979,6 +1275,8 @@ class Store:
                             pinned.append(((info.ns_id, key), b))
                             tiers.append("nvme" if promoted else "ram")
                             self._reuse.loaded((b.model, b.pos), tag)
+                            if b.spec:  # a per-chunk snapshot earned its RAM
+                                self._spec_counts["loaded"] += 1
             finally:
                 started.extend(todo)  # on a raise: the caller undoes what is left
             return ok
@@ -986,14 +1284,26 @@ class Store:
         try:
             self._tls.defer = self._parallel(info, keys)
             try:
-                for key in keys:
-                    if started and self._settle_first(info, key) and not settle():
+                i = 0
+                while i < len(keys):
+                    key = keys[i]
+                    if (
+                        started
+                        and self._settle_first(info, key, tenant, len(started))
+                        and not settle()
+                    ):
                         break
+                    if not started:  # nothing in flight: a run of RAM hits in one lock hold
+                        n = self._pin_ram_run(info, keys, i, tenant, tag, handle, pinned, tiers)
+                        if n:
+                            i += n
+                            continue
                     # Two arguments when there is no tenant: step 1's call, exactly.
                     got = self._load_one(info, key, tenant) if tenant else self._load_one(info, key)
                     if got is None:
                         break
                     started.append((key, got))
+                    i += 1
             finally:
                 self._tls.defer = False
             settle()
@@ -1007,12 +1317,57 @@ class Store:
             raise
         finally:
             if tenant:
-                self._persist_tenants()  # outside the lock, one transaction per manifest
+                # Not on the load path: a journal drain here waits for the manifest
+                # (1-6 s when saturated). The journal thread persists them, rows first.
+                if self._tenant_dirty:
+                    self._journal_wake.set()
         if not pinned:
             with self._cond:
                 self._loads.pop(handle_id, None)
                 self._load_tags.pop(handle_id, None)
         return handle
+
+    def _pin_ram_run(
+        self,
+        info: _Ns,
+        keys: Sequence[bytes],
+        start: int,
+        tenant: bytes,
+        tag: str,
+        handle: LoadHandle,
+        pinned: list[tuple[_Ik, _Block]],
+        tiers: list[Tier],
+    ) -> int:
+        """``begin_load``'s RAM hits from ``keys[start]`` on, pinned and recorded in one lock
+        hold (at most ``RAM_RUN_MAX``): how many. Exactly what ``_load_one`` and ``settle``
+        do for each, without the three lock round trips per block (a long prompt's load
+        held and waited for the lock thousands of times). Stops at the first key that is
+        not a VALID, visible RAM block: the caller's path takes that one."""
+        n = 0
+        with self._cond:
+            if self._usable(info.ns_id) is None:
+                return 0
+            now = self._clock()
+            for key in keys[start : start + RAM_RUN_MAX]:
+                ik = (info.ns_id, key)
+                b = self._ram.get(ik)
+                if b is None or b.state != _VALID or self._hidden(b.scope_tag):
+                    break
+                b.pins += 1
+                self._ram.move_to_end(ik)
+                b.last_used = now
+                self._lru_touch((b.model, b.pos), now)
+                self._nv_touch(ik, now)
+                if tenant:
+                    self._take_charge(b, tenant)
+                handle.slots.append(self._offsets(info, b.slot))
+                pinned.append((ik, b))
+                tiers.append("ram")
+                self._reuse.loaded((b.model, b.pos), tag)
+                if b.spec:
+                    self._spec_counts["loaded"] += 1
+                n += 1
+        return n
 
     def end_load(self, handle_id: int, *, used: bool | None = None) -> None:
         """Release one ``begin_load``'s pins; an unknown or ended handle is a no-op.
@@ -1038,6 +1393,30 @@ class Store:
                 for (_, b), tier in zip(pinned, tiers, strict=True):
                     self._reuse.reloaded((b.model, b.pos), tag, tenant, tier, now)
 
+    def _calib_owners_refresh(self) -> None:
+        """Lock held: the maps ``calib_owner`` reads without it (each swapped whole)."""
+        self._ns_owner = {
+            ns_id: next(iter(i.owners)) for ns_id, i in self._ns.items() if len(i.owners) == 1
+        }
+        live = {o for i in self._ns.values() if i.live for o in i.owners}
+        self._single_owner = next(iter(live)) if len(live) == 1 else ""
+
+    def calib_owner(self, owner: str = "", ns_id: bytes | None = None) -> str:
+        """Whose cost model a sample or a question belongs to: ``owner`` when given, else
+        the owner of ``ns_id`` when it has one, else the one model this store serves, else
+        ``""`` (the shared model). An older client names no owner; with one model loaded,
+        as on a single-model node, its samples still reach that model's line.
+
+        Takes no lock (``lookup_many`` answers while a save holds it): it reads two maps
+        that registration and ``release_owner`` replace whole."""
+        if owner:
+            return owner
+        if ns_id is not None:
+            got = self._ns_owner.get(ns_id)
+            if got is not None:
+                return got
+        return self._single_owner
+
     def record_hits(
         self,
         tag: str,
@@ -1046,8 +1425,10 @@ class Store:
         load_s: float,
         *,
         tenant: bytes = b"",
+        owner: str = "",
     ) -> None:
         with self._cond:
+            owner = self.calib_owner(owner)
             h = self._hits.pop(tag, None) or {"ram_tokens": 0, "nvme_tokens": 0, "load_s": 0.0}
             h["ram_tokens"] += ram_tokens
             h["nvme_tokens"] += nvme_tokens
@@ -1058,7 +1439,7 @@ class Store:
             t = self._tenant(tenant)
             t.ram_tokens += ram_tokens
             t.nvme_tokens += nvme_tokens
-        self.calib.record_load(ram_tokens, nvme_tokens, load_s)  # its own lock
+        self.calib.record_load(ram_tokens, nvme_tokens, load_s, owner)  # its own lock
 
     def pop_hits(self, tag: str) -> dict[str, Any] | None:
         with self._cond:
@@ -1177,6 +1558,22 @@ class Store:
         pool = self._pool
         return pool.size_bytes if pool is not None else self._ram_budget
 
+    def _ram_pack_stats(self) -> dict[str, Any]:
+        """What the RAM tier holds in blocks now and what it would hold if the engines' blocks
+        took their raw size (a namespace says it in ``raw_bytes``): the gain of RAM packing."""
+        pool = self._pool
+        if pool is None:
+            return {}
+        raw = max((i.raw_slot_bytes for i in self._ns.values() if i.live), default=0)
+        cap = pool.size_bytes // raw if raw > pool.slot_bytes else pool.slots_total
+        return {
+            "slot_bytes": pool.slot_bytes,
+            "raw_slot_bytes": raw or pool.slot_bytes,
+            "blocks_capacity": pool.slots_total,
+            "blocks_capacity_unpacked": max(cap, 0) if raw else pool.slots_total,
+            "blocks_used": pool.slots_total - pool.slots_free(),
+        }
+
     def _gauges(self, full: bool = False) -> dict[str, Any]:
         """Queue depths and RAM slots right now, without the store lock (best effort).
 
@@ -1207,6 +1604,345 @@ class Store:
             out["slots_evictable"] = evictable
         return out
 
+    # ---- keep-warm pins (minor 9) --------------------------------------------------------
+
+    def pin(
+        self,
+        ns_id: bytes,
+        keys: Sequence[bytes],
+        *,
+        tenant: bytes = b"",
+        ttl_s: float,
+        preload: bool = False,
+    ) -> dict[str, Any]:
+        """Keep the stored blocks among ``keys`` where they are for ``ttl_s`` seconds.
+
+        A RAM block cannot be evicted while pinned (it is charged to ``tenant``, as a load
+        would charge it); a block only on NVMe keeps its segment out of the reclaim order
+        until every unpinned segment is gone. ``ttl_s`` is clamped to the policy's
+        ``pin_max_ttl_s`` and a pin that is asked again is extended, never shortened;
+        ``ttl_s`` 0 releases the pins of these keys. ``preload`` also starts promoting
+        NVMe-only blocks into RAM (``prefetch``: never evicts, so it may do nothing).
+
+        Limits, in bytes per tier: all pins together at most ``policy.pin_max_pct`` of the
+        tier, and each tenant at most its weighted part of that (``fair.pin_limit``), bounded
+        by its own hard cap. The walk stops at the first block a limit refuses (a later block
+        of a prefix is no use without it). Returns the counts: ``pinned`` (blocks now
+        pinned among the keys, new or extended), ``ram``, ``nvme``, ``missing`` (not stored
+        in an enabled tier, which also stops the walk), ``refused`` (by a limit or because
+        pins are off), ``preload_queued``, and the tenant's and total pinned bytes."""
+        out: dict[str, Any] = {
+            "pinned": 0, "ram": 0, "nvme": 0, "missing": 0, "refused": 0, "released": 0,
+            "preload_queued": 0,
+        }  # fmt: skip
+        book = self._pinbook
+        with self._cond:
+            self._pin_sweep_locked()
+            book.counts["requests"] += 1
+            info = self._ns.get(ns_id)
+            if info is None or not info.live:
+                out["missing"] = len(keys)
+                return self._pin_fill(out, tenant)
+            if ttl_s <= 0:
+                for key in keys:
+                    out["released"] += self._pin_drop((ns_id, key))
+                book.counts["released"] += out["released"]
+                return self._pin_fill(out, tenant)
+            pol = self._policy
+            if pol.pin_max_pct <= 0:
+                book.counts["refused_off"] += 1
+                out["refused"] = len(keys)
+                return self._pin_fill(out, tenant)
+            expiry = self.cfg.clock() + min(float(ttl_s), pol.pin_max_ttl_s)
+            for i, key in enumerate(keys):
+                ik = (ns_id, key)
+                got = self._pin_one(info, ik, tenant, expiry)
+                if got == "ok":
+                    out["pinned"] += 1
+                    out["ram" if book.get("ram", ik) is not None else "nvme"] += 1
+                    continue
+                out["missing" if got == "missing" else "refused"] = len(keys) - i
+                if got == "refused":
+                    out["refused_reason"] = self._pin_why.removeprefix("refused_")
+                    out["needed_bytes"] = sum(self._pin_size(ns_id, k) for k in keys[i:])
+                break
+        if preload and out["pinned"]:
+            out["preload_queued"] = self.prefetch(ns_id, keys, tenant=tenant)
+        with self._cond:
+            return self._pin_fill(out, tenant)
+
+    def note_session(
+        self, session: bytes, tenant: bytes, ns_id: bytes, tips: Sequence[bytes]
+    ) -> None:
+        """Remember where a session's stored prefix ends (``tips``: keys of one namespace's
+        chain, the deepest last) so ``pin_session`` can find it. At most ``SESSIONS_MAX`` are
+        kept, the least recently noted going first; nothing is stored about the session but
+        its tag and those keys."""
+        with self._cond:
+            self._sessions[session] = (tenant, ns_id, tuple(tips)[-16:])
+            self._sessions.move_to_end(session)
+            while len(self._sessions) > SESSIONS_MAX:
+                self._sessions.popitem(last=False)
+
+    def pin_session(
+        self, session: bytes, ns_hint: bytes, *, tenant: bytes, ttl_s: float, preload: bool = False
+    ) -> dict[str, Any]:
+        """``pin`` for the prefix last noted for ``session`` (the tag of ``scopes.session_tag``):
+        from the deepest noted key that is still stored, up its parents to the first block,
+        pinned from the first block on. ``session_known`` False when nothing was noted under the
+        tag for this ``tenant``. ``ns_hint`` is ignored (the noted namespace is used)."""
+        del ns_hint
+        with self._cond:
+            noted = self._sessions.get(session)
+            if noted is None or noted[0] != tenant:  # another tenant's tag is no tag
+                out = self._pin_fill(
+                    {"pinned": 0, "ram": 0, "nvme": 0, "missing": 0, "refused": 0, "released": 0,
+                     "preload_queued": 0}, tenant)  # fmt: skip
+                out["session_known"] = False
+                return out
+            self._sessions.move_to_end(session)
+            _, ns_id, tips = noted
+            chain: list[bytes] = []
+            for tip in reversed(tips):  # the deepest key that is still stored
+                chain = self._chain_to_root(ns_id, tip)
+                if chain:
+                    break
+        out = self.pin(ns_id, chain, tenant=tenant, ttl_s=ttl_s, preload=preload)
+        out["session_known"] = True
+        out["chain_blocks"] = len(chain)
+        if not chain:
+            out["missing"] = 1
+        return out
+
+    def _chain_to_root(self, ns_id: bytes, tip: bytes) -> list[bytes]:
+        """The keys from the first stored block down to ``tip`` (lock held); empty when ``tip``
+        is not stored. A walk stops at a missing parent, so a prefix cut short by an eviction
+        gives the part that is left, ending at ``tip``."""
+        out: list[bytes] = []
+        key = tip
+        for _ in range(PIN_CHAIN_MAX):
+            ik = (ns_id, key)
+            b = self._ram.get(ik)
+            rec = self._nv.get(ik) if self._nvme_enabled else None
+            parent = b.parent if b is not None and b.state == _VALID else (
+                rec.parent if rec is not None else None)  # fmt: skip
+            if parent is None:
+                break
+            out.append(key)
+            key = parent
+        out.reverse()
+        return out
+
+    def _pin_size(self, ns_id: bytes, key: bytes) -> int:
+        """Bytes this block would add to the pins (lock held; the block itself, not its peers
+        in other groups): 0 for one that is gone or already pinned."""
+        ik = (ns_id, key)
+        if self._pinbook.get("ram", ik) is not None or self._pinbook.get("nvme", ik) is not None:
+            return 0
+        b = self._ram.get(ik)
+        if b is not None and b.state == _VALID:
+            pool = self._pool
+            return int(b.charged or (pool.slot_bytes if pool is not None else 0))
+        rec = self._nv.get(ik) if self._nvme_enabled else None
+        return int(rec.nbytes) if rec is not None else 0
+
+    def _pin_fill(self, out: dict[str, Any], tenant: bytes) -> dict[str, Any]:
+        out["tenant_ram_bytes"] = self._pinbook.of("ram", tenant)
+        out["tenant_nvme_bytes"] = self._pinbook.of("nvme", tenant)
+        out["ram_bytes"] = self._pinbook.total("ram")
+        out["nvme_bytes"] = self._pinbook.total("nvme")
+        # What the limits are right now (they follow the pool: a smaller pool after a restart
+        # gives smaller limits), so a refusal can be read against them.
+        pol = self._policy
+        for tier in ("ram", "nvme"):
+            cap = self._capacity(tier)
+            out[f"{tier}_limit_bytes"] = pin_budget(pol, cap)
+            out[f"tenant_{tier}_limit_bytes"] = pin_limit(
+                pol, tier, cap, tenant, self._pinbook.holders(tier)
+            )
+        return out
+
+    def _pin_one(self, info: _Ns, ik: _Ik, tenant: bytes, expiry: float) -> str:
+        """Pin one block and the other members of its position (the same prompt block in the
+        other groups and ranks, which a match needs as well), lock held: ``ok``, ``missing`` or
+        ``refused`` for the block itself; a refused or absent member makes it ``refused``."""
+        got = self._pin_member(info, ik, tenant, expiry)
+        if got != "ok":
+            return got
+        b, rec = self._ram.get(ik), self._nv.get(ik)
+        pos = (b.model, b.pos) if b is not None else (rec.model, rec.pos) if rec else None
+        if pos is None:
+            return "ok"
+        members = self._positions["ram"].get(pos, set()) | self._positions["nvme"].get(pos, set())
+        for other in sorted(members - {ik}):
+            oinfo = self._ns.get(other[0])
+            if oinfo is None or not oinfo.live:
+                continue
+            if self._pin_member(oinfo, other, tenant, expiry) == "refused":
+                return "refused"
+        return "ok"
+
+    def _pin_member(self, info: _Ns, ik: _Ik, tenant: bytes, expiry: float) -> str:
+        """Pin one block in the tier it is in (lock held): ``ok``, ``missing`` or ``refused``."""
+        book = self._pinbook
+        b = self._ram.get(ik)
+        if b is not None and b.state == _VALID and not b.staging and not self._hidden(b.scope_tag):
+            pin = book.get("ram", ik)
+            if pin is not None and pin.block is b:
+                pin.expiry = max(pin.expiry, expiry)
+                book.counts["extended"] += 1
+                return "ok"
+            pool = self._pool
+            assert pool is not None
+            nbytes = b.charged or pool.slot_bytes
+            why = self._pin_refusal("ram", tenant, nbytes)
+            if why:
+                book.counts[why] += 1
+                self._pin_why = why
+                return "refused"
+            b.pins += 1
+            book.add("ram", ik, Pin(expiry, tenant, nbytes, block=b))
+            book.counts["pinned_blocks"] += 1
+            if tenant:
+                self._take_charge(b, tenant)
+            self._ram.move_to_end(ik)
+            b.last_used = self._clock()
+            self._lru_touch((b.model, b.pos), b.last_used)
+            return "ok"
+        rec = self._nv.get(ik) if self._nvme_enabled else None
+        if rec is None or not self._nvme_whole(info, ik[1]) or self._hidden(rec.scope_tag):
+            return "missing"
+        pin = book.get("nvme", ik)
+        if pin is not None:
+            pin.expiry = max(pin.expiry, expiry)
+            book.counts["extended"] += 1
+            return "ok"
+        why = self._pin_refusal("nvme", tenant, rec.nbytes)
+        if why:
+            book.counts[why] += 1
+            self._pin_why = why
+            return "refused"
+        segs = tuple(rec.segments)
+        book.add("nvme", ik, Pin(expiry, tenant, rec.nbytes, segments=segs))
+        book.counts["pinned_blocks"] += 1
+        for seg in segs:
+            k = (ik[0], seg)
+            self._pin_segs[k] = self._pin_segs.get(k, 0) + 1
+            self._rank_dirty.add(k)
+        if tenant:
+            ghost = SimpleNamespace(model=rec.model, pos=rec.pos, last_used=rec.last_used)
+            self._take_charge(ghost, tenant)  # type: ignore[arg-type]
+        self._nv_touch(ik, self._clock())
+        return "ok"
+
+    def _pin_refusal(self, tier: str, tenant: bytes, nbytes: int) -> str:
+        """Why one more pinned block of ``nbytes`` is refused, or ``""`` (lock held)."""
+        book, pol = self._pinbook, self._policy
+        capacity = self._capacity("ram" if tier == "ram" else "nvme")
+        if capacity <= 0 or pol.pin_max_pct <= 0:
+            return "refused_off"
+        floor = pin_floor(pol, capacity)
+        # One floor of the budget stays free for a tenant that holds less than its floor, so
+        # the tenants that pinned first cannot leave a newcomer nothing.
+        reserve = floor if book.of(tier, tenant) + nbytes > floor else 0
+        if book.total(tier) + nbytes > pin_budget(pol, capacity) - reserve:
+            return "refused_global"
+        limit = pin_limit(pol, tier, capacity, tenant, book.holders(tier))
+        if book.of(tier, tenant) + nbytes > limit:
+            return "refused_tenant"
+        return ""
+
+    def _pin_drop(self, ik: _Ik) -> int:
+        """Release this block's pins in both tiers (lock held); how many it had."""
+        n = 0
+        for tier in PinBook.TIERS:
+            pin = self._pinbook.remove(tier, ik)
+            if pin is None:
+                continue
+            n += 1
+            if pin.block is not None:
+                pin.block.pins = max(0, pin.block.pins - 1)
+            for seg in pin.segments:
+                k = (ik[0], seg)
+                left = self._pin_segs.get(k, 0) - 1
+                if left > 0:
+                    self._pin_segs[k] = left
+                else:
+                    self._pin_segs.pop(k, None)
+                self._rank_dirty.add(k)
+        return n
+
+    def _pin_sweep(self) -> None:
+        now = self.cfg.clock()
+        if now < self._pin_next or not len(self._pinbook):
+            return
+        with self._cond:
+            self._pin_sweep_locked(now)
+            self._pin_next = now + PIN_SWEEP_S
+
+    def _pin_sweep_locked(self, now: float | None = None) -> None:
+        """Release the pins that are due, and forget those whose block is gone (lock held)."""
+        book = self._pinbook
+        now = self.cfg.clock() if now is None else now
+        for _tier, ik, _pin in book.due(now):
+            if self._pin_drop(ik):
+                book.counts["expired"] += 1
+        for ik, pin in book.items("ram"):
+            if self._ram.get(ik) is not pin.block:  # evicted by a path that ignores pins
+                self._pin_drop(ik)
+                book.counts["stale"] += 1
+        for ik, _pin in book.items("nvme"):
+            if ik not in self._nv:
+                self._pin_drop(ik)
+                book.counts["stale"] += 1
+
+    def _pin_stats(self) -> dict[str, Any]:
+        """``stats.pins`` (lock held)."""
+        self._pin_sweep_locked()
+        book, pol = self._pinbook, self._policy
+        return {
+            "max_pct": pol.pin_max_pct,
+            "max_ttl_s": pol.pin_max_ttl_s,
+            "ram_bytes": book.total("ram"),
+            "nvme_bytes": book.total("nvme"),
+            "ram_blocks": book.blocks("ram"),
+            "nvme_blocks": book.blocks("nvme"),
+            "ram_limit_bytes": pin_budget(pol, self._capacity("ram")),
+            "nvme_limit_bytes": pin_budget(pol, self._capacity("nvme")),
+            "floor_ram_bytes": pin_floor(pol, self._capacity("ram")),
+            "tenants": len(book.holders("ram").keys() | book.holders("nvme").keys()),
+            **book.counts,
+        }
+
+    def record_shadow(
+        self,
+        lookups: int,
+        lookups_missed: int,
+        matched_tokens: int,
+        hypothetical_tokens: int,
+        chunk_tokens: int,
+        feature_on: bool,
+    ) -> None:
+        """Add the scheduler's counts: what its lookups matched, and what they would have
+        matched had window groups been stored at every ``chunk_tokens`` boundary (an
+        estimate; see ``SchedulerLogic._note_shadow``). Negative figures are ignored."""
+        with self._shadow_lock:
+            sh = self._shadow
+            sh["lookups"] += max(lookups, 0)
+            sh["lookups_missed"] += max(lookups_missed, 0)
+            sh["matched_tokens"] += max(matched_tokens, 0)
+            sh["hypothetical_tokens"] += max(hypothetical_tokens, 0)
+            sh["chunk_tokens"] = max(chunk_tokens, 0)
+            sh["feature_on"] = bool(feature_on)
+
+    def _shadow_stats(self) -> dict[str, Any]:
+        with self._shadow_lock:
+            sh = dict(self._shadow)
+        sh["resumable_tokens_missed"] = max(
+            int(sh["hypothetical_tokens"]) - int(sh["matched_tokens"]), 0
+        )
+        return sh
+
     def stats(self) -> dict[str, Any]:
         with self._cond:
             pool = self._pool
@@ -1226,10 +1962,42 @@ class Store:
                 "blocks": ram_only + nvme_blocks,
                 "evictions": self._evictions,
                 "nvme_evictions": self._nvme_evictions,
-                "calibration": self.calib.snapshot(),
+                "calibration": self.calib.snapshot(self.calib_owner()),
                 "timings": self.timing.snapshot(),
                 "reclaim": {k: round(v, 3) for k, v in self._reclaim_stats.items()},
+                "losses": {
+                    **{k: round(v, 3) for k, v in self._losses.items()},
+                    "parent_refused": self._parent_refused,
+                },
+                "journal": {k: round(v, 3) for k, v in self._journal_stats.items()},
                 "policy": self._policy.mode,
+                "prefetch": dict(self._prefetch_counts),
+                "speculative": {
+                    **self._spec_counts,
+                    "ram_blocks": len(self._spec),
+                },
+                "shadow": self._shadow_stats(),
+                "lookups": dict(self._lk),
+                "pins": self._pin_stats(),
+                "compress": {
+                    "codec": self._codec,
+                    "ram_pack": self._ram_pack_stats(),
+                    "engine_side": {
+                        **self._slot_stats,
+                        "raw_reasons": dict(self._slot_reasons),
+                        "by_group": {g: dict(v) for g, v in self._slot_by_group.items()},
+                    },
+                    **self._compress_stats,
+                    **({"codec_stats": cs} if (cs := self._codec_stats(self._codec)) else {}),
+                    "by_transform": {k: dict(v) for k, v in self._compress_by_transform.items()},
+                },
+                "watermark": {
+                    "ram_high_pct": self._policy.ram_high_pct,
+                    "ram_low_pct": self._policy.ram_low_pct,
+                    "nvme_high_pct": self._policy.nvme_high_pct,
+                    "nvme_low_pct": self._policy.nvme_low_pct,
+                    **{k: round(v, 3) for k, v in self._wm_stats.items()},
+                },
                 # Wall time the store started: every count below is since then.
                 "started_at": self._opened_at,
                 "nvme_cap_bytes": self._nvme_cap_asked if self._nvme_enabled else 0,
@@ -1351,16 +2119,25 @@ class Store:
         manifests on disk have every change."""
         self._queue.join()
         self._journal_drain()
+        self._persist_tenants()  # a load's tenant changes wait for the journal thread
 
     def close(self) -> None:
         if self._closed:
             return
         with self._cond:
             self._closed = True
+        self._wm_wake.set()
+        self._stop.set()
+        if self._ram_retry is not None:
+            self._ram_retry.join()
+        self._wm_thread.join()
         self._queue.put(None)
         self._thread.join()
         with self._promoters_lock:
             workers, self._promoters = self._promoters, None
+            pre, self._prefetchers = self._prefetchers, None
+        if pre is not None:
+            pre.shutdown(wait=True, cancel_futures=True)
         if workers is not None:
             workers.shutdown(wait=True)
         self._journal_wake.set()
@@ -1384,6 +2161,7 @@ class Store:
         with self._cond:
             self._ram.clear()
             self._children.clear()
+            self._ram_kids.clear()
             self._acct["ram"].clear()
             self._positions["ram"].clear()
             self._lru_clear()
@@ -1397,8 +2175,68 @@ class Store:
 
     # ---- RAM tier (callers hold the lock unless noted) ---------------------------
 
+    def _ram_retry_loop(self) -> None:
+        """Try the RAM pool again until it fits, the wait is over or the store closes.
+
+        Until then ``ram_bytes()`` is 0, every namespace has no RAM slots and a save is refused
+        (``begin_save`` returns null: nothing is stored, not even on NVMe, because a block is
+        written to NVMe from its RAM slot); lookups and loads miss. The reason stays in
+        ``stats.pool_error``. On success it is logged once and the namespaces already known
+        get their slots, so the next save and load work."""
+        cfg = self.cfg
+        t0 = time.monotonic()
+        delay = max(0.01, cfg.ram_retry_first_s)
+        while not self._stop.wait(delay):
+            if time.monotonic() - t0 > cfg.ram_retry_max_s:
+                log.warning(
+                    "RAM pool still does not fit after %.0f s; giving up", cfg.ram_retry_max_s
+                )
+                return
+            delay = min(delay * 2, RAM_RETRY_MAX_WAIT_S)
+            budget, why = self._fit_budget(cfg, quiet=True)
+            want = cfg.ram_bytes // mmap.PAGESIZE * mmap.PAGESIZE
+            if 0 < budget < want and time.monotonic() - t0 < cfg.ram_grow_wait_s:
+                # Room for only part of it just now: wait for the rest (bounded), see above.
+                with self._cond:
+                    self._pool_error = (
+                        f"RAM pool {ram.fmt_gib(want)} GiB waits for memory: "
+                        f"{ram.fmt_gib(budget)} GiB fits now"
+                    )
+                continue
+            if budget > 0:
+                budget, why = self._create_pool(cfg, budget, quiet=True)
+                if 0 < budget < want:
+                    log.warning(
+                        "RAM tier shrunk: requested %.2f GiB, granted %.2f GiB (memory did not "
+                        "come back within %.0f s)",
+                        want / GIB,
+                        budget / GIB,
+                        cfg.ram_grow_wait_s,
+                    )
+            if budget == 0:
+                with self._cond:
+                    self._pool_error = why or self._pool_error
+                continue
+            with self._cond:
+                if self._closed:
+                    cfg.ram_path.unlink(missing_ok=True)
+                    return
+                self._ram_budget, self._pool_error = budget, None
+                for info in self._ns.values():
+                    if not info.ram_ok and info.live:
+                        info.ram_ok = self._fit_ram(info.slot_bytes)
+            log.info(
+                "RAM pool %s: %.2f GiB now available after %.0f s; the RAM tier is on",
+                cfg.ram_path,
+                budget / GIB,
+                time.monotonic() - t0,
+            )
+            return
+
+    _last_sizing: dict[str, int] = {}
+
     @staticmethod
-    def _fit_budget(cfg: StoreConfig) -> tuple[int, str | None]:
+    def _fit_budget(cfg: StoreConfig, quiet: bool = False) -> tuple[int, str | None]:
         """The pool size and, when it is 0, why (``ram.pool_error``).
 
         A pool that does not fit the free space of its filesystem (an earlier pool file of
@@ -1412,22 +2250,30 @@ class Store:
             discard_stale(cfg.ram_path)  # one size, one inode per store (C1)
             shm = fit_shm(cfg.ram_path, wanted)
         except OSError as exc:
-            log.warning("no RAM tier: cannot size %s: %s", cfg.ram_path, exc)
+            (log.debug if quiet else log.warning)(
+                "no RAM tier: cannot size %s: %s", cfg.ram_path, exc
+            )
             return 0, f"RAM pool {ram.fmt_gib(wanted)} GiB cannot be sized in {directory}: {exc}"
         if wanted > free:  # refused, not shrunk
             reason = ram.pool_error(cfg.ram_path, wanted, free=free, shm_fit=shm, mem_fit=wanted)
-            log.error("%s", reason)
+            (log.debug if quiet else log.error)("%s", reason)
             return 0, reason
-        mem = fit_memory(wanted, engine_workers=cfg.engine_workers)
+        sizing: dict[str, int] = {}
+        mem = fit_memory(wanted, engine_workers=cfg.engine_workers, report=sizing)
+        if not quiet or sizing != Store._last_sizing:
+            Store._last_sizing = dict(sizing)  # said once per change, not once per retry
+            log.info("RAM pool sizing: %s", ram.fmt_sizing(sizing))
         got = ram.grant(wanted, shm, mem)
         if got >= wanted // mmap.PAGESIZE * mmap.PAGESIZE:
             return got, None
+        if quiet and got > 0:
+            return got, None  # the retry says what it did once it has made the pool
         if mem <= shm:
             limit = "free memory less the safety margin and the engine reserve"
         else:
             limit = f"free space on {cfg.ram_path.parent}"
         if got == 0:
-            log.warning(
+            (log.debug if quiet else log.warning)(
                 "RAM tier off: requested %.2f GiB, only %.2f GiB fits (%s), under the "
                 "%.2f GiB minimum",
                 wanted / GIB,
@@ -1445,7 +2291,7 @@ class Store:
         return got, None
 
     @staticmethod
-    def _create_pool(cfg: StoreConfig, size: int) -> tuple[int, str | None]:
+    def _create_pool(cfg: StoreConfig, size: int, quiet: bool = False) -> tuple[int, str | None]:
         """Create and commit the pool file now; the budget (0 when that failed) and why."""
         if size == 0:
             return 0, None
@@ -1453,7 +2299,9 @@ class Store:
         try:
             create_pool_file(cfg.ram_path, size)
         except OSError as exc:
-            log.warning("no RAM tier: cannot create %s: %s", cfg.ram_path, exc)
+            (log.debug if quiet else log.warning)(
+                "no RAM tier: cannot create %s: %s", cfg.ram_path, exc
+            )
             directory = cfg.ram_path.parent
             reason = f"RAM pool {ram.fmt_gib(size)} GiB cannot be committed in {directory}: "
             return 0, reason + (exc.strerror or str(exc)) + ram.held_note(directory)
@@ -1476,6 +2324,7 @@ class Store:
                 return False
             self._ram.clear()
             self._children.clear()
+            self._ram_kids.clear()
             self._acct["ram"].clear()  # every RAM copy went with the old slots
             self._positions["ram"].clear()
             self._lru_clear()
@@ -1513,6 +2362,17 @@ class Store:
         base = self._pool.offset(slot)
         return {g: base + off for g, off in info.offsets.items()}
 
+    def _kids_add(self, ik: _Ik, b: _Block) -> None:
+        self._ram_kids.setdefault((ik[0], b.parent), set()).add(ik[1])
+
+    def _kids_del(self, ik: _Ik, b: _Block) -> None:
+        pk = (ik[0], b.parent)
+        kids = self._ram_kids.get(pk)
+        if kids is not None:
+            kids.discard(ik[1])
+            if not kids:
+                del self._ram_kids[pk]
+
     def _add_child(self, pk: _Ik) -> None:
         n = self._children.get(pk, 0) + 1
         self._children[pk] = n
@@ -1539,6 +2399,9 @@ class Store:
         if b.state == _SAVING and not b.staging:
             self._unsaving(b.tenant)
         del self._ram[ik]
+        if b.spec:
+            self._spec.pop(ik, None)
+        self._kids_del(ik, b)
         if b.staging:
             self._staged.pop(ik, None)
         assert self._pool is not None
@@ -1705,6 +2568,144 @@ class Store:
     def _alloc(
         self, taker: bytes = b"", model: bytes = b"", *, load: bool = False, staging: bool = False
     ) -> int | None:
+        """``_alloc_now``, then a nudge to the watermark evictor if the pool is past its
+        high mark (lock held)."""
+        slot = self._alloc_now(taker, model, load=load, staging=staging)
+        if slot is not None:
+            self._watermark_poke()
+        return slot
+
+    @staticmethod
+    def _codec_stats(codec: str) -> dict[str, Any]:
+        """What the block codec plug-in keeps (a GPU codec's batches, failures, unreadable
+        reads); ``{}`` for a plug-in without ``stats``."""
+        fn = getattr(codecs.plugin(), "stats", None)
+        if codec == "none":
+            return {}
+        try:
+            return dict(fn()) if callable(fn) else {}
+        except Exception:  # noqa: BLE001 -- stats never break the stats call
+            return {}
+
+    @staticmethod
+    def _transform_name(frame: tuple[int, int] | None) -> str:
+        """The name of the transform a written frame declared (``(codec id, transform id)``)."""
+        tid = 0 if frame is None else frame[1]
+        plug = codecs.plugin()
+        names = getattr(plug, "transform_names", None)
+        got = names().get(tid) if callable(names) else None
+        return got if isinstance(got, str) else ("none" if tid == 0 else f"id{tid}")
+
+    def _transform_for(self, kv_dtype: str) -> str:
+        plug = codecs.plugin()
+        return "none" if plug is None or self._codec == "none" else plug.transform_for(kv_dtype)
+
+    @staticmethod
+    def _pick_codec(asked: str) -> str:
+        """The codec name for ``StoreConfig.compress``: ``none`` unless it is on and installed."""
+        name = (asked or "off").strip().lower()
+        if name in ("off", "none", ""):
+            return "none"
+        if not codecs.available(name):
+            note = getattr(codecs.plugin(), "fallback_note", None)
+            why = note(name) if callable(note) else ""
+            log.warning(
+                "compression %r is not available in this build (codecs: %s)%s; not compressing",
+                name,
+                ", ".join(codecs.available_names()) or "none",
+                f": {why}" if why else "",
+            )
+            return "none"
+        return name
+
+    def _watermark_poke(self) -> None:
+        pool, pol = self._pool, self._policy
+        if pool is None or pol.ram_high_pct >= 100:
+            return
+        used = pool.slots_total - pool.slots_free()
+        if used * 100 > pol.ram_high_pct * pool.slots_total:
+            self._wm_wake.set()
+
+    def _watermark_loop(self) -> None:
+        """Evict RAM in the background once use passes the high mark, down to the low mark."""
+        while True:
+            self._wm_wake.wait(WATERMARK_POLL_S)
+            self._wm_wake.clear()
+            if self._closed:
+                return
+            try:
+                self._watermark_ram()
+            except Exception:
+                log.exception("watermark eviction failed")
+            try:
+                self._pin_sweep()
+            except Exception:
+                log.exception("pin expiry failed")
+
+    def _watermark_ram(self) -> None:
+        """One pass: positions go in the policy's victim order, one per lock hold (saves and
+        loads run between them), until use is at or below the low mark or nothing may go."""
+        with self._cond:
+            pool, pol = self._pool, self._policy
+            if pool is None or pol.ram_high_pct >= 100:
+                return
+            total = pool.slots_total
+            if (total - pool.slots_free()) * 100 <= pol.ram_high_pct * total:
+                return  # not above the high mark
+            target = total * pol.ram_low_pct // 100
+            self._wm_stats["ram_passes"] += 1
+        while not self._closed:
+            with self._cond:
+                pool = self._pool
+                if pool is None or total - pool.slots_free() <= target:
+                    return
+                self._evict_for = None
+                before = self._evictions
+                if self._policy.mode == "fair":
+                    victim = (
+                        self._dead_victim()
+                        or self._spec_victim()
+                        or self._idle_victim()
+                        or self._over_victim()[0]
+                        or self._oldest_victim()
+                    )
+                    if victim is not None:
+                        self._drop_victim(victim)
+                    went = victim is not None
+                else:
+                    went = self._evict_one()
+                self._wm_stats["ram_evicted"] += self._evictions - before
+                if not went:
+                    return  # everything left is pinned, saving or waiting for its write
+            time.sleep(0)  # let a waiting save or load have the lock
+
+    def _watermark_nvme(self) -> None:
+        """Writer thread: past the NVMe high mark, reclaim whole segments (dead ones first,
+        then the policy's order, as ``reclaim_nvme``) down to the low mark."""
+        with self._cond:
+            pol = self._policy
+            if (
+                pol.nvme_high_pct >= 100
+                or not self._nvme_enabled
+                or self._closed
+                or time.monotonic() < self._wm_nvme_retry_at
+            ):
+                return
+            cap = self.cfg.nvme_cap_bytes
+            if cap <= 0 or self._nvme_used * 100 <= pol.nvme_high_pct * cap:
+                return
+            need = self._nvme_used - cap * pol.nvme_low_pct // 100
+            self._wm_stats["nvme_passes"] += 1
+        job = _ReclaimJob(need)
+        self._run_reclaim(job)
+        with self._cond:
+            self._wm_stats["nvme_freed_bytes"] += job.freed
+            if job.freed <= 0:
+                self._wm_nvme_retry_at = time.monotonic() + WATERMARK_NVME_RETRY_S
+
+    def _alloc_now(
+        self, taker: bytes = b"", model: bytes = b"", *, load: bool = False, staging: bool = False
+    ) -> int | None:
         """A free slot, evicting for it if need be.
 
         ``taker`` is who needs the room, ``model`` the model of the block it is for,
@@ -1730,17 +2731,137 @@ class Store:
         return slot
 
     def _evict_one(self) -> bool:
+        spec = self._spec_victim()
+        if spec is not None:
+            self._drop_victim(spec)
+            return True
         for ik, b in self._ram.items():
             if b.state != _VALID or b.pins or b.queued:
                 continue
             if not (b.durable and self._nvme_on(ik[0])) and not self._is_leaf(ik):
                 continue
+            self._note_evicted(ik, b)
             self._remove(ik, b)
             self._evictions += 1
             return True
         return False
 
+    def _note_evicted(self, ik: _Ik, b: _Block) -> None:
+        """Count an eviction of a block whose only copy is in RAM although its namespace
+        has NVMe (a copy the write never made): the loss a saturated writer causes."""
+        if b.durable or b.staging or b.spec or not self._nvme_on(ik[0]):
+            return
+        st = self._losses
+        st["evicted_not_durable"] += 1
+        st[
+            "evicted_not_durable_from_late"
+            if b.late
+            else "evicted_not_durable_write_skipped"
+            if b.write_skipped
+            else "evicted_not_durable_other"
+        ] += 1
+
     # ---- fair RAM victims (lock held) ---------------------------------------------
+
+    def _alloc_speculative(self, taker: bytes) -> int | None:
+        """A free slot for a prefetch, or None: it evicts nothing (lock held).
+
+        Refused when taking the slot would leave fewer than ``PREFETCH_KEEP_FREE_SHARE`` of
+        the pool free, and, under ``fair``, when it would put ``taker`` past its hard RAM
+        cap (a speculative block is never worth another tenant's or its own block)."""
+        pool = self._pool
+        assert pool is not None
+        keep = int(pool.slots_total * PREFETCH_KEEP_FREE_SHARE)
+        if pool.slots_free() - 1 < keep:
+            return None
+        if self._policy.mode == "fair" and taker:
+            cap = self._ram_cap(taker)
+            if cap is not None and self._tenant_ram(taker) + pool.slot_bytes > cap:
+                return None
+        return pool.alloc()
+
+    def prefetch(self, ns_id: bytes, keys: Sequence[bytes], *, tenant: bytes = b"") -> int:
+        """Start promoting the NVMe-only blocks among the leading ``keys`` into RAM; returns
+        how many were queued. The call itself reads nothing from disk.
+
+        A later ``begin_load`` of these keys finds them promoted, or waits for the promotion
+        in flight; a request that is not loaded (recompute was cheaper) leaves them in RAM
+        for the next one. A promotion needs a free slot (``_alloc_speculative``): with none
+        it is skipped, so a prefetch never evicts a block that earned its place. The block
+        is charged as a load would charge it (``tenant``). A staging namespace is never
+        prefetched (its RAM holds a block only in flight). Walks the keys in order and stops
+        at the first that cannot be served, as a load does.
+        """
+        queued: list[bytes] = []
+        with self._cond:
+            info = self._usable(ns_id)
+            if info is None or info.staging or self._closed or not self._nvme_on(ns_id):
+                return 0
+            room = PREFETCH_QUEUE_MAX - len(self._prefetching)
+            for key in keys:
+                ik = (ns_id, key)
+                if ik in self._ram:  # already there (or promoting): the walk goes on
+                    self._prefetch_counts["already_ram"] += 1
+                    continue
+                if ik in self._prefetching:
+                    continue
+                if self._nvme_entries(info, key) is None or len(queued) >= room:
+                    break
+                queued.append(key)
+                self._prefetching.add(ik)
+            self._prefetch_counts["queued"] += len(queued)
+        if not queued:
+            return 0
+        with self._promoters_lock:
+            if self._closed:
+                workers = None
+            else:
+                if self._prefetchers is None:
+                    self._prefetchers = ThreadPoolExecutor(
+                        PREFETCH_THREADS,
+                        thread_name_prefix="lmw-kv-prefetch",
+                        initializer=self._worker_init,
+                    )
+                workers = self._prefetchers
+        if workers is None:
+            self._prefetch_done(ns_id, queued)
+            return 0
+        try:
+            workers.submit(self._prefetch_run, ns_id, queued, tenant)
+        except RuntimeError:  # shut down meanwhile
+            self._prefetch_done(ns_id, queued)
+            return 0
+        return len(queued)
+
+    def _prefetch_done(self, ns_id: bytes, keys: Iterable[bytes]) -> None:
+        with self._cond:
+            for key in keys:
+                self._prefetching.discard((ns_id, key))
+
+    def _prefetch_run(self, ns_id: bytes, keys: list[bytes], tenant: bytes) -> None:
+        """Worker body: promote ``keys`` in order, each pinned only while it is read."""
+        counts = self._prefetch_counts
+        try:
+            for key in keys:
+                with self._cond:
+                    info = self._usable(ns_id)
+                    if info is None or self._closed:
+                        return
+                try:
+                    got = self._load_one(info, key, tenant, speculative=True)
+                except Exception as exc:
+                    log.warning("prefetch of one block failed: %r", exc)
+                    counts["failed"] += 1
+                    return
+                if got is None or isinstance(got, _Pending):  # no room, a miss, or damaged
+                    counts["refused_no_room"] += 1
+                    return  # a later key is no use without this one
+                _, b, promoted = got
+                self._unpin((ns_id, key), b)
+                counts["promoted" if promoted else "already_ram"] += 1
+                self._prefetch_done(ns_id, [key])
+        finally:
+            self._prefetch_done(ns_id, keys)
 
     def _alloc_fair(self, taker: bytes, model: bytes, load: bool = False) -> int | None:
         """``_alloc`` under ``fair``: the taker's cap first, then the victim order.
@@ -1757,15 +2878,19 @@ class Store:
         try:
             cap = self._ram_cap(taker)
             if cap is not None and (self._saving.get(taker, 0) + 1) * pool.slot_bytes > cap:
+                if not load:
+                    self._losses["save_refused_fair"] += 1
                 return None  # saves in flight fill the cap: evicting would not make room
             while cap is not None and self._tenant_ram(taker) >= cap:
                 own = self._own_victim(taker)
                 if own is None:
+                    if not load:
+                        self._losses["save_refused_fair"] += 1
                     return None  # at its cap with nothing of its own to give back
                 self._drop_victim(own)
             slot = pool.alloc()
             while slot is None:
-                victim = self._dead_victim() or self._idle_victim()
+                victim = self._dead_victim() or self._spec_victim() or self._idle_victim()
                 if victim is None:
                     victim, order = self._over_victim()
                     if victim is None:
@@ -1774,6 +2899,7 @@ class Store:
                             # under-share key's block (spec 5.3): refused, a later miss.
                             # A load may demote one that is also on NVMe.
                             if not load:
+                                self._losses["save_refused_fair"] += 1
                                 return None
                             victim = self._oldest_durable_victim()
                         else:
@@ -1797,7 +2923,7 @@ class Store:
         try:
             slot = pool.alloc()
             while slot is None:
-                victim = self._dead_victim() or self._oldest_durable_victim()
+                victim = self._dead_victim() or self._spec_victim() or self._oldest_durable_victim()
                 if victim is None:
                     return None
                 self._drop_victim(victim)
@@ -1808,6 +2934,7 @@ class Store:
 
     def _drop_victim(self, victim: _Victim) -> None:
         for ik, b in victim:
+            self._note_evicted(ik, b)
             self._remove(ik, b)
             self._evictions += 1
 
@@ -1859,6 +2986,43 @@ class Store:
             if best is None or seq < best_seq:
                 best, best_seq = got, seq
         return best
+
+    def _promote_spec(self, ik: _Ik, b: _Block) -> None:
+        """A block held as speculative is now wanted for good (a prompt ends at it): it
+        becomes an ordinary block and, once committed, is written to NVMe (lock held)."""
+        b.spec = False
+        self._spec.pop(ik, None)
+        self._spec_counts["promoted"] += 1
+        self._cand_refresh((b.model, b.pos))  # an ordinary block: an LRU candidate again
+        if b.state == _VALID:
+            self._queue_write(ik, b)
+
+    def _spec_victim(self) -> _Victim | None:
+        """The oldest speculative block that may go now, alone (its position's other
+        blocks stay): it is RAM only and nothing is saved under it. One that cannot go now
+        (in flight, pinned, a parent, or matched by a lookup less than ``SPEC_MATCH_HOLD_S``
+        ago: its load is probably on the way) is moved to the back, so the next scan does
+        not walk past it again."""
+        now, held, got = 0.0, [], None
+        for ik in itertools.islice(self._spec, SPEC_SCAN_MAX):
+            b = self._ram[ik]
+            if b.state != _VALID or b.pins or b.queued or not self._leaf_in_memory(ik):
+                held.append(ik)  # cannot go now: behind the rest, so no scan walks it again
+                continue
+            if b.matched:
+                now = now or _mono()
+                if now - b.matched < SPEC_MATCH_HOLD_S:
+                    held.append(ik)
+                    self._spec_counts["kept_matched"] += 1
+                    continue
+            got = (ik, b)
+            break
+        for ik in held:
+            self._spec.move_to_end(ik)
+        if got is None:
+            return None
+        self._spec_counts["dropped"] += 1
+        return [got]
 
     def _dead_victim(self) -> _Victim | None:
         """Class dead, oldest first; only the pairs holding dead bytes are scanned."""
@@ -1965,10 +3129,12 @@ class Store:
         self._pos_seq.clear()
 
     def _is_cand(self, pos: _Pos) -> bool:
-        """Every RAM member is durable or has no RAM child (cheap; see ``_evictable``)."""
+        """Every RAM member is durable or has no RAM child (cheap; see ``_evictable``), and
+        none is speculative: those go only through ``_spec_victim``. Listed, a snapshot
+        under a stored block is never evictable and every LRU scan walked past it."""
         for ik in self._positions["ram"].get(pos, ()):
             b = self._ram.get(ik)
-            if b is None or (not b.durable and self._children.get(ik, 0)):
+            if b is None or b.spec or (not b.durable and self._children.get(ik, 0)):
                 return False
         return True
 
@@ -2011,7 +3177,7 @@ class Store:
         return not (self._nvme_on(ik[0]) and self._nv_kids.get(ik, 0))
 
     def _load_one(
-        self, info: _Ns, key: bytes, tenant: bytes = b""
+        self, info: _Ns, key: bytes, tenant: bytes = b"", *, speculative: bool = False
     ) -> tuple[dict[str, int], _Block, bool] | _Pending | None:
         """Pin one block: (offsets, block, promoted from NVMe by this call), or None.
 
@@ -2019,6 +3185,8 @@ class Store:
         worker thread and a ``_Pending`` comes back instead; ``begin_load`` ends it.
 
         A non-empty ``tenant`` takes over the charge of the block's whole position.
+        ``speculative`` (``prefetch``): a promotion that needs a free slot, never evicts
+        (``_alloc_speculative``), and is not a load: it is refused, not waited for.
         """
         ik = (info.ns_id, key)
         deadline = time.monotonic() + PROMOTE_WAIT_S
@@ -2048,7 +3216,9 @@ class Store:
             e0 = entries[0]
             parent = e0.parent
             self._add_child((info.ns_id, parent))
-            if info.staging:
+            if speculative:
+                slot = self._alloc_speculative(tenant)
+            elif info.staging:
                 slot = self._alloc(tenant, e0.model or info.ns_id[:MODEL_LEN], staging=True)
             else:
                 slot = self._alloc(tenant, e0.model or info.ns_id[:MODEL_LEN], load=True)
@@ -2063,6 +3233,7 @@ class Store:
                 staging=info.staging,
             )  # fmt: skip
             self._ram[ik] = b
+            self._kids_add(ik, b)
             if b.staging:
                 self._staged[ik] = b
             self._pos_add("ram", (b.model, b.pos), ik)
@@ -2142,18 +3313,29 @@ class Store:
             if b.staging:
                 self._staging_settle(ik, b)
 
-    def _settle_first(self, info: _Ns, key: bytes) -> bool:
+    def _settle_first(self, info: _Ns, key: bytes, tenant: bytes = b"", pending: int = 0) -> bool:
         """Must the started loads finish before this key's load starts? Yes when the key
         is in RAM (a hit, or a wait on another load's promotion: never wait while holding
-        unfinished ones), and whenever its slot could take a policy decision (no free
-        slot, or a ``fair`` non-staging allocation, which reads the tenant's charges):
-        then every decision sees the earlier loads finished, as in the serial loop."""
+        unfinished ones), and whenever its slot could take a policy decision: no free
+        slot, or a ``fair`` non-staging allocation that could meet the tenant's RAM cap
+        (the ``pending`` started loads are not charged yet, so they are counted here).
+        Then every decision sees the earlier loads finished, as in the serial loop.
+
+        A free slot under ``fair`` with no cap in reach is no decision (``_alloc_fair``
+        just takes it), so the promotions overlap: serialising them made every NVMe
+        load one read deep (measured: 13 s p99 for a long prompt, 8 workers idle)."""
         with self._cond:
-            if (info.ns_id, key) in self._ram or self._pool is None:
+            pool = self._pool
+            if (info.ns_id, key) in self._ram or pool is None:
                 return True
-            if self._pool.slots_free() == 0:
+            if pool.slots_free() == 0:
                 return True
-            return self._policy.mode == "fair" and not info.staging
+            if self._policy.mode != "fair" or info.staging:
+                return False
+            cap = self._ram_cap(tenant)
+            if cap is None:
+                return False
+            return self._tenant_ram(tenant) + (pending + 1) * pool.slot_bytes > cap
 
     def _parallel(self, info: _Ns, keys: Sequence[bytes]) -> bool:
         """Does this ``begin_load`` hand its promotions to the workers? Only with NVMe
@@ -2426,6 +3608,8 @@ class Store:
         if b is not None:
             b.durable = False
             self._cand_refresh((b.model, b.pos))
+            if b.state == _VALID and self._nvme_on(ns_id):
+                self._requeue_late((ns_id, key), b)  # its NVMe copy went: write it again
         return set(rec.locs[0::3])
 
     def _promote(
@@ -2436,12 +3620,28 @@ class Store:
         d = self._ns_dir(info.ns_id)
         buf: ReadBuffer = getattr(self._tls, "buf", None) or ReadBuffer()
         with pool.view(slot) as view:
-            for e in entries:
-                off, size = info.offsets[e.group], info.groups[e.group]
-                n = read_record_into(
-                    d, e.loc, self._data_key, key, e.group, view[off : off + size], buf
+            items = [
+                (
+                    e.loc,
+                    key,
+                    e.group,
+                    view[info.offsets[e.group] : info.offsets[e.group] + info.groups[e.group]],
                 )
-                if n != size:
+                for e in entries
+            ]
+            try:
+                got = read_records_into(d, items, self._data_key, buf)  # one read per adjacent run
+            finally:
+                for it in items:
+                    it[3].release()  # the slot's view must not stay exported past ``with``
+                items.clear()
+            for e, n in zip(entries, got, strict=True):
+                off, size = info.offsets[e.group], info.groups[e.group]
+                if info.slot_frames:  # a trimmed frame: its header must account for its bytes
+                    fr = None if n is None else slotframe.parse(view[off : off + n], size)
+                    if fr is None or fr.total != n:
+                        return False
+                elif n != size:
                     return False
         return True
 
@@ -2454,6 +3654,7 @@ class Store:
             try:
                 item = self._queue.get(timeout=RECLAIM_POLL_S)
             except queue.Empty:
+                self._watermark_nvme()
                 continue
             try:
                 if item is None:
@@ -2467,6 +3668,7 @@ class Store:
                 log.exception("write-through failed")
             finally:
                 self._queue.task_done()
+            self._watermark_nvme()
 
     def _write_through(self, ik: _Ik) -> None:
         with self._cond:
@@ -2484,6 +3686,18 @@ class Store:
                 self._queue_late()  # one left the queue: a block that found it full may wait
                 if len(self._journal) >= JOURNAL_MAX:
                     self._journal_wake.set()
+
+    def _requeue_late(self, ik: _Ik, b: _Block) -> bool:
+        """Wait in ``_late`` for another try at the NVMe write, at most ``LATE_RETRIES``
+        times (lock held). False: not allowed, or out of retries."""
+        if b.staging or b.queued or b.retries >= LATE_RETRIES:
+            return False
+        b.retries += 1
+        b.retry_after = time.monotonic() + LATE_RETRY_S
+        b.late = True
+        self._late.append(ik)
+        self._losses["write_requeued"] += 1
+        return True
 
     def _unqueue(self, b: _Block) -> None:
         """The write is over. A staging block stays queued (never a victim) until
@@ -2513,8 +3727,15 @@ class Store:
                 self._unqueue(b)  # retired in flight: never written, dropped (S5)
                 return
             # Bytes this block adds on disk, plus a header in case a new segment starts.
-            need = sum(record_size(g, n) for g, n in info.groups.items()) + HEADER_LEN
+            need = (
+                sum(
+                    record_size(g, n, framed=self._codec != "none" and not info.slot_frames)
+                    for g, n in info.groups.items()
+                )
+                + HEADER_LEN
+            )
             self._evict_for = b.tenant
+            busy = self._busy_plans
             try:
                 room = self._make_nvme_room(need, b.tenant, ns_id)
             finally:
@@ -2525,7 +3746,9 @@ class Store:
                 # filesystem keeps a margin far larger than a few segments.
                 self._journal_wake.set()
             if not room:
-                self._unqueue(b)  # stays RAM only, evictable as a leaf
+                self._unqueue(b)
+                if not (busy != self._busy_plans and self._requeue_late(ik, b)):
+                    b.write_skipped = True  # stays RAM only, evictable as a leaf
                 return
             pool = self._pool
         try:  # a queued block is never evicted, so its slot is stable here
@@ -2542,12 +3765,37 @@ class Store:
                     self._data_key,
                     SEGMENT_BYTES,
                     first_segment=self._seg_floor.get(ns_id, 1),
+                    codec="none" if info.slot_frames else self._codec,
+                    transform=self._transform_for(info.kv_dtype),
                 )
                 self._writers[ns_id] = writer
             locs = {}
+            if info.slot_frames:  # the engine compressed it: keep header and stored bytes only
+                payloads = {g: self._trim_slot_frame(info, g, p) for g, p in payloads.items()}
+                pre = {}
+            else:
+                # a GPU codec takes the blocks waiting behind this one as one batch
+                pre = self._ahead_frames(ik, payloads)
+                if pre is None:
+                    pre = self._encode_ahead(ik, ns_id, info, writer, payloads)
             for g, payload in payloads.items():
-                locs[g] = writer.append(key, g, payload)
+                locs[g] = (
+                    writer.append(key, g, payload, encoded=pre[g])
+                    if g in pre
+                    else writer.append(key, g, payload)
+                )
                 self._cur_seg[ns_id] = locs[g].segment
+                if self._codec != "none" and not info.slot_frames:  # as if uncompressed
+                    self._compress_stats["blocks"] += 1
+                    self._compress_stats["raw_record_bytes"] += record_size(g, len(payload))
+                    self._compress_stats["stored_record_bytes"] += locs[g].length
+                    tname = self._transform_name(writer.last_frame)
+                    row = self._compress_by_transform.setdefault(
+                        tname, {"blocks": 0, "raw_record_bytes": 0, "stored_record_bytes": 0}
+                    )
+                    row["blocks"] += 1
+                    row["raw_record_bytes"] += record_size(g, len(payload))
+                    row["stored_record_bytes"] += locs[g].length
             if b.staging:
                 # Disk only: the RAM copy goes once the write has landed, so the rows are
                 # in the manifest first (after the changes journalled before them).
@@ -2593,6 +3841,101 @@ class Store:
             self._nv_add(ik, rec)
             self._reuse.nvme_written((b.model, b.pos), rec.nbytes, b.tenant)
 
+    def _trim_slot_frame(self, info: _Ns, group: str, payload: bytes) -> bytes:
+        """The part of a slot-frame payload worth writing to disk; counts what the engine did.
+        A payload with no valid header is written whole (the engine reads it as a miss)."""
+        st = self._slot_stats
+        fr = slotframe.parse(payload, len(payload))
+        if fr is None:
+            st["invalid"] += 1
+            return payload
+        raw = fr.raw_len + slotframe.HEADER_LEN
+        row = self._slot_by_group.setdefault(
+            group, {"blocks": 0, "compressed_blocks": 0, "raw_bytes": 0, "stored_bytes": 0}
+        )
+        for d in (st, row):
+            d["blocks"] += 1
+            d["raw_bytes"] += raw
+            d["stored_bytes"] += fr.total
+        if fr.codec != slotframe.CODEC_RAW:
+            st["compressed_blocks"] += 1
+            row["compressed_blocks"] += 1
+        else:
+            why = slotframe.REASONS.get(fr.aux, "unknown")
+            self._slot_reasons[why] = self._slot_reasons.get(why, 0) + 1
+        return payload[: fr.total]
+
+    def _ahead_frames(self, ik: _Ik, payloads: dict[str, bytes]) -> dict[str, bytes] | None:
+        """The frames ``_encode_ahead`` made for this block, if every group's payload is still
+        exactly what they were made from; ``None`` otherwise (the caller encodes afresh)."""
+        made = self._ahead.pop(ik, None)
+        if made is None:
+            return None
+        out: dict[str, bytes] = {}
+        for g, p in payloads.items():
+            got = made.get(g)
+            if got is None or got[0] != p:
+                return None
+            out[g] = got[1]
+        return out
+
+    def _encode_ahead(
+        self, ik: _Ik, ns_id: bytes, info: _Ns, writer: SegmentWriter, payloads: dict[str, bytes]
+    ) -> dict[str, bytes]:
+        """Frames for this block's groups; with a block codec that batches (``encode_many``)
+        and more writes of the same namespace waiting in the queue, those are encoded in the
+        same call (one device batch for many blocks) and their frames kept for their turn.
+        Writer thread only. Never raises: ``{}`` means ``append`` encodes as it always did."""
+        try:
+            if self._codec == "none" or not callable(getattr(codecs.plugin(), "encode_many", None)):
+                return writer.pre_encode(payloads)
+            with self._queue.mutex:
+                waiting = [
+                    k
+                    for k in list(self._queue.queue)[:AHEAD_ITEMS]
+                    if k is not None and k[0] == ns_id and k != ik
+                ]
+            for k in [k for k in self._ahead if k not in set(waiting)]:
+                del self._ahead[k]  # written meanwhile, dropped or hidden: not needed
+            batch: list[tuple[_Ik, dict[str, bytes]]] = [(ik, payloads)]
+            total = sum(len(p) for p in payloads.values())
+            pool = self._pool
+            for k in waiting:
+                if k in self._ahead or pool is None:
+                    continue
+                with self._cond:
+                    b = self._ram.get(k)
+                    slot = b.slot if b is not None and b.queued else None
+                if slot is None:
+                    continue
+                with pool.view(slot) as view:  # a queued block is never evicted
+                    more = {
+                        g: bytes(view[info.offsets[g] : info.offsets[g] + n])
+                        for g, n in info.groups.items()
+                    }
+                size = sum(len(p) for p in more.values())
+                if total + size > AHEAD_BYTES:
+                    break
+                batch.append((k, more))
+                total += size
+            if len(batch) == 1:
+                return writer.pre_encode(payloads)
+            flat = [(k, g, p) for k, pl in batch for g, p in pl.items()]
+            frames = writer.encode_frames([p for _k, _g, p in flat])
+            if frames is None:
+                return {}
+            mine: dict[str, bytes] = {}
+            for (k, g, p), frame in zip(flat, frames, strict=True):
+                if k == ik:
+                    mine[g] = frame
+                else:
+                    self._ahead.setdefault(k, {})[g] = (p, frame)
+            return mine
+        except Exception as exc:  # noqa: BLE001 -- encode block by block instead
+            log.warning("encoding ahead failed (%r); encoding block by block", exc)
+            self._ahead.clear()
+            return {}
+
     def _journal_loop(self) -> None:
         """The journal thread: apply the journal when asked, and every ``RECLAIM_POLL_S``
         (so the manifests are never far behind an idle store)."""
@@ -2603,6 +3946,11 @@ class Store:
                 return
             try:
                 self._journal_drain()
+                if self._tenant_dirty:
+                    self._persist_tenants()  # a load's tenant changes: after their rows
+                if self._late:
+                    with self._cond:  # retries come due with no write to trigger them
+                        self._queue_late()
             except Exception:
                 log.exception("applying the manifest journal failed")
 
@@ -2620,9 +3968,12 @@ class Store:
                 manifests = dict(self._manifests)
             if not ops:
                 return
+            t0 = time.monotonic()
+            js = self._journal_stats
             rows: dict[bytes, list[tuple[Any, ...]]] = {}
             files: list[tuple[Any, ...]] = []
             for op in ops:
+                js["ops_" + op[0]] = js.get("ops_" + op[0], 0.0) + 1
                 if op[0] in ("unlink", "close"):
                     files.append(op)
                 else:
@@ -2640,6 +3991,10 @@ class Store:
             except _NVME_ERRORS as exc:
                 with self._cond:
                     self._nvme_off(exc)
+            took = time.monotonic() - t0
+            js["drains"] += 1
+            js["drain_s_sum"] += took
+            js["drain_s_max"] = max(js["drain_s_max"], took)
 
     def _grow_seg(self, ns_id: bytes, seg: int, end: int) -> None:
         """A record now ends at ``end`` in ``seg``: its file is that long (lock held)."""
@@ -2711,12 +4066,28 @@ class Store:
 
     def _reclaim_oldest_segment(self) -> bool:
         """Delete the oldest segment that can go, with its blocks; False when none can."""
-        for (ns_id, seg), _ in sorted(self._segs.items(), key=lambda kv: (kv[1][0], kv[0])):
-            plan = self._plan_reclaim(ns_id, seg)
+        # Segments holding a keep-warm pin go after every other one (no pins: age order only).
+        order = sorted(
+            self._segs.items(), key=lambda kv: (bool(self._pin_segs.get(kv[0])), kv[1][0], kv[0])
+        )
+        passed: list[tuple[bytes, int]] = []
+        for (ns_id, seg), _ in order:
+            self._cascade_cap, self._cascade_hit = True, False
+            try:
+                plan = self._plan_reclaim(ns_id, seg)
+            finally:
+                self._cascade_cap = False
             if plan is None:
+                if self._cascade_hit:
+                    passed.append((ns_id, seg))
                 continue  # a block in it, or a descendant, is busy in RAM
             self._apply_reclaim(ns_id, seg, plan)
             return True
+        for ns_id, seg in passed:  # no other plan: take the cascade
+            plan = self._plan_reclaim(ns_id, seg)
+            if plan is not None:
+                self._apply_reclaim(ns_id, seg, plan)
+                return True
         return False
 
     def _apply_reclaim(
@@ -2725,6 +4096,9 @@ class Store:
         """Drop a reclaim plan's blocks and delete the segment (and any it emptied)."""
         nvme_drop, ram_drop = plan
         touched = {seg}
+        own = len(self._seg_bytes.get((ns_id, seg), ()))
+        if len(nvme_drop) > own:
+            self._losses["reclaim_cascade_dropped"] += len(nvme_drop) - own
         for key in nvme_drop:
             touched |= self._drop_nvme(ns_id, key)
             self._nvme_evictions += 1
@@ -2794,14 +4168,27 @@ class Store:
         """
         if self._nvme_capped(for_tenant, need):
             return self._choose_capped(for_tenant)
+        self._cascade_cap = True
+        try:
+            return self._choose_segment_planned()
+        finally:
+            self._cascade_cap = False
+
+    def _choose_segment_planned(
+        self,
+    ) -> tuple[bytes, int, tuple[set[bytes], list[tuple[_Ik, _Block]]]] | None:
         ctx = self._score_ctx()
         self._rank_refresh(ctx)
         current = set(self._cur_seg.items())
+        passed: list[tuple[bytes, int]] = []
         held: list[tuple[tuple[Any, ...], int, tuple[bytes, int]]] = []
         later: list[tuple[bytes, int]] = []
         chosen: tuple[bytes, int, tuple[set[bytes], list[tuple[_Ik, _Block]]]] | None = None
-        tries = 0
-        while tries < RECLAIM_TRIES:
+        tries = plans = 0
+        # A plan refused for a busy block does not use up a try (the next candidate is a
+        # cheap alternative), within a bound of three times the tries.
+        plan_cap = 3 * RECLAIM_TRIES
+        while tries < RECLAIM_TRIES and plans < plan_cap:
             e = self._rank_pop()
             if e is None:
                 break
@@ -2811,17 +4198,37 @@ class Store:
                 later.append(k)
                 continue
             tries += 1
+            plans += 1
+            busy = self._busy_plans
+            self._cascade_hit = False
             plan = self._plan_reclaim(*k)
             if plan is not None:
                 chosen = (k[0], k[1], plan)
                 break
+            if self._cascade_hit:
+                passed.append(k)
+            if busy != self._busy_plans or self._cascade_hit:
+                tries -= 1
         for k in later:
-            if chosen is not None or tries >= RECLAIM_TRIES:
+            if chosen is not None or tries >= RECLAIM_TRIES or plans >= plan_cap:
                 break
             tries += 1
+            plans += 1
+            busy = self._busy_plans
+            self._cascade_hit = False
             plan = self._plan_reclaim(*k)
             if plan is not None:
                 chosen = (k[0], k[1], plan)
+                continue
+            if self._cascade_hit:
+                passed.append(k)
+            if busy != self._busy_plans or self._cascade_hit:
+                tries -= 1
+        if chosen is None and passed:  # no other plan: the smallest evil is better than none
+            self._cascade_cap = False
+            plan = self._plan_reclaim(*passed[0])
+            if plan is not None:
+                chosen = (passed[0][0], passed[0][1], plan)
         for e in held:
             if chosen is None or e[2] != (chosen[0], chosen[1]):
                 heapq.heappush(self._rank_heap, e)
@@ -2964,10 +4371,10 @@ class Store:
     ) -> tuple[int, int, float, float]:
         """``(dead bytes, idle bytes, over-share bytes, -mtime)``, compared largest first.
 
-        Dead: records of retired-scope or unregistered blocks, plus bytes of records
-        already dropped (the file is longer than its live records). Idle: live records
-        unused for longer than ``idle_nvme_s``. Over-share: live records of the pairs in
-        the NVMe ``over_order``, each weighted by ``usage / share``.
+        Dead: records of retired-scope or unregistered blocks, plus the whole file once no
+        live record is left in it. Idle: live records unused for longer than
+        ``idle_nvme_s``. Over-share: 1 when most of the live bytes are of pairs in the
+        NVMe ``over_order``, else 0.
         """
         if ctx is None:
             ctx = self._score_ctx()
@@ -2981,28 +4388,41 @@ class Store:
             if self._dead_cached(ctx, ns_id, b""):
                 live = dead = sum(acct.values())
             else:
+                over_bytes = 0
                 for (model, tenant, tag), n in acct.items():
                     live += n
                     if tag and self._dead_cached(ctx, ns_id, tag):
                         dead += n
-                    elif ratios:
-                        r = ratios.get((model, tenant))
-                        if r is not None:
-                            over += n * r
+                    elif ratios and (model, tenant) in ratios:
+                        over_bytes += n
+                # The shares say whose data goes, age says which of it. A segment counts as
+                # over-share when most of its live bytes are, not by how far over: weighted
+                # bytes put the fullest segments of an over-share tenant first, whatever
+                # their age (the newest whole ones, and among those the namespaces whose
+                # records are a few bytes longer: on d5 the 1024-token window groups, the
+                # anchors of the last few prompts, with one tenant at 203 GB of a 60 GB share).
+                over = 1.0 if over_bytes and 2 * over_bytes >= live else 0.0
         idle = self._idle_bytes(k, ctx, live - dead)
-        # Records already dropped (their position left through a peer or a descendant) make
-        # a segment cheap to reclaim only when most of it is such garbage. A few dead
-        # records must not put a segment ahead of an older all-live one: that destroyed the
-        # live rest of the newest segments (and, through their positions' peers, every
-        # other namespace's), over and over, while days-old data stayed (d5, office run).
-        garbage = max(0, int(size) - HEADER_LEN - live)
-        if garbage * MOSTLY_DEAD_DEN >= max(int(size) - HEADER_LEN, 1) * MOSTLY_DEAD_NUM:
-            dead += garbage
+        # Only a segment with no live record left is reclaimed for its garbage (records
+        # already dropped: their position left through a peer or a descendant). A half-dead
+        # segment still holds live records, and what they are worth is not their bytes: one
+        # window-group snapshot (an "anchor", saved only at a prompt's end) makes a whole
+        # stored prefix loadable, and one prefix block carries every descendant. Such
+        # segments wait for their age like any other (d5, office run: the anchor namespaces
+        # kept one segment each, 30 anchors for 96,597 attention blocks, and 222 of 242
+        # stored chains could not be matched).
+        if live <= 0:
+            dead += max(0, int(size) - HEADER_LEN)
         # A segment is as young as its newest use (a load touches records), so the old
         # segments of a chain still in use are not the first to go.
         use = self._seg_use.get(k)
         if use is not None and use[1] > age:
             age = use[1]
+        if self._pin_segs.get(k):
+            # A keep-warm pin holds a record here: the segment goes after every unpinned one
+            # (and no earlier for being idle or over its share), but is never refused, so
+            # pins cannot stop the tier from making room. ``dead`` still counts (retired).
+            idle, over, age = 0, 0.0, max(age, self._clock())
         return dead, idle, over, -age
 
     def _idle_bytes(self, k: tuple[bytes, int], ctx: _ScoreCtx, live: int) -> int:
@@ -3104,19 +4524,16 @@ class Store:
         for key in keys:
             b = self._ram.get((ns_id, key))
             if b is not None and b.state == _PROMOTING:
+                self._busy_plans += 1
                 return None  # being read from this very segment
             if b is None or b.state != _VALID:
                 lost.append(key)
         if not lost:
             return nvme_drop, ram_drop
-        ram_kids: dict[bytes, list[bytes]] = {}
-        for (bns, bkey), b in self._ram.items():
-            if bns == ns_id:
-                ram_kids.setdefault(b.parent, []).append(bkey)
         seen = set(lost)
         while lost:
             parent = lost.pop()
-            kids = set(ram_kids.get(parent, []))
+            kids = set(self._ram_kids.get((ns_id, parent), ()))
             if known:
                 on_nvme = self._nv_child.get((ns_id, parent))
                 if on_nvme is not None:
@@ -3125,10 +4542,15 @@ class Store:
                     else:
                         kids.update(on_nvme)
             for kid in kids - seen:
+                if self._cascade_cap and len(nvme_drop) - len(keys) > CASCADE_K * max(len(keys), 1):
+                    self._cascade_hit = True
+                    self._losses["reclaim_plans_refused_cascade"] += 1
+                    return None  # it would take far more than the segment holds
                 seen.add(kid)
                 b = self._ram.get((ns_id, kid))
                 if b is not None:
                     if b.state != _VALID or b.pins or b.queued:
+                        self._busy_plans += 1
                         return None  # a busy descendant cannot be dropped now
                     ram_drop.append(((ns_id, kid), b))
                 nvme_drop.add(kid)
@@ -3389,6 +4811,8 @@ class Store:
         Only namespaces whose NVMe is on are written; the others keep their changes
         pending until it is on again.
         """
+        if not self._tenant_dirty:
+            return  # nothing to write: no drain (it waits for the whole journal)
         self._journal_drain()  # the rows these changes name are on disk first
         with self._persist_lock:
             batches: dict[bytes, tuple[Manifest, list[tuple[bytes, bytes]]]] = {}

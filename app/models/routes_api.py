@@ -673,12 +673,9 @@ async def fit_preview(
     # GPU VRAM is reported by nvidia-smi in MiB; multiply to bytes for the
     # math. Re-use the existing live probe cache (same one used by
     # ``/api/system/gpus``) so we don't double-shell nvidia-smi.
-    cache_gpu = getattr(request.app.state, "gpu_probe_cache", None)
-    if cache_gpu is None:
-        from app.system.routes_gpus import _ProbeCache  # noqa: PLC0415
+    from app.system.routes_gpus import probe_cache  # noqa: PLC0415
 
-        cache_gpu = _ProbeCache()
-        request.app.state.gpu_probe_cache = cache_gpu
+    cache_gpu = probe_cache(request.app.state)
     snap = await cache_gpu.get()
     vram_by_index = {g.index: g.memory_total_mib * _MIB for g in snap.gpus}
     missing = [i for i in body.gpu_indices if i not in vram_by_index]
@@ -996,6 +993,7 @@ async def create_model(body: ModelCreate, request: Request, _user: str = Depends
                 "dp_affinity_enabled": body.dp_affinity_enabled,
                 "dp_spill_threshold": body.dp_spill_threshold,
                 "thinking_policy": body.thinking_policy,
+                "prompt_shaping": body.prompt_shaping,
                 "kv_store": body.kv_store,
                 "kv_store_weight": body.kv_store_weight,
                 "reasoning_budget": body.reasoning_budget,
@@ -1217,12 +1215,9 @@ async def _gpu_mem_total_once(request: Request, model_id: str, tracker: LoadTrac
             row = await ModelRepo(db).get(model_id)
         if row is None or not row.gpu_indices:
             return
-        cache_gpu = getattr(request.app.state, "gpu_probe_cache", None)
-        if cache_gpu is None:
-            from app.system.routes_gpus import _ProbeCache  # noqa: PLC0415
+        from app.system.routes_gpus import probe_cache  # noqa: PLC0415
 
-            cache_gpu = _ProbeCache()
-            request.app.state.gpu_probe_cache = cache_gpu
+        cache_gpu = probe_cache(request.app.state)
         snap = await cache_gpu.get()
         vram_by_index = {g.index: g.memory_total_mib for g in snap.gpus}
         if any(i not in vram_by_index for i in row.gpu_indices):
@@ -1459,12 +1454,9 @@ async def suggest_model_config(
     # share a single nvidia-smi shell-out per probe window. When the
     # probe is unavailable we fall through with ``total_vram_bytes=0``;
     # the heuristic tolerates that (gmu is independent of total VRAM).
-    cache_gpu = getattr(request.app.state, "gpu_probe_cache", None)
-    if cache_gpu is None:
-        from app.system.routes_gpus import _ProbeCache  # noqa: PLC0415
+    from app.system.routes_gpus import probe_cache  # noqa: PLC0415
 
-        cache_gpu = _ProbeCache()
-        request.app.state.gpu_probe_cache = cache_gpu
+    cache_gpu = probe_cache(request.app.state)
     snap = await cache_gpu.get()
     vram_by_index = {g.index: g.memory_total_mib * _MIB for g in snap.gpus}
     total_vram_bytes = sum(vram_by_index.get(i, 0) for i in (row.gpu_indices or []))
@@ -1735,12 +1727,9 @@ async def _gather_preflight_inputs(
     config = await asyncio.to_thread(_read_local_config, settings.hf_cache_dir, model.hf_repo)
     weights_size = await asyncio.to_thread(_snapshot_dir_size, settings.hf_cache_dir, model.hf_repo)
 
-    cache_gpu = getattr(request.app.state, "gpu_probe_cache", None)
-    if cache_gpu is None:
-        from app.system.routes_gpus import _ProbeCache  # noqa: PLC0415
+    from app.system.routes_gpus import probe_cache  # noqa: PLC0415
 
-        cache_gpu = _ProbeCache()
-        request.app.state.gpu_probe_cache = cache_gpu
+    cache_gpu = probe_cache(request.app.state)
     try:
         snap = await cache_gpu.get()
         vram_by_index = {g.index: g.memory_total_mib * _MIB for g in snap.gpus}
@@ -2378,9 +2367,9 @@ async def load_model(model_id: str, request: Request, _user: str = Depends(requi
         # opaquely; fail fast with the same envelope the fit-preview check
         # uses so the frontend can reuse its handling. Reuse the shared probe
         # cache (same one /api/system/gpus and fit-preview read).
-        from app.system.routes_gpus import _get_cache  # noqa: PLC0415
+        from app.system.routes_gpus import probe_cache  # noqa: PLC0415
 
-        snap = await _get_cache(request).get()
+        snap = await probe_cache(request.app.state).get()
         # Fail CLOSED: a configured index absent from the probe — OR a
         # probe error that leaves us with no ground truth at all — must
         # block the load (mirrors the fit-preview check). When the probe

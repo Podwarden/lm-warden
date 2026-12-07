@@ -244,6 +244,8 @@ class ModelSpec(BaseModel):
     dp_spill_threshold: int | None = Field(None, ge=1)
     # Proxy-side knob (migration 0051): "off" forces thinking off for this model.
     thinking_policy: ThinkingPolicy = "client"
+    # Migration 0071 (#363): False turns optional prompt shaping off for this model.
+    prompt_shaping: bool = True
     # Migration 0058: KV-cache tiers; adds --kv-transfer-config at load (reload-only).
     kv_store: KvStore = "off"
     # Migration 0060: the model's part of each KV tier under the fair eviction policy (the
@@ -689,6 +691,7 @@ class ModelOut(BaseModel):
     dp_affinity_enabled: bool
     dp_spill_threshold: int | None
     thinking_policy: ThinkingPolicy
+    prompt_shaping: bool
     kv_store: KvStore
     kv_store_weight: int
     reasoning_budget: int | None

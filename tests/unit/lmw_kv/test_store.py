@@ -812,8 +812,34 @@ def test_a_raise_mid_load_releases_the_pins_already_taken(
         return real(info, key)
 
     monkeypatch.setattr(s, "_load_one", flaky)
+    monkeypatch.setattr(s, "_pin_ram_run", lambda *a: 0)  # every key through _load_one
     with pytest.raises(RuntimeError):
         s.begin_load(ns_id, [k for k, _ in chain])
+    assert all(b.pins == 0 for b in s._ram.values())
+    assert not s._loads
+
+
+def test_a_raise_after_a_run_of_ram_hits_releases_their_pins(
+    tmp_path: Path, opened: list[Store | Conn], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RAM hits are pinned in one lock hold (``_pin_ram_run``); a raise on a later key
+    still releases them, and the hits read exactly as ``_load_one`` would give them."""
+    s, ns_id, c = _open(opened, _cfg(tmp_path, nvme=False))
+    chain = _chain(["a", "b"])
+    for key, parent in chain:
+        assert _save(s, c, ns_id, key, parent)
+    keys = [k for k, _ in chain]
+    h = s.begin_load(ns_id, keys)
+    assert len(h.slots) == 2 and all(c.matches(k, o) for k, o in zip(keys, h.slots, strict=True))
+    assert all(b.pins == 1 for b in s._ram.values())
+    s.end_load(h.id)
+
+    def boom(*a: Any) -> Any:
+        raise RuntimeError("index broken")
+
+    monkeypatch.setattr(s, "_load_one", boom)
+    with pytest.raises(RuntimeError):
+        s.begin_load(ns_id, [*keys, _k("not-stored")])
     assert all(b.pins == 0 for b in s._ram.values())
     assert not s._loads
 
@@ -925,4 +951,5 @@ def test_the_store_keeps_host_memory_for_the_engine_workers(
     cfg = _cfg(tmp_path, nvme=False)
     cfg.engine_workers = 3
     opened.append(Store(cfg))
-    assert seen == [{"engine_workers": 3}]
+    assert [k["engine_workers"] for k in seen] == [3]
+    assert isinstance(seen[0]["report"], dict)  # filled for the sizing log line

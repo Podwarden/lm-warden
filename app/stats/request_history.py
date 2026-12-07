@@ -116,20 +116,20 @@ _COLUMNS = (
     "batch_id",
     "tools_out",
     "tools_in",
-    "cobs2_head",
-    "cobs2_node",
-    "cobs2_parent_node",
-    "cobs2_edge",
-    "cobs2_reply_msg",
-    "cobs2_compaction_request",
-    "cobs2_divergence_cause",
-    "cobs2_divergence_cause_own",
-    "cobs2_session",
-    "cobs2_conv",
-    "cobs2_shape",
-    "cobs2_parent_req",
-    "cobs2_sess_ref",
-    "cobs2_toolset",
+    "kvsig_head",
+    "kvsig_node",
+    "kvsig_parent_node",
+    "kvsig_edge",
+    "kvsig_reply_msg",
+    "kvsig_compaction_request",
+    "kvsig_divergence_cause",
+    "kvsig_divergence_cause_own",
+    "kvsig_session",
+    "kvsig_conv",
+    "kvsig_shape",
+    "kvsig_parent_req",
+    "kvsig_sess_ref",
+    "kvsig_toolset",
     "relayed",
     "upstream",
     "served_gpu_tokens",
@@ -140,6 +140,7 @@ _COLUMNS = (
     "node_id",
     "prompt_diet",
     "guard",
+    "shape",
     "kv_isolated",
     "kv_iso_cost_tokens",
     "lens_break",
@@ -160,7 +161,7 @@ _COLUMNS = (
     "tools_lint",
     "lens_version",
 )
-# The forest's six columns (session_key .. tools_in, just before the cobs2 tail of _COLUMNS) are
+# The forest's six columns (session_key .. tools_in, just before the kvsig tail of _COLUMNS) are
 # written with every row but read only by the forest route, which selects them itself: the v2
 # readers below would otherwise drag two JSON blobs per row through every stats query.
 _FOREST_COLUMNS = (
@@ -171,27 +172,27 @@ _FOREST_COLUMNS = (
     "tools_out",
     "tools_in",
 )
-# cobs2 L1 ids (migration 0052): written with every row, internal, never read by
+# kvsig L1 ids (migration 0052): written with every row, internal, never read by
 # the v2 readers (no /api change). Hex ids only, never text.
-_COBS2_COLUMNS = (
-    "cobs2_head",
-    "cobs2_node",
-    "cobs2_parent_node",
-    "cobs2_edge",
-    "cobs2_reply_msg",
-    "cobs2_compaction_request",
-    "cobs2_divergence_cause",
-    "cobs2_divergence_cause_own",
+_KVSIG_COLUMNS = (
+    "kvsig_head",
+    "kvsig_node",
+    "kvsig_parent_node",
+    "kvsig_edge",
+    "kvsig_reply_msg",
+    "kvsig_compaction_request",
+    "kvsig_divergence_cause",
+    "kvsig_divergence_cause_own",
 )
 # Sessions pages (migration 0053): read only by app/sessions, never by the v2
 # readers. Ids, sizes and counts only.
 _SESSIONS_COLUMNS = (
-    "cobs2_session",
-    "cobs2_conv",
-    "cobs2_shape",
-    "cobs2_parent_req",
-    "cobs2_sess_ref",
-    "cobs2_toolset",
+    "kvsig_session",
+    "kvsig_conv",
+    "kvsig_shape",
+    "kvsig_parent_req",
+    "kvsig_sess_ref",
+    "kvsig_toolset",
     "relayed",
     "upstream",
     "served_gpu_tokens",
@@ -202,8 +203,8 @@ _SESSIONS_COLUMNS = (
     "node_id",
 )
 # Prompt diet (migration 0054): what a key's diet cut; written with every row,
-# read only by ad hoc analysis.
-_DIET_COLUMNS = ("prompt_diet", "guard")
+# read only by ad hoc analysis. ``shape`` (0071, #363) is the shaping stage's record.
+_DIET_COLUMNS = ("prompt_diet", "guard", "shape")
 # Per-key KV isolation (migration 0060): whether the turn ran isolated and what isolation cost
 # it in recomputed tokens. Read by the sessions and key cache pages, never by the v2 readers.
 _KV_ISO_COLUMNS = ("kv_isolated", "kv_iso_cost_tokens")
@@ -229,10 +230,10 @@ _LENS_COLUMNS = (
     "tools_lint",
     "lens_version",
 )
-_COBS2_EDGES = frozenset({"new", "continue", "fork", "compacted_from", "subagent"})
+_KVSIG_EDGES = frozenset({"new", "continue", "fork", "compacted_from", "subagent"})
 _READ_COLUMNS = _COLUMNS[
     : -len(_FOREST_COLUMNS)
-    - len(_COBS2_COLUMNS)
+    - len(_KVSIG_COLUMNS)
     - len(_SESSIONS_COLUMNS)
     - len(_DIET_COLUMNS)
     - len(_KV_ISO_COLUMNS)
@@ -341,22 +342,22 @@ def _row_params(record: dict[str, Any], finished_at: float) -> tuple[Any, ...]:
         _opt_str(record.get("batch_id")),
         _json_text(record.get("tools_out")),
         _json_text(record.get("tools_in")),
-        _opt_str(record.get("cobs2_head")),
-        _opt_str(record.get("cobs2_node")),
-        _opt_str(record.get("cobs2_parent_node")),
+        _opt_str(record.get("kvsig_head")),
+        _opt_str(record.get("kvsig_node")),
+        _opt_str(record.get("kvsig_parent_node")),
         edge
-        if isinstance(edge := record.get("cobs2_edge"), str) and edge in _COBS2_EDGES
+        if isinstance(edge := record.get("kvsig_edge"), str) and edge in _KVSIG_EDGES
         else None,
-        _opt_str(record.get("cobs2_reply_msg")),
-        _opt_bool(record.get("cobs2_compaction_request")),
-        _cause(record.get("cobs2_divergence_cause")),
-        _cause(record.get("cobs2_divergence_cause_own")),
-        _opt_str(record.get("cobs2_session")),
-        _opt_str(record.get("cobs2_conv")),
-        _opt_str(record.get("cobs2_shape")),
-        _opt_str(record.get("cobs2_parent_req")),
-        _opt_str(record.get("cobs2_sess_ref")),
-        _opt_str(record.get("cobs2_toolset")),
+        _opt_str(record.get("kvsig_reply_msg")),
+        _opt_bool(record.get("kvsig_compaction_request")),
+        _cause(record.get("kvsig_divergence_cause")),
+        _cause(record.get("kvsig_divergence_cause_own")),
+        _opt_str(record.get("kvsig_session")),
+        _opt_str(record.get("kvsig_conv")),
+        _opt_str(record.get("kvsig_shape")),
+        _opt_str(record.get("kvsig_parent_req")),
+        _opt_str(record.get("kvsig_sess_ref")),
+        _opt_str(record.get("kvsig_toolset")),
         1 if record.get("relayed") else None,
         _opt_str(record.get("upstream")),
         _opt_int(record.get("served_gpu_tokens")),
@@ -367,6 +368,7 @@ def _row_params(record: dict[str, Any], finished_at: float) -> tuple[Any, ...]:
         _opt_str(record.get("node_id")),
         _opt_str(record.get("prompt_diet")),
         _opt_str(record.get("guard")),
+        _json_text(record.get("shape")),
         _opt_bool(record.get("kv_isolated")),
         _opt_int(record.get("kv_iso_cost_tokens")),
         _lens_break(record.get("lens_break")),
@@ -396,7 +398,7 @@ _TOOL_SEEN_MAX = 65_536
 _PENDING_TOOLSETS_MAX = 4096
 _COMMITTED_MAX = 20_000
 _UPSERT_TOOLSET = (
-    "INSERT INTO cobs2_toolsets(digest, tools, last_seen) VALUES (?,?,?) "
+    "INSERT INTO kvsig_toolsets(digest, tools, last_seen) VALUES (?,?,?) "
     "ON CONFLICT(digest) DO UPDATE SET last_seen=max(last_seen, excluded.last_seen)"
 )
 _UPSERT_TOOL = (
@@ -504,8 +506,8 @@ class RequestHistoryStore:
         """Queue the toolset and any due tool-name upserts; a bad value costs
         only these side rows, never the history row."""
         try:
-            digest = record.get("cobs2_toolset")
-            tools = record.get("cobs2_toolset_tools")
+            digest = record.get("kvsig_toolset")
+            tools = record.get("kvsig_toolset_tools")
             if not isinstance(digest, str) or not isinstance(tools, list):
                 return
             entries = [
@@ -522,7 +524,7 @@ class RequestHistoryStore:
                     finished_at,
                 )
             token_id = record.get("token_id")
-            names = record.get("cobs2_toolset_names")
+            names = record.get("kvsig_toolset_names")
             if not isinstance(token_id, str) or not token_id or not isinstance(names, list):
                 return
             for row in self._tool_upserts_due(token_id, entries, names, finished_at):
@@ -914,12 +916,12 @@ async def query_cache_summary(
     for mid, oc, n in await cur.fetchall():
         if mid in out and oc in out[mid]["outcomes"]:
             out[mid]["outcomes"][oc] = n
-    # cobs2: why prefixes broke, where lineage explains it. Counted over the
+    # kvsig: why prefixes broke, where lineage explains it. Counted over the
     # broken-prefix population only -- the rows the UI's share is taken of
     # (prefix changed, the relabelled misses, deep-diverged hits/partials). A
     # compacted hit with no divergence keeps its row label but is
     # informational, not a broken prefix, so it is left out here.
-    cause_col = "cobs2_divergence_cause_own" if token_id else "cobs2_divergence_cause"
+    cause_col = "kvsig_divergence_cause_own" if token_id else "kvsig_divergence_cause"
     for mid in out:
         out[mid]["divergence_causes"] = dict.fromkeys(DIVERGENCE_CAUSES, 0)
     cur = await db.execute(
@@ -956,7 +958,7 @@ async def query_cache_summary(
         cur = await db.execute(
             "SELECT model_id, token_id, MAX(token_name), COUNT(*) AS n FROM request_history"
             f"{where} AND (cache_outcome IN ('diverged','harness_rewrite') "
-            "OR cobs2_divergence_cause='harness_rewrite') AND token_id IS NOT NULL "
+            "OR kvsig_divergence_cause='harness_rewrite') AND token_id IS NOT NULL "
             "GROUP BY model_id, token_id ORDER BY n DESC",
             args,
         )
@@ -1082,7 +1084,7 @@ async def session_linkable(db: aiosqlite.Connection, ids: Sequence[str]) -> set[
         cur = await db.execute(
             "SELECT id FROM request_history WHERE id IN ("
             + ",".join("?" for _ in chunk)
-            + ") AND cobs2_session IS NOT NULL",
+            + ") AND kvsig_session IS NOT NULL",
             chunk,
         )
         out.update(r[0] for r in await cur.fetchall())
@@ -1233,7 +1235,7 @@ async def prune(db: aiosqlite.Connection, *, cutoff: float, max_rows: int) -> di
     # Toolsets and tool names: a day of slack covers the name refresh
     # interval, so a tool still in use is never pruned.
     side_cutoff = cutoff - TOOL_NAME_REFRESH_S
-    await db.execute("DELETE FROM cobs2_toolsets WHERE last_seen < ?", (side_cutoff,))
+    await db.execute("DELETE FROM kvsig_toolsets WHERE last_seen < ?", (side_cutoff,))
     await db.execute("DELETE FROM session_tools WHERE last_seen < ?", (side_cutoff,))
     # Prompt Lens scores go with the requests they were scored from: a session
     # whose last request is older than anything left (age or count cap).

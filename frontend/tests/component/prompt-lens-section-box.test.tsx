@@ -439,10 +439,10 @@ describe('SectionBox', () => {
     expect(screen.getByTestId('section-fade-thinking')).toBeInTheDocument();
   });
 
-  it('never says Prompt Lens or cobs2', () => {
+  it('never says Prompt Lens', () => {
     render(<Box chars={3000} marks={{ trimmed: 10, elided: true, stripped: true }} />);
     const html = document.body.innerHTML.toLowerCase();
-    expect(html).not.toMatch(/god ?mode|cobs2/);
+    expect(html).not.toMatch(/god ?mode/);
   });
 });
 

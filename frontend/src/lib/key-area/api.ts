@@ -5,7 +5,10 @@ import useSWR from "swr";
 
 import type { CacheResponse } from "@/lib/cache-obs";
 import { KeyAuthError, sessionsFetcher, sessionsKey } from "@/lib/sessions/client";
-import { clearKeyToken, readKeyToken } from "@/lib/sessions/key-token";
+import { clearKeyToken, readKeyToken, SESSIONS_LOGIN } from "@/lib/sessions/key-token";
+
+export const REASONING_LEVELS = ["minimal", "low", "medium", "high"] as const;
+export type ReasoningLevel = (typeof REASONING_LEVELS)[number];
 
 export interface MeKey {
   id: string;
@@ -30,6 +33,14 @@ export interface MeKey {
   engine_facts?: boolean;
   /** The key's prompt cache: shared with other keys, or kept separate (plan 2). */
   kv_isolation?: "sharing" | "isolated";
+  /** The holder's own prompt-shaping opt-out, and the admin's (read-only here). Absent reads as shaping on. */
+  prompt_shaping_off?: boolean;
+  prompt_shaping_admin_off?: boolean;
+  /** Reasoning (0073): the admin's cap on thinking tokens (null = none, read-only here), and the
+   *  holder's own budget under it and the level a request that names none gets. */
+  reasoning_budget?: number | null;
+  holder_reasoning_budget?: number | null;
+  holder_reasoning_effort?: ReasoningLevel | null;
   /** The loaded models this key may use, with whether each can keep its cache apart. */
   models?: { id: string; cache_isolation: "isolated" | "unsupported" }[];
   /** An admin set this key to keep captures: the last 50 are kept on disk
@@ -83,6 +94,26 @@ export async function meWrite(url: string, method: "PATCH" | "POST" | "PUT" | "D
   });
   if (r.status === 401) {
     clearKeyToken();
+    throw new KeyAuthError();
+  }
+  return r;
+}
+
+/** A `fetch` that runs as the key holder (the chat adapter's transport): their sign-in token as the bearer and no
+ *  cookies, so the admin session of this browser, if any, is never used. A 401 forgets the sign-in and sends the
+ *  holder back to the API key sign-in. */
+export async function keyFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  const token = readKeyToken();
+  if (!token) {
+    window.location.assign(`/ui${SESSIONS_LOGIN}`);
+    throw new KeyAuthError();
+  }
+  const headers = new Headers(init.headers);
+  headers.set("Authorization", `Bearer ${token}`);
+  const r = await fetch(input, { ...init, headers, credentials: "omit" });
+  if (r.status === 401) {
+    clearKeyToken();
+    window.location.assign(`/ui${SESSIONS_LOGIN}`);
     throw new KeyAuthError();
   }
   return r;

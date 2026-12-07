@@ -16,7 +16,7 @@ from app.runtime.backends.vllm.env import (
 from app.runtime.kv_store import KvTierUnsupported, kv_launch_kwargs, socket_path
 
 SOCK = "/dev/shm/lmw-kv.sock"
-KEY = "/data/cobs2_network_key"
+KEY = "/data/kvsig_network_key"
 SHA = "a" * 40
 SHA2 = "b" * 40
 REVS = {"revision": SHA, "tokenizer_revision": SHA}
@@ -156,8 +156,9 @@ def test_main_resolves_to_the_commit_in_the_cache(tmp_path, hub):
     cache = _cache(tmp_path, "a/b", "main", SHA, hub=hub)
     kw = kv_launch_kwargs(_settings(tmp_path, cache), _model(kv_store="ram", hf_revision="main"))
     assert kw["kv_revisions"] == {"revision": SHA, "tokenizer_revision": SHA}
+    assert kw["kv_tuning_env"] == {}  # nothing saved (no database): the connector's defaults
     argv = build_vllm_args(_model(kv_store="ram", hf_revision="main"), port=1, **{
-        k: v for k, v in kw.items() if k != "kv_key_file"
+        k: v for k, v in kw.items() if k not in ("kv_key_file", "kv_tuning_env")
     })  # fmt: skip
     extra = json.loads(_flag(argv))["kv_connector_extra_config"]
     assert extra["revision"] == SHA and "main" not in extra.values()
@@ -232,6 +233,49 @@ def test_extra_env_cannot_set_it():
 
 def _opt(argv: list[str], flag: str) -> list[str]:
     return [argv[i + 1] for i, a in enumerate(argv) if a == flag]
+
+
+@pytest.mark.parametrize("hub", [False, True])
+@pytest.mark.parametrize("spelling", ["split", "equals"])
+def test_a_tokenizer_inside_the_models_own_snapshot_keeps_the_tier_on(tmp_path, hub, spelling):
+    cache = _cache(tmp_path, "a/b", "main", SHA, hub=hub)
+    base = cache / "hub" if hub else cache
+    _snapshot(base, "a/b", SHA)
+    tok = base / "models--a--b" / "snapshots" / SHA / "tokenizer-compat"
+    tok.mkdir()
+    args = ["--tokenizer", str(tok)] if spelling == "split" else [f"--tokenizer={tok}"]
+    kw = kv_launch_kwargs(
+        _settings(tmp_path, cache),
+        _model(kv_store="ram", hf_revision="main", extra_args=args + ["--tokenizer-mode", "hf"]),
+    )
+    assert kw["kv_revisions"] == {"revision": SHA, "tokenizer_revision": SHA}
+
+
+@pytest.mark.parametrize(
+    "where",
+    ["other_commit", "other_repo", "relative", "dotdot", "repo_id", "with_revision"],
+)
+def test_a_tokenizer_path_outside_the_loaded_snapshot_turns_the_tier_off(tmp_path, where):
+    from app.runtime.kv_store import KvRevisionUnresolved
+
+    cache = _cache(tmp_path, "a/b", "main", SHA)
+    _snapshot(cache, "a/b", SHA)
+    _snapshot(cache, "a/b", SHA2)
+    _snapshot(cache, "o/t", SHA)
+    own = cache / "models--a--b" / "snapshots" / SHA / "tok"
+    paths = {
+        "other_commit": ["--tokenizer", str(cache / "models--a--b" / "snapshots" / SHA2 / "tok")],
+        "other_repo": ["--tokenizer", str(cache / "models--o--t" / "snapshots" / SHA / "tok")],
+        "relative": ["--tokenizer", "models--a--b/snapshots/" + SHA + "/tok"],
+        "dotdot": ["--tokenizer", str(cache / "models--a--b" / "snapshots" / SHA) + "/../" + SHA2],
+        "repo_id": ["--tokenizer", "o/t"],
+        "with_revision": ["--tokenizer", str(own), "--revision", SHA],
+    }
+    with pytest.raises(KvRevisionUnresolved):
+        kv_launch_kwargs(
+            _settings(tmp_path, cache),
+            _model(kv_store="ram", hf_revision="main", extra_args=paths[where]),
+        )
 
 
 def test_engine_starts_at_the_resolved_commits_when_the_tier_is_on(tmp_path):
@@ -333,7 +377,7 @@ def test_effective_argv_carries_the_owner_and_no_secret(client, tmp_data_dir):
     assert extra["owner"] == "kvm"
     from lmw_kv.scopes import isolation_scope, scope_tag, tenant_tag
 
-    nk = client.app.state.cobs2_key.key
+    nk = client.app.state.kvsig_key.secret
     joined = " ".join(argv)
     for secret in (
         nk.hex(),

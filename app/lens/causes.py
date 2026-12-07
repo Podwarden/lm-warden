@@ -15,7 +15,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from app.cobs2.lineage import Observation
+from app.kvsig_layer.lineage import Observation
 from app.lens.probes import PROBE_ORDER, first_changed_line, span_class
 
 #: The 18 codes of v1 4.2, in evaluation order. Two departures inside the

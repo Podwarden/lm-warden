@@ -1330,3 +1330,94 @@ def test_groups_and_ranks_form_one_position(
             want.setdefault((M, e.key), set()).add((ids[e.gid], e.key))
     assert store._positions["ram"] == want
     assert [len(want[(M, k)]) for k in keys[:3]] == [2, 2, 4]  # the state rides with block 2
+
+
+# ---- outcome counters -------------------------------------------------------------
+
+
+def _counts(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
+    monkeypatch.setattr(cl, "OUTCOMES", cl.Outcomes())
+    return cl.OUTCOMES.counts
+
+
+def test_a_lookup_counts_its_outcome_none_stored_anchor_missing_or_found(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    counts = _counts(monkeypatch)
+    fc = FakeClient()
+    s = _sched(fc)
+    toks = list(range(18))
+    s.match("r1", toks, {"lmw_scope": "aa"}, 0)  # nothing stored
+    assert counts == {"match_n_zero": 1}
+    keys = _keys(18, b"\xaa")
+    _store(fc, 1, keys[:4])  # attention blocks, but no state snapshot anywhere
+    s.match("r2", toks, {"lmw_scope": "aa"}, 0)
+    assert counts["match_n_pos_anchor_zero"] == 1
+    _store(fc, 0, [keys[3]])  # the snapshot at the last block
+    s.match("r3", toks, {"lmw_scope": "aa"}, 0)
+    assert counts["match_ok"] == 1
+
+
+def test_the_outcomes_log_once_a_minute_only_when_something_went_wrong() -> None:
+    out = cl.Outcomes()
+    lines: list[str] = []
+
+    class _L(logging.Logger):
+        def info(self, msg: object, *a: object, **k: object) -> None:
+            lines.append(str(msg) % a)
+
+    out.logger = _L("t")
+    out.counts["match_ok"] = 3
+    assert out.maybe_log(out._at + 1) is False and lines == []
+    assert out.maybe_log(out._at + 61) is False and lines == []  # only match_ok: no line
+    out.counts["load_ok"] = 2
+    assert out.maybe_log(out._at + 122) is False and lines == []  # only the quiet ones
+    out.counts["load_failed"] = 1
+    out.counts["match_ok"] = 4
+    assert out.maybe_log(out._at + 183) is True
+    assert "'load_failed': 1" in lines[0] and "'match_ok': 1" in lines[0]
+    assert "total" in lines[0] and "'load_ok': 2" in lines[0]  # the totals are in it
+    assert out.maybe_log(out._at + 300) is False  # nothing new: no line
+
+
+def test_a_failed_save_step_is_counted(monkeypatch: pytest.MonkeyPatch) -> None:
+    counts = _counts(monkeypatch)
+
+    class _Dead:
+        def begin_saves(self, blocks: Any) -> None:
+            return None
+
+    save = cl.SaveEntry(b"k", b"p", cl.BlockScope(b"", None), 0, 1, b"", None)  # type: ignore[attr-defined]
+    assert (
+        cl.run_saves(
+            _Dead(),
+            [save],
+            {0: b"n"},
+            {0: "full"},
+            {0: 8},
+            8,
+            lambda *a: None,
+            lambda: None,
+            lambda: True,
+        )
+        == 0
+    )  # type: ignore[arg-type]
+    assert counts == {"save_failed": 1}
+
+
+def test_a_distant_anchor_is_found_in_one_more_call() -> None:
+    fc = FakeClient()
+    keys = _keys(400 * BS)
+    _store(fc, 1, keys)  # every attention block
+    _store(fc, 0, [keys[299]])  # the only state snapshot, 100 blocks below the end
+    calls: list[int] = []
+
+    def many(queries: Any) -> list[int]:
+        calls.append(len(queries))
+        return [fc.lookup(ns, list(ks)) for ns, ks in queries]
+
+    got = cl.matched_blocks(
+        fc.lookup, [STORE_IDS[1]], [STORE_IDS[0]], keys, probes=16, lookup_many=many
+    )
+    assert got == 300
+    assert len(calls) == 3 and max(calls) <= 240

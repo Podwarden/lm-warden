@@ -22,6 +22,7 @@ decides in ``connector_logic.decide_load``.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -299,6 +300,83 @@ class CostModel:
             os.replace(tmp, self._path)
         except OSError as exc:  # an optimisation: never fails a request
             log.warning("KV calibration not saved to %s: %s", self._path, exc)
+
+
+#: Most per-model cost models one daemon keeps; past it a new model's samples go to the
+#: shared one (a model is a served model: there are a handful).
+MAX_MODELS = 64
+
+
+def _owner_file(path: Path, owner: str) -> Path:
+    """``calib.json`` -> ``calib-<owner>.json`` next to it (owner: the model id, made safe)."""
+    safe = "".join(c if c.isascii() and (c.isalnum() or c in "-_") else "_" for c in owner)[:64]
+    if safe != owner:  # changed: two odd names must not share a file
+        safe += "-" + hashlib.sha256(owner.encode("utf-8")).hexdigest()[:8]
+    return path.with_name(f"{path.stem}-{safe}{path.suffix}")
+
+
+class CostModels:
+    """One ``CostModel`` per model (the namespaces' ``owner``: LM Warden's model id).
+
+    Loading and computing cost differ between models, so one shared model let a model that
+    was benchmarked steer another one's decisions (seen on VM 109: Qwen4 ran on Inkling's
+    NVMe line, which said "never load"). The ``""`` model is the shared one of minor 6 and
+    keeps ``calib.json``; each owner gets ``calib-<owner>.json``. A sample or question that
+    names no owner (an older client) uses the shared model, unless the store resolves it to
+    the one model it serves.
+    """
+
+    def __init__(self, path: Path | None = None, clock: Any = time.time) -> None:
+        self._path = path
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._models: dict[str, CostModel] = {"": CostModel(path, clock)}
+
+    def get(self, owner: str = "") -> CostModel:
+        with self._lock:
+            m = self._models.get(owner)
+            if m is not None:
+                return m
+            if len(self._models) >= MAX_MODELS:
+                return self._models[""]
+            path = None if self._path is None else _owner_file(self._path, owner)
+            m = self._models[owner] = CostModel(path, self._clock)
+            return m
+
+    def owners(self) -> list[str]:
+        with self._lock:
+            return [o for o in self._models if o]
+
+    def record(self, kind: str, tokens: int, seconds: float, owner: str = "") -> bool:
+        return self.get(owner).record(kind, tokens, seconds)
+
+    def record_load(
+        self, ram_tokens: int, nvme_tokens: int, seconds: float, owner: str = ""
+    ) -> None:
+        self.get(owner).record_load(ram_tokens, nvme_tokens, seconds)
+
+    def record_decision(self, *, owner: str = "", **kw: Any) -> None:
+        self.get(owner).record_decision(**kw)
+
+    def line(self, kind: str, owner: str = "") -> Line:
+        return self.get(owner).line(kind)
+
+    def params(self, owner: str = "") -> dict[str, list[float]]:
+        return self.get(owner).params()
+
+    def snapshot(self, primary: str = "") -> dict[str, Any]:
+        """``primary``'s model (the one model served, else the shared one) as minor 6 shows
+        it, plus every model's under ``by_owner``."""
+        out = self.get(primary).snapshot()
+        out["owner"] = primary
+        out["by_owner"] = {o: self.get(o).snapshot() for o in ["", *self.owners()]}
+        return out
+
+    def maybe_save(self, force: bool = False) -> None:
+        with self._lock:
+            models = list(self._models.values())
+        for m in models:
+            m.maybe_save(force=force)
 
 
 class TieredCounts(list):  # type: ignore[type-arg]

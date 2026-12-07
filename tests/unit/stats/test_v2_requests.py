@@ -287,7 +287,7 @@ def test_v2_requests_rows_carry_session_ref(tmp_data_dir, client):
     now = time.time()
     _insert(db_path, [_row(1, at=now - 10), _row(2, at=now - 5)])
     with sqlite3.connect(db_path) as db:
-        db.execute("UPDATE request_history SET cobs2_session='S' WHERE id='r1'")
+        db.execute("UPDATE request_history SET kvsig_session='S' WHERE id='r1'")
         db.commit()
     body = client.get("/api/stats/v2/requests?range=1h", headers=h).json()
     refs = {r["id"]: r["session_ref"] for r in body["requests"]}

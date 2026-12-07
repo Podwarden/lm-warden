@@ -4,8 +4,7 @@
 // The unified-port architecture moves the UI under `basePath: '/ui'` so a
 // single Caddy listener on :8080 can fan out:
 //   `/`            → FastAPI /_landing (public landing)
-//   `/ui/*`        → ui container (Next.js standalone, basePath '/ui')
-//   `/_next/*`     → ui container (assets — Next still serves at root)
+//   `/ui/*`        → api container (lmw serves the static export)
 //   `/api/*`       → api container (FastAPI, JWT-gated)
 //   `/v1/*`        → api container (OpenAI-compat proxy)
 //   `/healthz`     → api container (FastAPI liveness)

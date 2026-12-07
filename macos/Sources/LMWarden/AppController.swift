@@ -37,6 +37,10 @@ struct BootOptions: Equatable {
 /// supervisor from a spec).
 struct AppEnvironment {
     let pythonPath: String
+    /// The front door the supervisor launches (Contents/Resources/bin/lmw).
+    let lmwPath: String
+    /// The migrations lmw applies before it starts the server.
+    let sqlDir: String
     let applicationSupport: String
     let parentPID: Int32
     let baseEnvironment: [String: String]
@@ -115,6 +119,8 @@ final class AppController {
 
         let spec = try ServerLaunchSpec.make(
             pythonPath: environment.pythonPath,
+            lmwPath: environment.lmwPath,
+            sqlDir: environment.sqlDir,
             port: port,
             dataDir: paths.dataDir,
             parentPID: environment.parentPID,

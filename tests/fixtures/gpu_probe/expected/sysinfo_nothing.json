@@ -1,0 +1,28 @@
+{
+  "system/info": {
+    "cpu": {
+      "model": "unknown",
+      "physical_cores": 0,
+      "threads": 0
+    },
+    "ram": {
+      "total_mb": 0
+    },
+    "gpus": [],
+    "os": {
+      "name": "Linux",
+      "version": "unknown",
+      "kernel": "6.1.0-18-amd64"
+    },
+    "docker": {
+      "version": null,
+      "runtime": null,
+      "available": false
+    }
+  },
+  "system/gpus": [],
+  "health": {
+    "state": "unknown",
+    "error": null
+  }
+}

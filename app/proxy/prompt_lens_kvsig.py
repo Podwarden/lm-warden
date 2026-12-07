@@ -5,8 +5,8 @@ chain and its two prefix matches, and the body's layout (sizes and roles from
 ``prompt_lens_capture.body_layout``) in; the event body out. It reads no text
 and works on index ranges (bisection, then at most ``MAX_KVSIG_PARTS`` slice
 sums), so it runs on the event loop at any body size. The content passes (ids,
-head part ids, the layout) ran in ``_cobs2_compute``: in a worker thread for a
-body over 256 KiB, on the loop below that, as cobs2 always has.
+head part ids, the layout) ran in ``_kvsig_compute``: in a worker thread for a
+body over 256 KiB, on the loop below that, as kvsig always has.
 
 ``loose_depth`` in the event is ``max(exact_depth, loose depth)``: the deepest
 node known at least loosely (an exact node is loosely known too). Nodes
@@ -41,8 +41,8 @@ from typing import Any
 from app.cache_obs.canonical import _SEP, CHUNK_BYTES, Chain
 from app.cache_obs.classify import bytes_to_tokens
 from app.cache_obs.index import Match
-from app.cobs2.ids import HeadPartIds, Ids
-from app.cobs2.lineage import Observation
+from app.kvsig_layer.ids import HeadPartIds, Ids
+from app.kvsig_layer.lineage import Observation
 from app.lens.causes import LensVerdict
 
 #: Most parts one event carries (sys and tools included).
@@ -100,7 +100,7 @@ def _other_span(
       part then reads ``other`` though this key sent it too, but another key
       did send it, so the label is true, only not exclusive.
     * Element bytes are the cache-observation canonical form (``chain_of``),
-      not the cobs2 canonical form the node ids hash; both walk the raw
+      not the kvsig canonical form the node ids hash; both walk the raw
       ``messages`` list in order, so raw index ``r`` is element
       ``r + msg_offset`` in both.
     """

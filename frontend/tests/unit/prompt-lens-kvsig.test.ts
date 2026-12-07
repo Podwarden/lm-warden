@@ -168,7 +168,7 @@ describe('mapParts', () => {
     ]);
     const k = mapParts(reqWith({ parts: r.kvsig!.parts, end: { cache: { cache_outcome: 'hit' } } }), 'key');
     expect(k.footer.map(([key]) => key)).toEqual(['edge', 'conv', 'profile']);
-    expect(JSON.stringify(a)).not.toMatch(/loose\/1|cobs2/);
+    expect(JSON.stringify(a)).not.toMatch(/loose\/1/);
   });
 
   it('unavailable kvsig yields an empty state per reason', () => {

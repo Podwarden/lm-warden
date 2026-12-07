@@ -7,7 +7,7 @@ import { setAccessToken, setCsrfToken } from '@/lib/auth-fetch';
 
 // #343: the engine-version control on the model settings page.
 
-const ENGINE = '0.34.0rc1.dev1202-pr69165';
+const ENGINE = '0.34.1rc1.dev248-g8c102bebd';
 
 function renderPage(id: string) {
   return render(

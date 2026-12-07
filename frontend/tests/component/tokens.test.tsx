@@ -36,7 +36,7 @@ function fakeItem(overrides: Partial<TokenItem> = {}): TokenItem {
     // defaults for a freshly minted token.
     priority: 5,
     anthropic_relay: false,
-    keep_captures: false, prompt_lens: true, engine_facts: true,
+    keep_captures: false, prompt_lens: true, engine_facts: true, prompt_shaping_off: false, prompt_shaping_holder_off: false,
     thinking_policy: 'client', kv_isolation: 'sharing',
     usage_24h: {
       requests: 0,

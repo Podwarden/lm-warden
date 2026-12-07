@@ -46,13 +46,13 @@ def R(
         dp_rank=0,
         session_key="S",
         parent_session_key=None,
-        cobs2_session="S",
-        cobs2_conv=conv,
-        cobs2_node="n-" + rid,
-        cobs2_parent_node=None,
-        cobs2_parent_req=None,
-        cobs2_edge="continue",
-        cobs2_compaction_request=False,
+        kvsig_session="S",
+        kvsig_conv=conv,
+        kvsig_node="n-" + rid,
+        kvsig_parent_node=None,
+        kvsig_parent_req=None,
+        kvsig_edge="continue",
+        kvsig_compaction_request=False,
         shape=None,
         toolset=None,
         tools_out=(),
@@ -75,7 +75,7 @@ def chain(prefix: str, conv: str, starts: list[float], **first_kw: Any) -> list[
         rid = f"{prefix}{i + 1}"
         if i == 0:
             rows.append(
-                R(rid, conv=conv, start=s, cobs2_edge=first_kw.pop("edge", "new"), **first_kw)
+                R(rid, conv=conv, start=s, kvsig_edge=first_kw.pop("edge", "new"), **first_kw)
             )
         else:
             prev = rows[-1]
@@ -84,8 +84,8 @@ def chain(prefix: str, conv: str, starts: list[float], **first_kw: Any) -> list[
                     rid,
                     conv=conv,
                     start=s,
-                    cobs2_parent_node=prev.cobs2_node,
-                    cobs2_parent_req=prev.id,
+                    kvsig_parent_node=prev.kvsig_node,
+                    kvsig_parent_req=prev.id,
                 )
             )
     return rows
@@ -151,7 +151,7 @@ def test_running_parent_still_counts() -> None:
 
 def test_side_calls_are_collapsed_and_never_parents() -> None:
     main = chain("m", "c-main", [0, 10])
-    title = [R("t1", conv="c-title", start=1, cobs2_edge="new", tools_out=())]
+    title = [R("t1", conv="c-title", start=1, kvsig_edge="new", tools_out=())]
     s = build(main + title)
     assert [c["id"] for c in s["conversations"]] == ["c-main"]
     assert [x["request_id"] for x in s["side_calls"]] == ["t1"]
@@ -161,7 +161,7 @@ def test_side_calls_are_collapsed_and_never_parents() -> None:
 
 def test_single_turn_with_tools_is_a_lane() -> None:
     main = chain("m", "c-main", [0, 10])
-    one = [R("x1", conv="c-x", start=20, cobs2_edge="new", tools_out=(("read", "b" * 8),))]
+    one = [R("x1", conv="c-x", start=20, kvsig_edge="new", tools_out=(("read", "b" * 8),))]
     s = build(main + one)
     assert "c-x" in [c["id"] for c in s["conversations"]]
 
@@ -173,20 +173,20 @@ def test_compaction_lane_is_labelled_and_linked_by_parent_req() -> None:
             "p1",
             conv="c-p",
             start=20,
-            cobs2_edge="compacted_from",
-            cobs2_parent_req="m2",
-            cobs2_parent_node="n-m2",
+            kvsig_edge="compacted_from",
+            kvsig_parent_req="m2",
+            kvsig_parent_node="n-m2",
         )
     ]
-    comp += [R("p2", conv="c-p", start=30, cobs2_parent_req="p1", cobs2_parent_node="n-p1")]
+    comp += [R("p2", conv="c-p", start=30, kvsig_parent_req="p1", kvsig_parent_node="n-p1")]
     comp2 = [
         R(
             "q1",
             conv="c-q",
             start=40,
-            cobs2_edge="compacted_from",
-            cobs2_parent_req="p2",
-            cobs2_parent_node="n-p2",
+            kvsig_edge="compacted_from",
+            kvsig_parent_req="p2",
+            kvsig_parent_node="n-p2",
         )
     ]
     s = build(main + comp + comp2)
@@ -204,9 +204,9 @@ def test_compaction_lane_is_labelled_and_linked_by_parent_req() -> None:
 def test_known_parent_from_parent_session_key() -> None:
     main = chain("m", "c-main", [0, 10])
     child = chain(
-        "k", "c-kid", [12, 13], cobs2_session="K", session_key="K", parent_session_key="S"
+        "k", "c-kid", [12, 13], kvsig_session="K", session_key="K", parent_session_key="S"
     )
-    child[1] = replace(child[1], cobs2_session="K", session_key="K", parent_session_key="S")
+    child[1] = replace(child[1], kvsig_session="K", session_key="K", parent_session_key="S")
     s = build(main + child)
     kid = next(c for c in s["conversations"] if c["id"] == "c-kid")
     assert kid["parent"] == {"conversation_id": "c-main", "request_id": "m2", "link": "known"}
@@ -215,8 +215,8 @@ def test_known_parent_from_parent_session_key() -> None:
 
 def test_lineage_unknown_marks_gap_and_restart() -> None:
     rows = chain("m", "c-main", [0, 10, 20])
-    rows[1] = replace(rows[1], cobs2_parent_node="gone", cobs2_parent_req=None)
-    rows[2] = replace(rows[2], cobs2_edge="new", cobs2_parent_node=None, cobs2_parent_req=None)
+    rows[1] = replace(rows[1], kvsig_parent_node="gone", kvsig_parent_req=None)
+    rows[2] = replace(rows[2], kvsig_edge="new", kvsig_parent_node=None, kvsig_parent_req=None)
     s = build(rows)
     t = {x["request_id"]: x for x in s["turns"]}
     assert t["m1"]["lineage_unknown"] is False
@@ -226,7 +226,7 @@ def test_lineage_unknown_marks_gap_and_restart() -> None:
 
 def test_r7_row_without_lineage_is_unknown() -> None:
     rows = chain("m", "c-main", [0, 10])
-    rows.append(R("big", conv=None, start=20, cobs2_edge=None, cobs2_node=None))
+    rows.append(R("big", conv=None, start=20, kvsig_edge=None, kvsig_node=None))
     s = build(rows)
     t = {x["request_id"]: x for x in s["turns"]}
     assert t["big"]["lineage_unknown"] is True and t["big"]["conversation_id"] is None
@@ -305,8 +305,8 @@ def rows_with_toolset(
             toolset="d" * 32,
             prompt_tokens=prompt_tokens,
             shape={"chars": shape_chars},
-            cobs2_parent_req="m1",
-            cobs2_parent_node="n-m1",
+            kvsig_parent_req="m1",
+            kvsig_parent_node="n-m1",
         ),
     ]
     return rows, {"d" * 32: entries}
@@ -342,7 +342,7 @@ def test_missing_toolset_is_unknown_not_zero() -> None:
         offered=4, called=0, chars_each=100, prompt_tokens=100, shape_chars=400
     )
     rows.append(
-        R("m3", start=20, toolset="e" * 32, cobs2_parent_req="m2", cobs2_parent_node="n-m2")
+        R("m3", start=20, toolset="e" * 32, kvsig_parent_req="m2", kvsig_parent_node="n-m2")
     )
     t = build(rows, toolsets=ts)["tools"]
     assert t["unused_tokens_per_turn"] == pytest.approx(4 * 100 * 100 / 400)
@@ -378,10 +378,10 @@ def L(
         prompt_tokens=100,
         cached_tokens=50,
         completion_tokens=5,
-        cobs2_session=sess,
+        kvsig_session=sess,
         parent_session_key=parent,
-        cobs2_conv=conv,
-        cobs2_edge=edge,
+        kvsig_conv=conv,
+        kvsig_edge=edge,
         relayed=relayed,
         has_tools=tools,
     )

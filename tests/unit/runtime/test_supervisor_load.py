@@ -1,8 +1,10 @@
+import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from app.runtime.gpu_ownership import GpuConflict
+from app.runtime.kv_store import REATTACH_WINDOW_S
 from app.runtime.supervisor import EnginePinUnsupported, Supervisor
 from tests.fakes.fake_engine import FakeDriver
 
@@ -286,6 +288,18 @@ class _FakeKv:
         self.gen = 1
         self.up = ok
         self.listeners = []
+        self.since = time.monotonic()  # when the current daemon turned healthy
+        self.registered: set | None = None  # owners that registered with it, None: unknown
+        self.pool: tuple | None = None  # (has a pool, why not)
+
+    def healthy_since(self):
+        return self.since
+
+    def owners(self):
+        return self.registered
+
+    def daemon_pool(self):
+        return self.pool
 
     async def ensure_running(self):
         self.calls += 1
@@ -372,8 +386,8 @@ async def test_load_refuses_kv_store_under_the_docker_driver(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_kv_tier_is_on_then_off_until_reload_after_a_daemon_restart(tmp_path, caplog):
-    """F3: a restarted daemon turns an engine's connector off for good; say so."""
+async def test_kv_tier_is_reattaching_after_a_daemon_restart_then_on_again(tmp_path, caplog):
+    """A restarted daemon: the engine reattaches by itself; the api says so, then "on"."""
     import logging
 
     kv = _FakeKv(ok=True)
@@ -381,21 +395,77 @@ async def test_kv_tier_is_on_then_off_until_reload_after_a_daemon_restart(tmp_pa
     assert sup.kv_tier("qwen") == {"state": "on", "reason": None, "generation": 1}
     kv.up = False
     assert sup.kv_tier("qwen")["state"] == "unavailable"
-    kv.up, kv.gen = True, 2
+    kv.up, kv.gen, kv.since = True, 2, time.monotonic()
     caplog.set_level(logging.WARNING, logger="app.runtime.supervisor")
     for cb in kv.listeners:
         cb(2)
     tier = sup.kv_tier("qwen")
-    assert tier["state"] == "off_until_reload"
-    assert "restarted" in tier["reason"]
+    assert tier["state"] == "reattaching" and tier["generation"] == 1
+    assert "attaching" in tier["reason"]
     assert sup.kv_tiers() == {"qwen": tier}
     assert any(
-        "qwen" in r.getMessage() and "until it is reloaded" in r.getMessage()
+        "qwen" in r.getMessage() and "until the engine reattaches" in r.getMessage()
         for r in caplog.records
         if r.levelno == logging.WARNING
     )
+    kv.registered = {"someone-else"}  # the daemon knows other owners, not this one yet
+    assert sup.kv_tier("qwen")["state"] == "reattaching"
+    kv.registered = {"qwen"}  # the engine registered its namespaces with the new daemon
+    assert sup.kv_tier("qwen") == {"state": "on", "reason": None, "generation": 2}
+    assert sup._kv_loads["qwen"] == (2, None)  # remembered: no more asking
     await sup.unload("qwen", force=True)
     assert sup.kv_tier("qwen") is None
+
+
+@pytest.mark.asyncio
+async def test_reattaching_names_the_missing_pool_and_is_on_only_once_the_engine_is_back(tmp_path):
+    kv = _FakeKv(ok=True)
+    sup = await _load_with_kv(tmp_path, "ram", kv)
+    kv.gen, kv.since = 2, time.monotonic()
+    kv.pool = (False, "RAM pool 24 GiB does not fit /dev/shm 4 GiB")
+    kv.registered = None  # the daemon withholds owners while it has no pool
+    tier = sup.kv_tier("qwen")
+    assert tier["state"] == "reattaching"
+    assert "no RAM pool yet" in tier["reason"] and "24 GiB does not fit" in tier["reason"]
+    kv.pool, kv.registered = (True, None), {"qwen"}
+    assert sup.kv_tier("qwen")["state"] == "on"
+
+
+@pytest.mark.asyncio
+async def test_a_late_reattach_turns_off_until_reload_back_to_on(tmp_path):
+    kv = _FakeKv(ok=True)
+    sup = await _load_with_kv(tmp_path, "ram", kv)
+    kv.gen, kv.since, kv.registered = 2, time.monotonic() - REATTACH_WINDOW_S - 1, set()
+    assert sup.kv_tier("qwen")["state"] == "off_until_reload"
+    kv.registered = {"qwen"}
+    assert sup.kv_tier("qwen")["state"] == "on"
+
+
+@pytest.mark.asyncio
+async def test_an_engine_that_does_not_reattach_in_time_is_off_until_reload(tmp_path):
+    kv = _FakeKv(ok=True)
+    sup = await _load_with_kv(tmp_path, "ram", kv)
+    kv.gen, kv.since = 2, time.monotonic() - REATTACH_WINDOW_S - 1
+    kv.registered = set()
+    tier = sup.kv_tier("qwen")
+    assert tier["state"] == "off_until_reload"
+    assert "did not reattach" in tier["reason"] and tier["generation"] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_restarted_daemon_that_is_down_again_is_not_reattaching(tmp_path):
+    kv = _FakeKv(ok=True)
+    sup = await _load_with_kv(tmp_path, "ram", kv)
+    kv.gen, kv.up, kv.since = 2, False, time.monotonic()
+    assert sup.kv_tier("qwen")["state"] == "off_until_reload"
+
+
+@pytest.mark.asyncio
+async def test_a_daemon_that_cannot_say_who_registered_gets_the_whole_window(tmp_path):
+    kv = _FakeKv(ok=True)
+    sup = await _load_with_kv(tmp_path, "ram", kv)
+    kv.gen, kv.since, kv.registered = 2, time.monotonic(), None
+    assert sup.kv_tier("qwen")["state"] == "reattaching"
 
 
 @pytest.mark.asyncio
@@ -544,3 +614,14 @@ async def test_load_with_an_unresolvable_revision_runs_with_the_tier_off(tmp_pat
     tier = sup.kv_tier("qwen")
     assert tier["state"] == "off_until_reload" and "not in the model cache" in tier["reason"]
     assert any("KV tier off" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_running_kv_workers_are_the_gpus_of_engines_that_use_the_store(tmp_path):
+    kv = _FakeKv(ok=True)
+    sup = await _load_with_kv(tmp_path, "ram", kv)
+    assert sup._kv_running_workers() == len(sup.gpus.all_claims()) >= 1
+    sup.gpus._owner[7] = "someone-without-the-tier"  # a GPU held by an engine with no tier
+    assert sup._kv_running_workers() == len(sup.gpus.all_claims()) - 1
+    await sup.unload("qwen", force=True)
+    assert sup._kv_running_workers() == 0

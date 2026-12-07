@@ -5,8 +5,8 @@ from unittest.mock import patch
 
 from app.proxy.request_id import REQUEST_ID_HEADER
 from tests.unit.proxy.test_cache_estimate_forward import _live_rows, _spy_registry
-from tests.unit.proxy.test_cobs2_forward import BODY
 from tests.unit.proxy.test_dp_routing_forward import AUTH, _post, _ready, _resp, _sender, _sse_resp
+from tests.unit.proxy.test_kvsig_forward import BODY
 
 HEX32 = re.compile(r"[0-9a-f]{32}")
 

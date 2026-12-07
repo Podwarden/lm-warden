@@ -12,6 +12,14 @@
 // Quit semantics (design s2): Stop Server sends SIGTERM to the group via
 // `terminate()`; ⌘Q does a graceful SIGTERM with a hard kill after ~15 s via
 // `kill()`.
+//
+// The child is `lmw` (Task 8), which starts the Python server in a process
+// group of ITS OWN: killpg on lmw's group does not reach it. SIGTERM is fine
+// (lmw stops its child's group, then exits), but a SIGKILLed lmw cannot, so
+// `kill()` first SIGKILLs the group of every direct child of the launched
+// process, then the launched group: no server outlives a hard stop or a
+// restart. (A lmw killed by someone else leaves the server to the
+// VW_PARENT_PID belt: reparented, it SIGTERMs itself within ~2 s.)
 import Darwin
 import Foundation
 
@@ -65,7 +73,32 @@ final class SystemLaunchedProcess: LaunchedProcess {
     }
 
     func kill() {
+        // The children first: once the launched process is gone they are
+        // reparented to launchd and no longer found by its pid.
+        for child in Self.childPIDs(of: pidValue) where child > 1 {
+            Darwin.killpg(child, SIGKILL)
+            Darwin.kill(child, SIGKILL)
+        }
         Darwin.killpg(pidValue, SIGKILL)
+    }
+
+    /// The pids of `pid`'s direct children (libproc's proc_listchildpids),
+    /// empty when it has none or is gone.
+    static func childPIDs(of pid: Int32) -> [Int32] {
+        var capacity = 64
+        while true {
+            var pids = [Int32](repeating: 0, count: capacity)
+            let count = pids.withUnsafeMutableBytes { buffer in
+                proc_listchildpids(pid, buffer.baseAddress, Int32(buffer.count))
+            }
+            if count <= 0 {
+                return []
+            }
+            if Int(count) < capacity {
+                return Array(pids.prefix(Int(count)))
+            }
+            capacity *= 2
+        }
     }
 }
 

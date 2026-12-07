@@ -61,7 +61,7 @@ function renderTab() {
 const calls = (fn: ReturnType<typeof vi.fn>, key: string) =>
   fn.mock.calls.filter(([u, i]) => `${((i as RequestInit | undefined)?.method ?? 'GET').toUpperCase()} ${String(u)}` === key);
 
-describe('Settings → Access Tokens', () => {
+describe('Settings → Access & security → Admin access tokens', () => {
   beforeEach(() => {
     setAccessToken('jwt');
     setCsrfToken('csrf');
@@ -317,15 +317,15 @@ describe('Settings → Access Tokens', () => {
     expect(within(row).getByText(/via 198\.51\.100\.9/)).toBeInTheDocument();
   });
 
-  it('is the sixth settings tab', async () => {
+  it('lives on the Access & security tab', async () => {
     mockFetch({ ...RUNTIME, 'GET /api/admin-tokens': () => json({ items: [] }) });
     render(
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
         <SettingsPage />
       </SWRConfig>,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Access Tokens' }));
-    expect(await screen.findByRole('heading', { name: 'Access Tokens' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Access & security' }));
+    expect(await screen.findByRole('heading', { name: 'Admin access tokens' })).toBeInTheDocument();
     expect(await screen.findByText(/No access tokens yet/)).toBeInTheDocument();
   });
 });
