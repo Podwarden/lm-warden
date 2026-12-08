@@ -192,6 +192,10 @@ macos-requirements-check:
 # launcher passes no VW_WEBUI_DIR when Resources/webui/index.html is absent).
 # macos-dmg passes both through, so a DMG ships the UI unless told not to.
 #
+# The engine manifests: bundle-modules.sh copies modules/bundled/llamacpp and
+# modules/bundled/mlx into Contents/Resources/modules, which the launcher hands lmw as
+# VW_MODULES_BUNDLED_DIR. Always bundled: a manifest is a few KiB.
+#
 # The front door (Task 8): bundle-lmw.sh builds lmw and lmw-migrate from lmw/
 # (cargo, aarch64-apple-darwin, the bundled SQLite) into Contents/Resources/bin
 # -- the process the shell launches, which supervises the bundled interpreter --
@@ -235,6 +239,8 @@ macos-bundle-python: macos-app
 		echo "==> build and bundle the web UI export"; \
 		scripts/macos/bundle-webui.sh "$(DIST_DIR)/LM Warden.app"; \
 	fi
+	@echo "==> bundle the engine manifests (llamacpp, mlx)"
+	@scripts/macos/bundle-modules.sh "$(DIST_DIR)/LM Warden.app" llamacpp mlx
 	@echo "==> sign-bundle.sh (log: $(DIST_DIR)/sign-bundle.log)"
 	@scripts/macos/sign-bundle.sh "$(DIST_DIR)/LM Warden.app" - > "$(DIST_DIR)/sign-bundle.log" \
 		|| { tail -n 20 "$(DIST_DIR)/sign-bundle.log"; exit 1; }

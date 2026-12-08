@@ -177,20 +177,15 @@ def test_unknown_backend_is_rejected_at_the_api_boundary():
         ModelCreate(served_model_name="x", hf_repo="a/b", gpu_indices=[0], backend="sglang")
 
 
-def test_the_literal_matches_the_registry():
-    """The Literal and the registry must never drift: a backend some profile
-    can serve but the API rejects is invisible; the reverse creates rows that
-    cannot load. The Literal is the union over every profile (so a row decodes
-    on any build); the PUBLISHED enum is exactly this profile's backends, so
-    the schema never advertises one the registry refuses."""
-    from typing import get_args
-
-    from app.platform_profile import PROFILES
+def test_the_backend_enum_matches_the_registry():
+    """The published enum is built from the registry when the schema is asked for: exactly
+    this install's engines (built-ins in their long-standing order, then modules), so the
+    schema never advertises one the registry refuses. ``backend`` is a plain string; the
+    registry, through the validator, is what refuses an unknown one."""
     from app.runtime.backends import registry
 
     field = ModelCreate.model_fields["backend"]
-    every_profile = {name for p in PROFILES for name in registry.backends_for(p)}
-    assert set(get_args(field.annotation)) == every_profile
+    assert field.annotation is str
     enum = ModelCreate.model_json_schema()["properties"]["backend"]["enum"]
     assert sorted(enum) == list(registry.available())
 

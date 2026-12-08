@@ -1,4 +1,5 @@
 import asyncio
+import functools
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -107,6 +108,19 @@ class UnloadRefused(Exception):
             f"refusing to unload model {model_id!r}: state is {state.name}, "
             f"not READY (pass force=True to override)"
         )
+
+
+def require_installed_engine(model: Any, driver_name: str = "local") -> None:
+    """Raise ``UnknownBackendError`` ("engine module 'x' not installed", or "engine modules
+    unavailable") when the model's engine is not one this install has, and
+    ``EngineDriverMismatch`` when ``driver_name`` cannot run its engine module."""
+    name = getattr(model, "backend", None)
+    missing = registry.missing_engine_reason(name)
+    if missing is not None:
+        raise registry.UnknownBackendError(missing)
+    refusal = registry.load_refusal(name, driver_name)
+    if refusal is not None:
+        raise registry.EngineDriverMismatch(refusal)
 
 
 class Supervisor:
@@ -361,18 +375,22 @@ class Supervisor:
             )
         if backend.capabilities.needs_local_model_path:
             await self._refresh_slot_disk_root()
-        plan = backend.plan(
-            plan_model,
-            port=port,
-            bind_host=backend.bind_host(driver_name),
-            overrides=overrides,
-            resolved=resolved,
-            hf_token=hf_token,
-            hf_cache_dir=str(self.settings.hf_cache_dir),
-            engine_driver=driver_name,
-            image=engine_image,
-            load_max_s=self.settings.load_max_s,
-            **kv_kwargs,
+        # Off the loop: a module's plan asks lmw over HTTP, and this runs under the lock.
+        plan = await asyncio.to_thread(
+            functools.partial(
+                backend.plan,
+                plan_model,
+                port=port,
+                bind_host=backend.bind_host(driver_name),
+                overrides=overrides,
+                resolved=resolved,
+                hf_token=hf_token,
+                hf_cache_dir=str(self.settings.hf_cache_dir),
+                engine_driver=driver_name,
+                image=engine_image,
+                load_max_s=self.settings.load_max_s,
+                **kv_kwargs,
+            )
         )
         # Backend-specific work that must only happen when the engine really starts
         # (never for the argv preview): llama.cpp's slot-state directory.
@@ -424,6 +442,9 @@ class Supervisor:
         async with self._lock:
             if model.id in self._handles:
                 raise RuntimeError(f"model {model.id} already running")
+            # Before any GPU is claimed: an engine this install does not have (a module
+            # that was uninstalled), or one this driver cannot run, refuses the load.
+            require_installed_engine(model, getattr(self.settings, "engine_driver", "local"))
             engine_image = self._check_pins(model)
             # Pass the served name so a refusal can say which model is in the
             # way; the id alone is meaningless to whoever reads last_error.

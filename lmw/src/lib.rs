@@ -13,6 +13,7 @@ pub mod forward;
 pub mod gpu;
 pub mod internal;
 pub mod migrate;
+pub mod modules;
 pub mod redirects;
 pub mod run;
 pub mod supervise;

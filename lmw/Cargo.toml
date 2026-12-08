@@ -74,6 +74,8 @@ shell-words = "1"
 subtle = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "process", "net", "time", "io-util", "sync"] }
 tower-http = { version = "0.6", default-features = false, features = ["fs"] }
+toml = "0.8"
+semver = "1"
 
 # The Metal device ceiling (`MTLDevice.recommendedMaxWorkingSetSize`, gpu/apple.rs), on
 # macOS only; elsewhere the reading is always "unavailable".

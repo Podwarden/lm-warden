@@ -61,52 +61,35 @@ def test_linux_backend_set_and_default_unchanged():
     assert registry.default_for("linux") == "vllm"
 
 
-def test_model_spec_backend_literal_includes_mlx():
-    """The ROW schema admits 'mlx' so a legacy / decoded row can hold it."""
-    from typing import get_args
-
+def test_model_spec_backend_is_a_string_the_registry_checks():
+    """The ROW schema takes any engine id; ``registry.available()`` (through the validator)
+    is what decides which are accepted, so 'mlx' is accepted exactly where it is registered."""
     from app.models.schemas import ModelSpec
 
     field = ModelSpec.model_fields["backend"]
-    literal = next(
-        arg for arg in get_args(field.annotation) if getattr(arg, "__args__", None) is not None
-    )
-    assert set(get_args(literal)) == {"vllm", "llamacpp", "mlx"}
+    assert field.annotation == (str | None)
 
 
-def test_model_create_backend_literal_includes_mlx():
-    """The register schema admits 'mlx', so an operator can name it on create.
-    Read off the annotation (not by constructing): on the linux profile
-    constructing ``backend='mlx'`` raises, so the annotation is the only stable
-    way to pin that the Literal widened. A bare Literal (no None), so its args
-    are the backend names directly."""
-    from typing import get_args
-
+def test_model_create_backend_is_a_string_the_registry_checks():
     from app.models.schemas import ModelCreate
 
-    field = ModelCreate.model_fields["backend"]
-    assert set(get_args(field.annotation)) == {"vllm", "llamacpp", "mlx"}
+    assert ModelCreate.model_fields["backend"].annotation is str
 
 
 def test_linux_profile_refuses_an_mlx_row_naming_the_backend():
     """The acceptance's 422 leg: on the linux profile a ``backend='mlx'`` row is
-    refused and never silently accepted. The refusal is the registry --
-    ``ModelSpec._layout_consistent`` calls ``registry.get``, which raises
-    UnknownBackendError naming the build's backends; FastAPI turns that
-    validation error into a 422. Constructing the row must RAISE a ValidationError
-    (wrapping the UnknownBackendError), not succeed and not fall back to the
-    default (vllm). This is what keeps a linux deploy from writing a row it
-    cannot serve."""
+    refused and never silently accepted: the backend validator checks the name against
+    ``registry.available()``, and FastAPI turns that validation error into a 422.
+    Constructing the row must RAISE a ValidationError, not succeed and not fall back to
+    the default (vllm). This is what keeps a linux deploy from writing a row it cannot
+    serve."""
     from pydantic import ValidationError
 
     from app.models.schemas import ModelCreate
 
     with pytest.raises(ValidationError) as e:
         ModelCreate(served_model_name="x", hf_repo="a/b", gpu_indices=[0], backend="mlx")
-    # The underlying refusal is the registry naming the backend, not a silent
-    # default: the pydantic error's context carries the UnknownBackendError.
-    assert isinstance(e.value.errors()[0]["ctx"]["error"], registry.UnknownBackendError)
-    assert "mlx" in str(e.value)
+    assert "unknown engine 'mlx'" in str(e.value)
     # And the registry's own answer names it too.
     assert not registry.is_known("mlx")
 

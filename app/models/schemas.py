@@ -1,6 +1,6 @@
 import re
 from datetime import datetime
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     AfterValidator,
@@ -182,6 +182,22 @@ def coerce_tristate_storage(field: str, v: Any) -> int | None:
     raise ValueError(f"{field} must be true, false, or null (got {v!r})")
 
 
+#: Columns a template module's plan never reads (it gets the four reserved settings, the
+#: paths and ``engine_settings``). A non-default value would be accepted and ignored, so it is
+#: refused on a module model.
+_MODULE_IGNORED_FIELDS = (
+    "engine_image",
+    "dtype",
+    "max_batch_size",
+    "n_gpu_layers",
+    "mmproj_filename",
+    "parallelism_strategy",
+    "cache_tier",
+    "cache_min_tokens",
+    "cache_max_gb",
+)
+
+
 class ModelSpec(BaseModel):
     """Every operator-writable ``ModelRow`` column, with the rules a row must
     satisfy.
@@ -292,12 +308,12 @@ class ModelSpec(BaseModel):
     # -- engine axis ---------------------------------------------------------
     # NULL is the D6 default (``_decode_row`` resolves it to the registry's
     # default) and is how an operator puts a row back on the default without
-    # naming it, so a ROW may hold None. ``ModelCreate`` narrows this to the
-    # Literal, because a register always states a backend. The Literal admits
-    # every backend a profile can register (vllm, llamacpp and, on apple, mlx)
-    # so a decoded row never fails to load; the registry, not this Literal, is
-    # what refuses a backend the running profile cannot serve.
-    backend: Literal["vllm", "llamacpp", "mlx"] | None = None
+    # naming it, so a ROW may hold None. ``ModelCreate`` narrows this to a
+    # required-style default, because a register always states a backend. The
+    # value is a plain engine id: ``_backend_is_installed`` checks it against
+    # the registry (built-ins plus installed template modules), so the set of
+    # accepted names is the install's, not a fixed Literal.
+    backend: str | None = None
     engine_channel: str | None = None
     engine_vllm_version: str | None = None
     # Deliberately unvalidated beyond being a string: `POST /api/models` already
@@ -306,6 +322,10 @@ class ModelSpec(BaseModel):
     # ``app/models/policy.py``'s ``why=`` for this column, and API.md's "treat an
     # admin token as equivalent to code execution in the warden container".
     engine_image: str | None = None
+    # The values for the engine module's own settings (migration 0074). Only a model on an
+    # installed template engine module may carry any; the writer has the module check them
+    # (lmw) before they are stored. None = the module's defaults.
+    engine_settings: dict[str, Any] | None = None
 
     # -- free-form engine start-up inputs ------------------------------------
     # ``list[str]`` is the load-bearing part (#262): the settings PATCH used to
@@ -365,6 +385,57 @@ class ModelSpec(BaseModel):
         # Canonical order, so every write path produces the same list. Register
         # sorted in the route; the rule belongs to the row.
         return sorted(v)
+
+    @field_validator("backend", mode="before")
+    @classmethod
+    def _backend_is_installed(cls, v: Any) -> Any:
+        """The engine is one this install has: a built-in or an installed template module.
+        The id is checked against the id pattern first, so nothing odd reaches the lookup."""
+        if v is None:
+            return v
+        if not isinstance(v, str):
+            raise ValueError("backend must be a string")
+        from app.runtime.backends.module_backend import valid_module_id
+
+        if not valid_module_id(v):
+            raise ValueError(f"invalid engine id {v!r}")
+        if v not in registry.available():
+            if registry.modules_unavailable() and v not in registry.BUILTIN_BACKEND_NAMES:
+                # Not a bad value: the modules could not be read. An HTTPException is not
+                # wrapped by pydantic, so the request answers 503, never a misleading 422.
+                from fastapi import HTTPException
+
+                raise HTTPException(503, registry.MODULES_UNAVAILABLE_REASON)
+            raise ValueError(f"unknown engine '{v}'")
+        return v
+
+    @model_validator(mode="after")
+    def _engine_settings_and_pins_fit_the_engine(self) -> "ModelSpec":
+        """A value that is accepted must take effect.
+
+        A built-in engine takes no ``engine_settings``. A template module takes no vLLM
+        version pin and no free-form ``extra_args`` / ``extra_env`` (its argv and env come
+        from its manifest and ``engine_settings``). The module itself checks the values
+        of ``engine_settings`` (the writer calls lmw)."""
+        name = self.backend or registry.DEFAULT_BACKEND
+        if registry.is_builtin(name):
+            if self.engine_settings:
+                raise ValueError(f"{name} takes no engine_settings")
+            self.engine_settings = None  # {} means none: store NULL
+            return self
+        for field_name in ("engine_vllm_version", "engine_channel"):
+            if getattr(self, field_name):
+                raise ValueError(f"{field_name} applies to vllm only")
+        for field_name in _MODULE_IGNORED_FIELDS:
+            if getattr(self, field_name) != type(self).model_fields[field_name].default:
+                raise ValueError(
+                    f"{field_name} does not apply to engine module '{name}'; use engine_settings"
+                )
+        if self.extra_args:
+            raise ValueError(f"engine module '{name}' takes engine_settings, not extra_args")
+        if self.extra_env:
+            raise ValueError(f"engine module '{name}' takes engine_settings, not extra_env")
+        return self
 
     @model_validator(mode="after")
     def _layout_consistent(self) -> "ModelSpec":
@@ -449,6 +520,8 @@ class ModelSpec(BaseModel):
             from app.models.model_id_flags import model_id_flag_in, model_id_refusal
 
             b = self.backend or registry.DEFAULT_BACKEND
+            if not registry.is_builtin(b):
+                return self  # a module takes no extra_args at all (checked above)
             if tok := model_id_flag_in(b, self.extra_args):
                 raise ValueError(model_id_refusal(b, tok))
         return self
@@ -494,6 +567,14 @@ class ModelSpec(BaseModel):
         return self
 
 
+def _backend_enum() -> list[str]:
+    """The engines this install has, at request time: the built-ins in their long-standing
+    order, then the installed modules by id."""
+    have = registry.available()
+    builtin = [b for b in registry.BUILTIN_BACKEND_NAMES if b in have]
+    return builtin + [b for b in have if b not in builtin]
+
+
 class ModelCreate(ModelSpec):
     """``POST /api/models``'s body: a ``ModelSpec`` plus the request-shaped
     parts.
@@ -511,28 +592,15 @@ class ModelCreate(ModelSpec):
     # never asked to validate a ``ModelCreate`` instance -- the writer validates
     # the merged dict.
     hf_repo: HfRepoId | None = None  # type: ignore[assignment]
-    # Which inference program serves this model (sub-project B, decision D6).
-    # Defaulted to the registry's profile default, so a client that never sends
-    # it behaves exactly as before: 'vllm' on linux, 'mlx' on apple (OVERSEER
-    # schema-default decision, planner iter 32). A PLAIN default -- resolved
-    # from the profile at import, not a default_factory -- so the OpenAPI
-    # 'default' stays and reads the profile (linux stays 'vllm', api-types
-    # unchanged). Sub-project C widens the Literal to include "llamacpp" and
-    # registration widens it to 'mlx'; the registry is the source of truth and
-    # a register that names a backend this profile lacks is refused by
-    # registry.get, not silently accepted. Narrower than ``ModelSpec.backend``,
-    # which also admits None because a legacy ROW may hold NULL. The PUBLISHED
-    # enum is the running profile's backends only (in the Literal's order), so
-    # the OpenAPI schema -- and the generated api-types -- stay byte-identical
-    # on linux (``["vllm", "llamacpp"]``) and list ``["llamacpp", "mlx"]`` on
-    # apple: the schema never advertises a backend this build refuses.
-    # The cast is sound: DEFAULT_BACKEND is a member of a registered set,
-    # which test_the_literal_matches_the_registry pins inside the Literal.
-    backend: Literal["vllm", "llamacpp", "mlx"] = Field(
-        default=cast(Literal["vllm", "llamacpp", "mlx"], registry.DEFAULT_BACKEND),
-        json_schema_extra={
-            "enum": [b for b in ("vllm", "llamacpp", "mlx") if b in registry.available()]
-        },
+    # Which engine serves this model: a built-in (vllm, llamacpp, mlx) or an installed
+    # template engine module. Defaulted to the registry's profile default, so a client that
+    # never sends it behaves as before: 'vllm' on linux, 'mlx' on apple. ``ModelSpec``
+    # refuses a name this install does not have ("unknown engine 'x'"). The PUBLISHED enum
+    # is built from the registry when the schema is asked for: the running profile's
+    # built-ins in their long-standing order, then the installed modules.
+    backend: str = Field(
+        default=registry.DEFAULT_BACKEND,
+        json_schema_extra=lambda schema: schema.update({"enum": list(_backend_enum())}),
     )
     # #162 — engine templates. ``template_id`` selects a builtin/user template
     # whose fields prefill the model; the ``engine_*`` trio (on ``ModelSpec``)
@@ -707,6 +775,11 @@ class ModelOut(BaseModel):
     # The bare ``engine_vllm_version`` column: a bundled install id when the model has
     # no ``engine_channel`` (``engine`` is null then), else the pinned upstream tag.
     engine_vllm_version: str | None
+    # The values for the engine module's own settings; null for a built-in engine.
+    engine_settings: dict[str, Any] | None
+    # Non-null when the model's engine is not installed ("engine module 'x' not installed"):
+    # the row stays readable, and a load of it is refused.
+    engine_error: str | None
     # Computed from the backend: "isolated" when an isolated key may use the model,
     # "unsupported" when its engine cannot isolate its cache and such a key is refused.
     cache_isolation: Literal["isolated", "unsupported"]

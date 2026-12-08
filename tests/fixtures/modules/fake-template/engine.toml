@@ -1,0 +1,60 @@
+# A template engine module whose program is the fake engine (tests/fakes/fake_vllm.py behind
+# tests/contract/fake_engine_shim.py). The contract test installs it under the data root and
+# writes the shim into the module dir, as bin/vllm.
+format_version = 1
+
+[module]
+id = "fake-template"
+display_name = "Fake template engine"
+version = "0.1.0"
+
+[compat]
+
+[[compat.targets]]
+accelerator = "cpu"
+arch = "x86_64"
+
+[[compat.targets]]
+accelerator = "cpu"
+arch = "aarch64"
+
+[capabilities]
+name = "fake-template"
+display_name = "Fake template engine"
+supports_tensor_parallel = false
+supports_pipeline_parallel = false
+max_gpus = 1
+openai_paths = ["/v1/chat/completions", "/v1/completions"]
+health_path = "/health"
+metrics_path = "/metrics"
+supports_request_priority = false
+supports_lora = false
+supports_vision = false
+needs_local_model_path = false
+supports_version_pin = false
+env_prefixes = []
+env_exact = []
+vram_cap_fraction = 1.0
+telemetry = "proxy_observed"
+
+[[settings]]
+name = "slots"
+kind = "int"
+default = 1
+min = 1
+max = 64
+help = "Number of parallel slots."
+
+[launch]
+program = "bin/vllm"
+argv = [
+  "--port", "{port}",
+  "--served-model-name", "{served_name}",
+  "--slots", "{setting.slots}",
+]
+
+[gpu_rule]
+product = ["tensor_parallel_size", "data_parallel_size"]
+
+[metrics]
+dialect = "none"

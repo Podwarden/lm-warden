@@ -52,7 +52,8 @@ async def _build_supervisor(
     admission live in ``lmw`` too: ``LmwPortAllocator`` and ``LmwSupervisor``,
     after ``lmw`` is told how to admit loads. Otherwise (``VW_ENGINE_SPAWN=python``,
     or not behind ``lmw``) the Python ``PortAllocator``, ``Supervisor`` and
-    admission, as before."""
+    admission, as before. ``on_wrapper_spawn`` (the watchdog's wrapper ledger) is
+    wired on that rollback path only: behind ``lmw``, ``lmw`` keeps the ledger."""
     driver = _build_engine_driver(settings)
     if _lmw_spawns(settings):
         from app.runtime.lmw_supervisor import (
@@ -67,7 +68,10 @@ async def _build_supervisor(
             settings,
             ports=lmw_ports,
             driver=driver,
-            on_wrapper_spawn=on_wrapper_spawn,
+            # lmw keeps the wrapper ledger (its engine table) and reaps the
+            # orphans itself (MR5a): the Python ledger is fed on the rollback
+            # path only.
+            on_wrapper_spawn=None,
             kv_store=kv_store,
             admission_kind=admission.kind,
             admission_pending=None if admission.configured else admission.body,
@@ -173,6 +177,13 @@ async def lifespan(app: FastAPI):
     settings.hf_cache_dir.mkdir(parents=True, exist_ok=True)
     app.state.settings = settings
 
+    # Behind lmw: read the installed engine modules (template-launched ones become
+    # backends). Never fatal: if lmw does not answer there are no template modules, and
+    # the built-in engines carry on.
+    from app.runtime.backends import registry as _backend_registry
+
+    await asyncio.to_thread(_backend_registry.refresh_modules)
+
     from app.auth.jwt_secret import load_jwt_secret
 
     app.state.jwt_secret = load_jwt_secret(settings.db_path)
@@ -251,7 +262,8 @@ async def lifespan(app: FastAPI):
     # #278 slice 3 — the watchdog's session ledger must learn each wrapper pid
     # at spawn time: the ledger's per-tick sample misses a wrapper that dies
     # and is replaced within one interval (a double spawn), and the orphans
-    # the first wrapper left are then unattributable to this warden.
+    # the first wrapper left are then unattributable to this warden. Behind lmw
+    # (MR5a) lmw keeps that ledger and _build_supervisor does not wire the hook.
     #
     # Metal design s10: the load admission is chosen once from the deployment
     # profile -- GpuOwnership on linux (unchanged), unified-memory bytes on apple.

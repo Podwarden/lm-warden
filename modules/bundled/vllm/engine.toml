@@ -1,0 +1,40 @@
+format_version = 1
+behaviours = ["kv_store_connector", "image_channels", "reasoning_budget:vllm", "session_replay:vllm", "vllm_diagnose", "model_id_flag:--served-model-name"]
+settings = []
+
+[module]
+id = "vllm"
+display_name = "vLLM"
+version = "1.0.0"
+
+[[compat.targets]]
+accelerator = "nvidia"
+arch = "x86_64"
+
+[capabilities]
+name = "vllm"
+display_name = "vLLM"
+supports_tensor_parallel = true
+supports_pipeline_parallel = true
+openai_paths = ["/v1/chat/completions", "/v1/completions", "/v1/models"]
+health_path = "/health"
+metrics_path = "/metrics"
+supports_request_priority = true
+supports_lora = true
+supports_vision = true
+needs_local_model_path = false
+supports_version_pin = true
+env_prefixes = ["NCCL_", "OMP_", "PYTORCH_", "TORCH_", "TRITON_", "VLLM_"]
+env_exact = ["CUDA_MODULE_LOADING", "LMW_KV_COPY_BATCH", "LMW_KV_COPY_BATCH_MB", "LMW_KV_COPY_KERNEL", "LMW_KV_GPU_CODEC_BUFS", "LMW_KV_GPU_CODEC_MB", "LMW_KV_LOAD_POLICY", "LMW_KV_LOOKUP_ASYNC", "LMW_KV_LOOKUP_ASYNC_S", "LMW_KV_LOOKUP_TIMEOUT_S", "LMW_KV_MIN_LOAD_TOKENS", "LMW_KV_PREFETCH", "LMW_KV_RAM_PACK", "LMW_KV_SAVE_DIRECT", "LMW_KV_SAVE_SYNC", "LMW_KV_SHADOW_CHUNK_TOKENS", "LMW_KV_STAGING_BUFS", "LMW_KV_STAGING_MB", "LMW_KV_STAGING_WAIT_S", "LMW_KV_WATCH_S", "LMW_KV_WINDOW_CHUNK_TOKENS", "PYTHONFAULTHANDLER", "VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS"]
+supports_data_parallel = true
+cached_tokens_reporting = "usage"
+kv_block_size_in_metrics = true
+honours_cache_salt = true
+health_means_ready = true
+telemetry = "engine_prometheus"
+
+[launch]
+behaviour = "vllm_launch"
+
+[metrics]
+dialect = "vllm_prometheus"

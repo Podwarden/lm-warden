@@ -161,6 +161,9 @@ class Knobs:
     #: this at 200 while completions never return.
     health_status: int = 200
 
+    #: The body of a non-200 ``/health`` answer.
+    health_body: str = "unhealthy"
+
     #: An unknown model name returns 200 + empty content, as recorded. Turning
     #: this off is only ever for asserting what it costs.
     unknown_model_trap: bool = True
@@ -405,7 +408,7 @@ async def health(req):
     knobs = _effective(req)
     if knobs.health_status == 200:
         return web.Response(status=200, text="ok")
-    return web.Response(status=knobs.health_status, text="unhealthy")
+    return web.Response(status=knobs.health_status, text=knobs.health_body)
 
 
 async def models(req):

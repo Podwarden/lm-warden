@@ -555,3 +555,32 @@ def test_watchdog_view_reads_what_the_loop_publishes():
     st.watchdog_cfg = {"enabled": True, "restore_on_boot": False}
     st.watchdog_boot_restore_done = True
     assert rd.watchdog_view(st) == ({"enabled": True, "restore_on_boot": False}, True)
+
+
+def test_readiness_behind_lmw_makes_no_watchdog_call(client, db, engine, monkeypatch):
+    """/readyz reads the watchdog's published config only: behind lmw it makes no
+    watchdog, health-watch or restart-budget call (every one of them 500s here)."""
+    from app.system import lmw_internal
+    from tests.unit.runtime.fake_lmw import FakeLmw
+
+    secret = "ef" * 32
+    monkeypatch.setenv(lmw_internal.ENV_BEHIND, "1")
+    monkeypatch.setenv(lmw_internal.ENV_URL, "http://127.0.0.1:9")
+    monkeypatch.setenv(lmw_internal.ENV_SECRET, secret)
+    lmw_internal.reset()
+    fake = FakeLmw(secret=secret)
+    fake.watchdog_answer = __import__("httpx").Response(500, json={"detail": "down"})
+    monkeypatch.setattr(lmw_internal, "_transport", fake.transport())
+    try:
+        _model(db, "m1", "failed", prior_status="loaded")
+        client.app.state.watchdog_cfg = {"enabled": True, "restore_on_boot": True}
+        client.app.state.watchdog_boot_restore_done = False
+        r = client.get("/readyz")
+        assert r.status_code == 503 and r.json()["reason"] == "loading"
+        assert not [
+            p
+            for _, p, _ in fake.requests
+            if "watchdog" in p or p.endswith(("health-watch", "restart-budget"))
+        ]
+    finally:
+        lmw_internal.reset()

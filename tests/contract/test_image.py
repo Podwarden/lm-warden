@@ -192,3 +192,19 @@ def test_same_sqlite_as_python(container: str) -> None:
 
     assert version == py_version
     assert behaviour(options) == behaviour(py_options)
+
+
+def test_bundled_modules_in_image(container: str) -> None:
+    """The vLLM and llama.cpp manifests lmw reads (VW_MODULES_BUNDLED_DIR's default root).
+
+    MLX runs on Apple silicon only, so the image does not carry it."""
+    out = _docker(
+        "exec", container, "sh", "-c", "ls /usr/share/lm-warden/modules/*/engine.toml"
+    ).stdout.split()
+    assert out == [f"/usr/share/lm-warden/modules/{m}/engine.toml" for m in ("llamacpp", "vllm")]
+    assert (
+        _docker(
+            "exec", container, "test", "-e", "/usr/share/lm-warden/modules/mlx", check=False
+        ).returncode
+        != 0
+    )

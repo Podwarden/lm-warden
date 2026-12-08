@@ -996,3 +996,34 @@ async def test_rollback_keeps_todays_python_objects(fake, tmp_path, monkeypatch,
     assert type(sup) is Supervisor
     assert type(sup.gpus) is GpuOwnership
     assert fake.requests == []
+
+
+async def test_behind_lmw_the_wrapper_ledger_is_not_wired(fake, tmp_path):
+    """MR5a: lmw keeps the ledger (its engine table), so the spawn-time hook that feeds
+    the Python one is not wired behind lmw."""
+    from app.main import _build_supervisor
+
+    def hook(model_id: str, pid: int) -> None:
+        raise AssertionError("not behind lmw")
+
+    _, sup = await _build_supervisor(
+        _AppSettings(tmp_path), profile="linux", kv_store=None, on_wrapper_spawn=hook
+    )
+    assert type(sup) is LmwSupervisor
+    assert sup._on_wrapper_spawn is None
+
+
+@pytest.mark.parametrize("behind", [True, False])
+async def test_rollback_keeps_the_wrapper_ledger_wired(fake, tmp_path, monkeypatch, behind):
+    from app.main import _build_supervisor
+
+    def hook(model_id: str, pid: int) -> None:
+        pass
+
+    if not behind:
+        monkeypatch.delenv(lmw_internal.ENV_BEHIND)
+    settings = _AppSettings(tmp_path, engine_spawn="python" if behind else "")
+    _, sup = await _build_supervisor(
+        settings, profile="linux", kv_store=None, on_wrapper_spawn=hook
+    )
+    assert sup._on_wrapper_spawn is hook

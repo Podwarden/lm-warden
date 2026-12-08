@@ -1,0 +1,3 @@
+#!/bin/sh
+# Placeholder engine program for the strata-like test module.
+exit 0

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import fnmatch
+import functools
 import json
 import logging
 import secrets
@@ -1024,6 +1025,7 @@ async def create_model(body: ModelCreate, request: Request, _user: str = Depends
                 # hf_repo, so sub-project C does not have to find this site
                 # again.
                 "backend": backend,
+                "engine_settings": body.engine_settings,
                 # Sub-project C (migration 0028). llama.cpp only; templates have
                 # no field for either, so both are straight body pass-throughs.
                 "mmproj_filename": body.mmproj_filename,
@@ -1598,7 +1600,12 @@ async def get_effective_argv(
     # driver-dependent now (loopback for local, 0.0.0.0 for docker), so a
     # preview that omitted this would render --host 127.0.0.1 on a docker
     # deployment and disagree with what actually launches. Display-only.
-    backend = registry.get(getattr(row, "backend", None))
+    try:
+        backend = registry.get(getattr(row, "backend", None))
+    except registry.UnknownBackendError:
+        why = registry.missing_engine_reason(getattr(row, "backend", None))
+        status = 503 if registry.modules_unavailable() else 422
+        raise HTTPException(status, why or "engine not installed") from None
     driver_name = getattr(settings, "engine_driver", "local")
     # The preview shows the argv this row would ACTUALLY launch with, which for
     # llama.cpp includes the resolved -m path. If the file is not pulled yet,
@@ -1622,14 +1629,23 @@ async def get_effective_argv(
     except KvRevisionUnresolved:
         # The load would run with the tier off; show that argv.
         plan_row, kv_kwargs = without_kv(row), {}
-    plan = backend.plan(
-        plan_row,
-        port=_EFFECTIVE_ARGV_PREVIEW_PORT,
-        bind_host=backend.bind_host(driver_name),
-        resolved=resolved,
-        engine_driver=driver_name,
-        **kv_kwargs,
-    )
+    try:
+        # Off the loop: a module's plan asks lmw over HTTP.
+        plan = await asyncio.to_thread(
+            functools.partial(
+                backend.plan,
+                plan_row,
+                port=_EFFECTIVE_ARGV_PREVIEW_PORT,
+                bind_host=backend.bind_host(driver_name),
+                resolved=resolved,
+                engine_driver=driver_name,
+                **kv_kwargs,
+            )
+        )
+    except registry.ModulePlanRefused as exc:  # lmw refused it: the row's settings
+        raise HTTPException(422, str(exc)) from None
+    except RuntimeError as exc:  # a module's plan: lmw unreachable
+        raise HTTPException(503, str(exc)) from None
     return EffectiveArgvResponse(argv=plan.argv)
 
 
@@ -2762,6 +2778,11 @@ async def load_model(model_id: str, request: Request, _user: str = Depends(requi
             refuse_session_only(request, message=TRUST_REMOTE_CODE_LOAD_MESSAGE)
         if model.status not in ("pulled", "failed"):
             raise HTTPException(409, f"cannot load from status '{model.status}'")
+        # Before the GPU checks and the claim: an engine module that is not installed
+        # (or has only prereleases), or that this driver cannot run, cannot be loaded.
+        why = registry.load_refusal(model.backend, getattr(settings, "engine_driver", "local"))
+        if why is not None:
+            raise HTTPException(503 if why == registry.MODULES_UNAVAILABLE_REASON else 422, why)
         allowed = (await SetupRepo(db).get()).draft.get("allowed_gpu_indices", [])
         if not set(model.gpu_indices).issubset(set(allowed)):
             raise HTTPException(

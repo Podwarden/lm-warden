@@ -152,6 +152,7 @@ _EXPECTED_OPERATOR_WRITABLE = {
     "cache_min_tokens",
     "cache_max_gb",
     "prompt_shaping",
+    "engine_settings",
     "parallelism_strategy",
     "max_batch_size",
     "max_model_len",
@@ -323,6 +324,7 @@ def test_patchable_surface_pins_the_pre_policy_frozenset():
             "cache_min_tokens",
             "cache_max_gb",
             "prompt_shaping",
+            "engine_settings",
             "backend",
             "dtype",
             "engine_channel",
@@ -350,7 +352,7 @@ def test_patchable_surface_pins_the_pre_policy_frozenset():
             "trust_remote_code",
         }
     )
-    assert len(_PATCHABLE_MODEL_FIELDS) == 38
+    assert len(_PATCHABLE_MODEL_FIELDS) == 39
 
 
 @pytest.mark.parametrize(

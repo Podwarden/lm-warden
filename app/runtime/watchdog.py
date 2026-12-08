@@ -48,6 +48,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     # supervisor's callers, not the other way round, so a runtime
     # import here would risk a cycle for no benefit.
     from app.runtime.supervisor import Supervisor
+    from app.system import lmw_internal
 
 logger = logging.getLogger(__name__)
 
@@ -665,6 +666,72 @@ def _restart_superseded(
     return sup.get_generation(model_id) != generation_at_start or sup.is_running(model_id)
 
 
+def _behind_lmw(sup: Any) -> bool:
+    """Whether ``sup`` is the supervisor behind ``lmw`` (``lmw`` spawns the engines,
+    keeps their runs, reaps their orphans and sweeps their logs). Imported here:
+    ``lmw_supervisor`` imports the supervisor, which this module must not."""
+    from app.runtime.lmw_supervisor import behind_lmw  # noqa: PLC0415
+
+    return behind_lmw(sup)
+
+
+async def _reap_in_lmw(model_id: str, doomed_pids: list[int | None]) -> None:
+    """The restart's orphan reap, behind ``lmw``: one call to ``reap-orphans`` with
+    the pids sampled before the force-unload. lmw logs what it kills and declines;
+    the "VRAM still held" line is logged here from its answer, as the Python path
+    logs it. lmw unavailable: proceed as with no GPU apps (the Python reaper's empty
+    list), with one warning."""
+    from app.system import lmw_internal  # noqa: PLC0415
+
+    try:
+        answer = await lmw_internal.reap_orphans(model_id, doomed_pids)
+    except lmw_internal.Unavailable as e:
+        logger.warning(
+            "watchdog: lmw could not reap orphaned GPU processes of %s (%s); reloading anyway",
+            model_id,
+            e.reason,
+        )
+        return
+    if answer.killed and not answer.released:
+        logger.error("watchdog: VRAM still held after killing %s; reloading anyway", answer.killed)
+
+
+async def _charge_in_lmw(settings: Any, model_id: str, max_restarts: int) -> bool | None:
+    """Charge one restart to the model's crash-loop budget in ``lmw``. ``None`` when
+    lmw cannot answer: the caller skips the model this pass (no evidence, no restart,
+    no write: an unreachable lmw must never look like an exhausted budget)."""
+    from app.system import lmw_internal  # noqa: PLC0415
+
+    try:
+        return await lmw_internal.charge_restart_budget(
+            model_id, max_restarts, settings.watchdog_restart_window_s
+        )
+    except lmw_internal.Unavailable:
+        return None
+
+
+async def _retain_in_lmw(model_ids: list[str]) -> None:
+    """Tell lmw which models still have a loaded row; it drops every other streak.
+    lmw unavailable: ignored (the next pass retains again)."""
+    from app.system import lmw_internal  # noqa: PLC0415
+
+    try:
+        await lmw_internal.retain_watch(model_ids)
+    except lmw_internal.Unavailable:
+        pass
+
+
+async def _health_watch_in_lmw(row: Any, threshold: int) -> lmw_internal.HealthWatch | None:
+    """lmw's probe and streak for ``row``; ``None`` when lmw cannot answer (the model
+    is skipped this pass: an unreachable lmw is not a dead engine)."""
+    from app.system import lmw_internal  # noqa: PLC0415
+
+    try:
+        return await lmw_internal.health_watch(row.id, engine_health_path(row), threshold)
+    except lmw_internal.Unavailable:
+        return None
+
+
 async def _restart(
     settings: Settings,
     app_state: Any,
@@ -717,12 +784,16 @@ async def _restart(
 
         # force-unload kills only the wrapper the driver spawned; the TP workers
         # are its grandchildren and survive, still holding all the VRAM.
-        owned = engine_ownership(sup, also_sessions=tuple(doomed_pids))
-        # Off the loop: the GPU holder list is a blocking read (NVML, lmw's
-        # internal API behind lmw, or nvidia-smi).
-        killed = await asyncio.to_thread(reap_orphan_gpu_holders, owned)
-        if killed and not await wait_for_gpu_release(owned):
-            logger.error("watchdog: VRAM still held after killing %s; reloading anyway", killed)
+        if _behind_lmw(sup):
+            # Behind lmw the ledger is lmw's engine table and lmw reaps (MR5a).
+            await _reap_in_lmw(model_id, doomed_pids)
+        else:
+            owned = engine_ownership(sup, also_sessions=tuple(doomed_pids))
+            # Off the loop: the GPU holder list is a blocking read (NVML, lmw's
+            # internal API behind lmw with VW_ENGINE_SPAWN=python, or nvidia-smi).
+            killed = await asyncio.to_thread(reap_orphan_gpu_holders, owned)
+            if killed and not await wait_for_gpu_release(owned):
+                logger.error("watchdog: VRAM still held after killing %s; reloading anyway", killed)
 
         async with open_db(settings.db_path) as db:
             model = await ModelRepo(db).get(model_id)
@@ -972,8 +1043,18 @@ async def restart_crashed_models(settings, app_state, budget) -> list[str]:
     # handle, so re-reading it now would find nothing the earlier pass did not.
     out = []
     leases = getattr(app_state, "stress_leases", None)
+    in_lmw = _behind_lmw(getattr(app_state, "supervisor", None))
     for row in (r for r in rows if wants_restart(r, leases=leases)):
-        if not budget.allow(row.id):
+        if in_lmw:
+            # The crash-loop budget lives in lmw; max_restarts is the loop's live value.
+            cfg = getattr(app_state, "watchdog_cfg", None) or {}
+            max_restarts = cfg.get("max_restarts", settings.watchdog_max_restarts)
+            allowed = await _charge_in_lmw(settings, row.id, max_restarts)
+            if allowed is None:
+                continue  # lmw unavailable: not an exhausted budget; try next tick
+        else:
+            allowed = budget.allow(row.id)
+        if not allowed:
             logger.error("watchdog: %s exceeded the restart budget — leaving it failed", row.id)
             # Drop the flag so the sweep stops retrying it every tick and the
             # row settles into a state an operator has to look at.
@@ -993,7 +1074,8 @@ async def restart_crashed_models(settings, app_state, budget) -> list[str]:
             },
         )
         prune_crash_dirs(settings, row.id)
-        budget.record(row.id)
+        if not in_lmw:
+            budget.record(row.id)
         try:
             outcome = await _restart(
                 settings,
@@ -1020,6 +1102,7 @@ async def check_once(
     }
     threshold = cfg["failure_threshold"]
     sup = app_state.supervisor
+    in_lmw = _behind_lmw(sup)
     async with open_db(settings.db_path) as db:
         rows = await ModelRepo(db).list_all()
 
@@ -1035,8 +1118,11 @@ async def check_once(
     # its own timeout. Probing it would restart a model that is merely slow.
     loaded = [r for r in rows if r.status == "loaded"]
     live = {r.id for r in loaded}
-    for gone in [k for k in state if k not in live]:
-        state.pop(gone, None)
+    if in_lmw:
+        await _retain_in_lmw([r.id for r in loaded])
+    else:
+        for gone in [k for k in state if k not in live]:
+            state.pop(gone, None)
 
     leases = getattr(app_state, "stress_leases", None)
     for row in loaded:
@@ -1051,20 +1137,33 @@ async def check_once(
         # after three.
         if leases is not None and leases.is_held(row.id):
             continue
-        port = sup.get_port(row.id)
-        if port is None:
-            continue  # no runtime record yet; nothing to probe
-        host = sup.get_host(row.id) or "127.0.0.1"
-        healthy, detail = await probe_health(host, port, engine_health_path(row))
-        if healthy:
-            if state.get(row.id):
-                logger.info("watchdog: %s recovered on its own", row.id)
-            state[row.id] = 0
-            budget.reset(row.id)
-            continue
+        if in_lmw:
+            # lmw probes, keeps the streak and answers; the lines stay Python's.
+            watch = await _health_watch_in_lmw(row, threshold)
+            if watch is None or not watch.probed:
+                continue  # lmw unavailable, or no entry for the model: nothing to probe
+            if watch.healthy:
+                if watch.recovered:
+                    logger.info("watchdog: %s recovered on its own", row.id)
+                continue
+            fails, detail = watch.fails, watch.detail
+            due = watch.due
+        else:
+            port = sup.get_port(row.id)
+            if port is None:
+                continue  # no runtime record yet; nothing to probe
+            host = sup.get_host(row.id) or "127.0.0.1"
+            healthy, detail = await probe_health(host, port, engine_health_path(row))
+            if healthy:
+                if state.get(row.id):
+                    logger.info("watchdog: %s recovered on its own", row.id)
+                state[row.id] = 0
+                budget.reset(row.id)
+                continue
 
-        state[row.id] = state.get(row.id, 0) + 1
-        fails = state[row.id]
+            state[row.id] = state.get(row.id, 0) + 1
+            fails = state[row.id]
+            due = fails >= threshold
         logger.warning(
             "watchdog: %s health probe failed (%d/%d): %s",
             row.id,
@@ -1072,10 +1171,11 @@ async def check_once(
             threshold,
             detail,
         )
-        if fails < threshold:
+        if not due:
             continue
 
-        state[row.id] = 0
+        if not in_lmw:
+            state[row.id] = 0
         handle = sup._handles.get(row.id)  # noqa: SLF001 — exit code is the evidence
         overrides = sup.get_overrides(row.id)  # preserves an auto-capped context
         report = {
@@ -1102,7 +1202,15 @@ async def check_once(
             "effective_overrides": overrides,
         }
 
-        if not budget.allow(row.id):
+        if in_lmw:
+            allowed = await _charge_in_lmw(settings, row.id, cfg["max_restarts"])
+            if allowed is None:
+                # lmw already reset the streak when it answered `due`, so the next restart
+                # attempt comes only after another `failure_threshold` failed probes.
+                continue  # lmw unavailable: skip this pass, no evidence and no write
+        else:
+            allowed = budget.allow(row.id)
+        if not allowed:
             report["restart"] = "refused: crash-loop guard"
             capture_evidence(settings, row.id, report=report)
             prune_crash_dirs(settings, row.id)
@@ -1118,7 +1226,8 @@ async def check_once(
 
         # Evidence BEFORE recovery — the restart destroys the scene.
         crash_dir = capture_evidence(settings, row.id, report=report)
-        budget.record(row.id)
+        if not in_lmw:
+            budget.record(row.id)
         logger.error(
             "watchdog: %s engine is dead (%s); evidence in %s — restarting",
             row.id,
@@ -1197,8 +1306,9 @@ async def run_watchdog_forever(settings, app_state) -> None:
             budget.reconfigure(cfg["max_restarts"])
             # In-run log rotation runs on EVERY tick, even with health
             # probing disabled: a disabled watchdog does not mean the
-            # engines stop logging.
-            await _sweep_engine_logs(app_state)
+            # engines stop logging. Behind lmw, lmw sweeps on its own tick.
+            if not _behind_lmw(app_state.supervisor):
+                await _sweep_engine_logs(app_state)
             if cfg["enabled"]:
                 await check_once(settings, app_state, state, budget, cfg)
                 # Runs AFTER check_once so a model the probe path just gave up

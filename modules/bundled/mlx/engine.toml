@@ -1,0 +1,41 @@
+format_version = 1
+behaviours = ["session_replay:mlx", "mlx_diagnose", "model_id_flag:--model"]
+settings = []
+
+[module]
+id = "mlx"
+display_name = "MLX"
+version = "1.0.0"
+
+[[compat.targets]]
+accelerator = "apple"
+arch = "aarch64"
+
+[capabilities]
+name = "mlx"
+display_name = "MLX"
+supports_tensor_parallel = false
+supports_pipeline_parallel = false
+max_gpus = 1
+openai_paths = ["/v1/chat/completions", "/v1/completions", "/v1/models"]
+health_path = "/health"
+supports_request_priority = false
+supports_lora = false
+supports_vision = false
+needs_local_model_path = true
+supports_version_pin = false
+env_prefixes = []
+env_exact = []
+vram_cap_fraction = 1.0
+supports_data_parallel = false
+cached_tokens_reporting = "none"
+kv_block_size_in_metrics = false
+honours_cache_salt = false
+health_means_ready = false
+telemetry = "proxy_observed"
+
+[launch]
+behaviour = "mlx_launch"
+
+[metrics]
+dialect = "none"

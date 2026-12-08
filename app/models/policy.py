@@ -188,6 +188,11 @@ MODEL_FIELD_POLICY: dict[str, FieldPolicy] = {
         Writer.OPERATOR,
         why="registry.is_known is the source of truth; an unknown value must fail at write time, not inside Supervisor.load",
     ),
+    "engine_settings": FieldPolicy(
+        Writer.OPERATOR,
+        editable_while_loaded=False,
+        why="migration 0074; the engine module's own settings, checked with the module on write; they change the argv, so reload-only",
+    ),
     "engine_channel": FieldPolicy(Writer.OPERATOR),
     "engine_vllm_version": FieldPolicy(Writer.OPERATOR),
     "engine_image": FieldPolicy(

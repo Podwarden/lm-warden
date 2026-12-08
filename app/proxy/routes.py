@@ -1153,6 +1153,34 @@ def _honours_cache_salt(model: Any) -> bool:
         return True
 
 
+def _engine_model_id(model: Any) -> str:
+    """The id the row's engine serves, from its backend. A row whose engine module is not
+    installed (a loaded model keeps running when its module is removed) falls back to its
+    served name, which is what a template module serves: the request path never fails on
+    the registry."""
+    try:
+        engine_id: str = backend_registry.get(getattr(model, "backend", None)).engine_model_id(
+            model
+        )
+    except backend_registry.UnknownBackendError:
+        served: str = model.served_model_name
+        return served
+    return engine_id
+
+
+def _supports_request_priority(model: Any) -> bool:
+    """Whether the backend reads a request's ``priority``. False when unknown: the hint is
+    only injected for an engine known to read it."""
+    try:
+        return bool(
+            backend_registry.get(
+                getattr(model, "backend", None)
+            ).capabilities.supports_request_priority
+        )
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _cached_reporting(model: Any) -> str:
     """The backend's cached_tokens_reporting; "usage" when unknown (fail-open)."""
     try:
@@ -1973,7 +2001,7 @@ async def _forward_body(
     )
     engine_id = _sup_engine_id(model.id) if _sup_engine_id is not None else None
     if not isinstance(engine_id, str):
-        engine_id = backend_registry.get(getattr(model, "backend", None)).engine_model_id(model)
+        engine_id = _engine_model_id(model)
     # #286: the replica-affinity key comes from the body as the client sent it,
     # before anything below may re-serialise it. Pure and read-only, but it is
     # still on the hot path: a failure means "no key", never a failed request.
@@ -2509,13 +2537,7 @@ async def _forward_body(
     # hint nothing reads, and refusing to imply a capability the engine does not
     # have. The warden's OWN admission scheduler above still orders by priority
     # for every backend; only the engine-side hint is backend-dependent.
-    if (
-        token.priority
-        and "priority" not in body_json
-        and backend_registry.get(
-            getattr(model, "backend", None)
-        ).capabilities.supports_request_priority
-    ):
+    if token.priority and "priority" not in body_json and _supports_request_priority(model):
         body_json["priority"] = -token.priority
         body = json.dumps(body_json).encode()
 

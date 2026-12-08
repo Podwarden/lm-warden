@@ -26,6 +26,7 @@ extension AppEnvironment {
         processInfo: ProcessInfo = .processInfo,
         excludeModelsFromBackup: Bool = true,
         webuiDir: String? = nil,
+        modulesDir: String? = nil,
         schedule: @escaping (TimeInterval, @escaping () -> Void) -> Void = AppEnvironment.mainQueueSchedule
     ) -> AppEnvironment {
         AppEnvironment(
@@ -46,7 +47,8 @@ extension AppEnvironment {
                     schedule: schedule
                 )
             },
-            webuiDir: webuiDir
+            webuiDir: webuiDir,
+            modulesDir: modulesDir
         )
     }
 

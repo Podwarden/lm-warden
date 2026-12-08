@@ -462,6 +462,146 @@ async def load_progress(
     raise note_failure(f"load progress of {model_id}: {reason}")
 
 
+# ---- the restart's orphan reap (lmw/src/engine/reaper.rs) ----------------------
+#
+# ``POST models/<id>/reap-orphans`` ``{"doomed_pids": [int]}`` answers ``{"killed":
+# [int], "declined": [str], "released": bool}``: lmw finds the GPU compute processes
+# left by the model's earlier runs (its engine table plus ``doomed_pids``), SIGKILLs
+# the ones provably its own and waits for their VRAM. lmw bounds the whole call at
+# 45 s (the wait for release included); the client waits longer, so it never gives
+# up and reloads while lmw is still killing.
+
+REAP_TIMEOUT_S = 60.0
+
+
+@dataclass(frozen=True)
+class ReapAnswer:
+    """What ``reap-orphans`` did: the pids killed, one ``"pid <pid>: <reason>"`` per
+    GPU process left alone, and whether no reapable holder was left."""
+
+    killed: list[int]
+    declined: list[str]
+    released: bool
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _reap_answer(answer: RawAnswer, model_id: str) -> ReapAnswer:
+    body = answer.body
+    if answer.status == 200 and isinstance(body, dict):
+        killed, declined, released = body.get("killed"), body.get("declined"), body.get("released")
+        if (
+            isinstance(killed, list)
+            and all(_is_int(p) for p in killed)
+            and isinstance(declined, list)
+            and all(isinstance(d, str) for d in declined)
+            and isinstance(released, bool)
+        ):
+            return ReapAnswer(killed=killed, declined=declined, released=released)
+    reason = "bad response" if answer.status == 200 else f"HTTP {answer.status}"
+    raise note_failure(f"reap orphans of {model_id}: {reason}")
+
+
+async def reap_orphans(
+    model_id: str,
+    doomed_pids: list[int | None],
+    *,
+    timeout: float = REAP_TIMEOUT_S,  # noqa: ASYNC109
+) -> ReapAnswer:
+    """``POST models/<id>/reap-orphans`` with ``doomed_pids`` (``None``s dropped).
+    Raises ``Unavailable`` on any failure (transport, a non-200, a bad body)."""
+    from urllib.parse import quote
+
+    body = {"doomed_pids": [p for p in doomed_pids if p is not None]}
+    answer = await post(f"models/{quote(model_id, safe='')}/reap-orphans", body, timeout=timeout)
+    return _reap_answer(answer, model_id)
+
+
+# ---- the watchdog's health watch and restart budget (slice 1 MR5b) ----------------------
+#
+# Behind lmw the watchdog's probe, failure streaks and crash-loop budget live in lmw;
+# Python keeps the tick, the row selection, the evidence, the restarts, every DB write
+# and every log line, written from these answers. lmw bounds the probe at 5.0 s, so the
+# health-watch call waits longer than that.
+
+HEALTH_WATCH_TIMEOUT_S = 10.0
+
+
+@dataclass(frozen=True)
+class HealthWatch:
+    """The answer of ``health-watch``. ``probed`` false: lmw has no entry for the model
+    (the other fields are then unset)."""
+
+    probed: bool
+    healthy: bool = False
+    detail: str = ""
+    fails: int = 0
+    due: bool = False
+    recovered: bool = False
+
+
+def _health_watch_answer(answer: RawAnswer, model_id: str) -> HealthWatch:
+    body = answer.body
+    if answer.status == 200 and isinstance(body, dict):
+        probed = body.get("probed")
+        if probed is False:
+            return HealthWatch(probed=False)
+        healthy, detail = body.get("healthy"), body.get("detail")
+        fails, due, recovered = body.get("fails"), body.get("due"), body.get("recovered")
+        if (
+            probed is True
+            and isinstance(healthy, bool)
+            and isinstance(detail, str)
+            and isinstance(fails, int)
+            and not isinstance(fails, bool)
+            and isinstance(due, bool)
+            and isinstance(recovered, bool)
+        ):
+            return HealthWatch(True, healthy, detail, fails, due, recovered)
+    reason = "bad response" if answer.status == 200 else f"HTTP {answer.status}"
+    raise note_failure(f"health watch of {model_id}: {reason}")
+
+
+async def health_watch(model_id: str, health_path: str, failure_threshold: int) -> HealthWatch:
+    """``POST models/<id>/health-watch``: lmw probes the engine, updates the model's
+    failure streak and answers it. Raises ``Unavailable`` on any failure."""
+    from urllib.parse import quote
+
+    body = {"health_path": health_path, "failure_threshold": failure_threshold}
+    answer = await post(
+        f"models/{quote(model_id, safe='')}/health-watch", body, timeout=HEALTH_WATCH_TIMEOUT_S
+    )
+    return _health_watch_answer(answer, model_id)
+
+
+async def charge_restart_budget(model_id: str, max_restarts: int, window_s: float) -> bool:
+    """``POST models/<id>/restart-budget``: charge one restart to the model's crash-loop
+    budget; whether it was allowed. Raises ``Unavailable`` on any failure (an unreachable
+    lmw must never read as an exhausted budget)."""
+    from urllib.parse import quote
+
+    body = {"max_restarts": max_restarts, "window_s": window_s}
+    answer = await post(f"models/{quote(model_id, safe='')}/restart-budget", body)
+    if answer.status == 200 and isinstance(answer.body, dict):
+        allowed = answer.body.get("allowed")
+        if isinstance(allowed, bool):
+            return allowed
+    reason = "bad response" if answer.status == 200 else f"HTTP {answer.status}"
+    raise note_failure(f"restart budget of {model_id}: {reason}")
+
+
+async def retain_watch(model_ids: list[str]) -> None:
+    """``POST watchdog/retain``: lmw drops the streaks of every model not listed.
+    Raises ``Unavailable`` on any failure."""
+    answer = await post("watchdog/retain", {"model_ids": model_ids})
+    if answer.status == 200 and isinstance(answer.body, dict):
+        return
+    reason = "bad response" if answer.status == 200 else f"HTTP {answer.status}"
+    raise note_failure(f"watchdog retain: {reason}")
+
+
 # At import: the readers that use this module (gpu, gpu_nvml, system_info,
 # apple.memory) are imported by app.main before anything spawns a child.
 take_env()

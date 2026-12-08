@@ -17,6 +17,7 @@
 //! | `POST {PREFIX}/models/{id}/load-end` | `{"generation"}` | `{}` | |
 //! | `GET {PREFIX}/load-progress` | — | `[raw snapshot, ...]` | |
 //! | `GET {PREFIX}/load-progress/{id}` | — | raw snapshot | `404 {"detail": "no active load"}` |
+//! | `POST {PREFIX}/models/{id}/reap-orphans` | `{"doomed_pids": [int or null]}` | `{"killed": [int], "declined": [str], "released": bool}` | |
 //! | `GET {PREFIX}/models` | — | `{"models": {id: {run_id, port, host, state, generation, meta, pid}}, "generations", "claims", "gpus": {idx: id}}` | |
 //!
 //! The load's claim: `weights_bytes` null, zero or negative is a size that could not be
@@ -55,9 +56,26 @@
 //! (`layout` and `vitals.gpu_mem_total_mib` null) plus the load's `generation` and the
 //! tracker's `dp_size`, for the Python routes that fill the two.
 //!
+//! `reap-orphans` is the watchdog restart's orphan reap ([`crate::engine::reaper`]): the
+//! model's sessions are its runs in the engine table running or exited in the last 900 s
+//! (the newest 8), every running run, and `doomed_pids` (the pids the caller sampled
+//! before its force-unload; `null`, values at or below 1 and numbers that are no pid are
+//! dropped; absent is `[]`). A process that is pid 0 or 1, `lmw` itself or in `lmw`'s own
+//! session is always declined.
+//! `declined` is `"pid <pid>: <reason>"` per GPU process left alone, `released` false only
+//! when something was killed and a holder of ours was still there after 30 s. It runs in
+//! a task of its own (a caller that goes away does not stop a kill half-way), its /proc
+//! reads and kills on the blocking pool. Its apps reads, its classification and its wait
+//! for release are bounded at 45 s (a single /proc read or kill in flight is not cut
+//! off); the Python client gives up at 60 s. A live run of the model other than the one the
+//! model table holds (an unload that gave up on it: it did not exit after SIGKILL) is
+//! logged and declined as `"pid <pid>: model's run <pid> did not exit; its workers are
+//! left alone"`, never killed.
+//!
 //! Errors as on the engine routes: a body or query that does not parse `422
 //! {"detail": "<what>"}`, another method `405`.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -77,7 +95,8 @@ use crate::engine::api::{
     only, parse_body, parse_spawn, parse_timeout, spawn_error, unprocessable,
 };
 use crate::engine::load::runner::{OutcomeKind, RunnerSpec};
-use crate::engine::table::Caller;
+use crate::engine::reaper::{reap_orphans, AppsSource, Host, Timing};
+use crate::engine::table::{Caller, EngineTable};
 use crate::internal::{detail, json_response, PREFIX};
 
 #[derive(Deserialize)]
@@ -155,6 +174,12 @@ struct StateBody {
 #[derive(Deserialize)]
 struct LoadEndBody {
     generation: u64,
+}
+
+#[derive(Deserialize)]
+struct ReapBody {
+    #[serde(default)]
+    doomed_pids: Vec<Option<i64>>,
 }
 
 #[derive(Deserialize)]
@@ -328,6 +353,67 @@ pub fn router(models: ModelTable) -> Router {
         .route(&format!("{PREFIX}/models/{{id}}/load-end"), load_end)
         .route(&format!("{PREFIX}/load-progress"), progress_all)
         .route(&format!("{PREFIX}/load-progress/{{id}}"), progress)
+}
+
+/// `POST {PREFIX}/models/{id}/reap-orphans` over `table`'s runs, the GPU compute apps
+/// from `apps` and the processes of `host`, for [`crate::internal::internal_router`] to
+/// merge behind its auth layer.
+pub fn reap_router(
+    models: ModelTable,
+    table: EngineTable,
+    apps: Arc<dyn AppsSource>,
+    host: Arc<Host>,
+) -> Router {
+    let reap = only(
+        MethodFilter::POST,
+        "POST",
+        move |Path(id): Path<String>, body: Bytes| {
+            let (models, table) = (models.clone(), table.clone());
+            let (apps, host) = (Arc::clone(&apps), Arc::clone(&host));
+            async move { reap_route(models, table, apps, host, id, &body).await }
+        },
+    );
+    Router::new().route(&format!("{PREFIX}/models/{{id}}/reap-orphans"), reap)
+}
+
+async fn reap_route(
+    models: ModelTable,
+    table: EngineTable,
+    apps: Arc<dyn AppsSource>,
+    host: Arc<Host>,
+    id: String,
+    body: &[u8],
+) -> Response {
+    let doomed: Vec<i32> = match parse_body::<ReapBody>(body) {
+        Ok(b) => b
+            .doomed_pids
+            .into_iter()
+            .flatten()
+            .filter_map(|p| i32::try_from(p).ok())
+            .filter(|p| *p > 1)
+            .collect(),
+        Err(resp) => return resp,
+    };
+    let task = tokio::spawn(async move {
+        let held = models.run_id_of(&id);
+        reap_orphans(
+            &table,
+            &id,
+            held.as_deref(),
+            &doomed,
+            &*apps,
+            host,
+            Timing::ROUTE,
+        )
+        .await
+    });
+    match task.await {
+        Ok(answer) => json_response(StatusCode::OK, &answer),
+        Err(_) => {
+            eprintln!("lmw: a reap's task ended without an answer");
+            detail(StatusCode::INTERNAL_SERVER_ERROR, "reap failed")
+        }
+    }
 }
 
 fn ok(v: Value) -> Response {

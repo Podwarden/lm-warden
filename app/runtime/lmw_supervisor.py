@@ -54,6 +54,7 @@ from app.runtime.supervisor import (
     ModelState,
     Supervisor,
     UnloadRefused,
+    require_installed_engine,
     wait_for_health,
 )
 from app.runtime.unified_admission import (
@@ -439,6 +440,8 @@ class LmwSupervisor(Supervisor):
         async with self._lock:
             if model.id in self._handles:
                 raise RuntimeError(f"model {model.id} already running")
+            # Before any claim.
+            require_installed_engine(model, getattr(self.settings, "engine_driver", "local"))
             engine_image = self._check_pins(model)
             await self._ensure_admission()
             label = getattr(model, "served_model_name", None)

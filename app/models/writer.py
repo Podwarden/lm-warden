@@ -39,6 +39,7 @@ principal, so they cannot call this function at all: ``SYSTEM`` raises.
 ``tests/unit/models/test_single_row_writer.py`` pins both halves.
 """
 
+import asyncio
 from collections.abc import Mapping
 from dataclasses import asdict
 from typing import Any
@@ -218,6 +219,12 @@ def _coerce_backend_wire(v: Any) -> str | None:
         return None
     if isinstance(v, str) and v and registry.is_known(v):
         return v
+    if (
+        isinstance(v, str)
+        and registry.modules_unavailable()
+        and v not in registry.BUILTIN_BACKEND_NAMES
+    ):
+        raise ModelChangeRefused(status_code=503, detail=registry.MODULES_UNAVAILABLE_REASON)
     raise ModelChangeRefused(
         status_code=400,
         detail=(f"backend must be null or one of {list(registry.available())} " f"(got {v!r})"),
@@ -279,6 +286,29 @@ def _validation_detail(exc: ValidationError) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 
+async def _check_engine_settings(spec: ModelSpec) -> None:
+    """422 with the module's own errors when it refuses ``spec.engine_settings``; 503 when
+    lmw cannot be asked (never store settings that were not checked). A built-in engine has
+    none (``ModelSpec`` already refused any)."""
+    from app.runtime.backends import registry
+
+    name = spec.backend or registry.DEFAULT_BACKEND
+    if registry.is_builtin(name):
+        return
+    try:
+        await asyncio.to_thread(registry.validate_engine_settings, name, spec.engine_settings or {})
+    except registry.EngineSettingsError as e:
+        raise ModelChangeRefused(
+            status_code=422,
+            detail={"message": "invalid engine_settings", "errors": e.errors},
+        ) from e
+    except registry.ModulesUnavailable as e:
+        raise ModelChangeRefused(
+            status_code=503,
+            detail=f"engine_settings cannot be checked now: {e}",
+        ) from e
+
+
 async def _check_model_change(
     db: aiosqlite.Connection,
     *,
@@ -329,6 +359,16 @@ async def _check_model_change(
 
     # 4. wire coercion
     coerced = _coerce_wire(changes) if from_untyped_body else dict(changes)
+    # A move to a built-in engine that does not mention engine_settings drops the module's
+    # settings: a built-in takes none, and they would otherwise block the move.
+    from app.runtime.backends import registry as _registry
+
+    if (
+        "backend" in coerced
+        and "engine_settings" not in coerced
+        and _registry.is_builtin(coerced["backend"])
+    ):
+        coerced["engine_settings"] = None
 
     # 5. merge and validate
     base: dict[str, Any] = {}
@@ -347,6 +387,14 @@ async def _check_model_change(
         )
     except ValidationError as exc:
         raise ModelChangeRefused(status_code=422, detail=_validation_detail(exc)) from exc
+
+    # An engine module checks its own settings: lmw does, so a write never stores values the
+    # module would refuse. Only when the write names the settings or the engine, so a module
+    # version that changed under stored settings does not block an unrelated edit. (A row
+    # whose module is uninstalled is still refused by ModelSpec's backend check: unknown
+    # engine.)
+    if "engine_settings" in coerced or "backend" in coerced:
+        await _check_engine_settings(spec)
 
     # A docker-driver engine is a sibling container: it cannot reach the KV store
     # daemon, so turning kv_store on there is refused up front (the load refuses too).

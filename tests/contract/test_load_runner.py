@@ -173,6 +173,15 @@ def wait_progress(
     return snap
 
 
+# Read from the clock on every request, so two reads never match exactly.
+LIVE_KEYS = ("elapsed_s", "stalled_for_s", "steps", "vitals")
+
+
+def settled(snap: dict[str, Any]) -> dict[str, Any]:
+    """``snap`` without the fields that change from one read to the next."""
+    return {k: v for k, v in snap.items() if k not in LIVE_KEYS}
+
+
 def list_and_one_agree(engines: Engines, m: FakeModel) -> None:
     """The list route's entry for ``m`` and the per-model route answer the same snapshot
     (statuses and shape), read between two list reads that agree with each other."""
@@ -183,14 +192,12 @@ def list_and_one_agree(engines: Engines, m: FakeModel) -> None:
         after = [s for s in progress_list(engines) if s["model_id"] == m.id]
         if len(before) != 1 or len(after) != 1 or one is None:
             return False
-        if statuses(before[0]) != statuses(after[0]):
-            return False  # a watcher tick landed in between: read again
+        if statuses(before[0]) != statuses(after[0]) or settled(before[0]) != settled(after[0]):
+            return False  # a watcher tick landed in between (it can move give_up_at): read again
         check_shape(before[0], m)
         check_shape(one, m)
         assert statuses(one) == statuses(before[0]), (one, before[0])
-        assert {k: v for k, v in one.items() if k not in ("elapsed_s", "steps", "vitals")} == {
-            k: v for k, v in before[0].items() if k not in ("elapsed_s", "steps", "vitals")
-        }, (one, before[0])
+        assert settled(one) == settled(before[0]), (one, before[0])
         return True
 
     _wait(agreed, "the list and per-model progress routes to agree", 15.0)

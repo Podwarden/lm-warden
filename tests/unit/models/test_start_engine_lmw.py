@@ -452,6 +452,8 @@ async def test_give_up_of_a_superseded_load_writes_nothing(fake, settings):
     sup = _sup(settings)
     task = await _start(settings, sup, model)
     await _loaded(fake)
+    # The fake registers the load before its answer reaches the supervisor's mirror.
+    await _until("the mirror has the load", lambda: "m1" in sup._generation)
     sup._generation["m1"] += 1
     fake.set_outcome("m1", "gave_up", reason="no progress for 20 min")
     await asyncio.wait_for(task, 5)

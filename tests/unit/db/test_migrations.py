@@ -103,7 +103,8 @@ async def test_migrations_idempotent(tmp_data_dir):
         # + 0071 (prompt shaping opt-outs and the shape record, #363).
         # + 0072 (the identity columns, toolset table and session index take the kvsig name).
         # + 0073 (the key holder's own reasoning budget and level).
-        assert count == 72
+        # + 0074 (models.engine_settings: the engine module's own settings).
+        assert count == 73
 
 
 async def test_migrations_create_all_v2_tables(tmp_data_dir):

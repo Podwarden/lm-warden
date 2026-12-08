@@ -19,7 +19,7 @@ use std::fmt;
 use std::future::Future;
 use std::io::{self, Read};
 use std::net::{Ipv4Addr, SocketAddr};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use axum::body::Body;
 use axum::extract::Request;
@@ -38,6 +38,7 @@ use crate::engine::table::EngineTable;
 use crate::gpu::nvml::{NvmlSource, SystemNvml};
 use crate::gpu::run::{Runner, TokioRunner};
 use crate::gpu::GpuProbe;
+use crate::modules::registry::Registry;
 use crate::sysinfo::{collect_gpus, collect_system_info, SysSources};
 
 /// The internal API's base URL, `http://127.0.0.1:<port>`, in the child's environment.
@@ -128,6 +129,10 @@ pub struct InternalState<R: Runner = TokioRunner, N: NvmlSource = SystemNvml> {
     pub engines: EngineTable,
     /// The model table over `engines` ([`crate::engine::supervisor::models`]).
     pub models: ModelTable,
+    /// The watchdog's failure streaks and restart budget ([`crate::engine::watch`]).
+    pub watch: crate::engine::watch::Watch,
+    /// The engine modules found at start; `rescan` replaces the inner value.
+    pub modules: Arc<RwLock<Registry>>,
 }
 
 /// The child's extra environment: [`CHILD_ENV`], the internal API's URL and the secret.
@@ -139,8 +144,8 @@ pub fn child_env(addr: SocketAddr, secret: &Secret) -> Vec<(&'static str, String
     env
 }
 
-/// The seven `GET` calls and the four engine calls ([`crate::engine::api`]), behind the
-/// secret.
+/// The seven `GET` calls, the engine calls ([`crate::engine::api`]) and the module calls
+/// ([`crate::modules::api`]), behind the secret.
 pub fn internal_router<R: Runner, N: NvmlSource>(state: Arc<InternalState<R, N>>) -> Router {
     let auth = Arc::clone(&state);
     Router::new()
@@ -179,6 +184,17 @@ pub fn internal_router<R: Runner, N: NvmlSource>(state: Arc<InternalState<R, N>>
         )
         .merge(crate::engine::api::router(state.engines.clone()))
         .merge(crate::engine::supervisor::api::router(state.models.clone()))
+        .merge(crate::modules::api::router(state.modules.clone()))
+        .merge(crate::engine::supervisor::api::reap_router(
+            state.models.clone(),
+            state.engines.clone(),
+            Arc::clone(&state.probe) as Arc<dyn crate::engine::reaper::AppsSource>,
+            Arc::new(crate::engine::reaper::Host::system()),
+        ))
+        .merge(crate::engine::watch_api::router(
+            state.models.clone(),
+            state.watch.clone(),
+        ))
         .fallback(|| async { detail(StatusCode::NOT_FOUND, "not found") })
         // In front of everything, the fallback and the 405s included: without the secret
         // nothing about the API is told.
@@ -322,12 +338,15 @@ mod tests {
             FakeNvml::from_case(&json!({"nvml": null})),
         );
         let engines = EngineTable::new();
+        let models = ModelTable::new(engines.clone());
         Arc::new(InternalState {
             probe: Arc::new(probe),
             sys: SysSources::default(),
             secret: Secret::from_hex_for_tests(HEX),
             engines: engines.clone(),
-            models: ModelTable::new(engines),
+            watch: crate::engine::watch::Watch::new(Arc::clone(models.clock())),
+            models,
+            modules: Arc::default(),
         })
     }
 
@@ -422,6 +441,33 @@ mod tests {
         assert!(!s.matches(Some(&hv(&format!("Bearer {}", &HEX[..63])))));
         assert!(!s.matches(Some(&hv(&format!("bearer {HEX}")))));
         assert!(!s.matches(Some(&hv(HEX))));
+    }
+
+    #[tokio::test]
+    async fn module_routes_are_behind_the_secret() {
+        let addr = serve_fake().await;
+        let bearer = format!("Bearer {HEX}");
+        for (method, path) in [
+            (Method::GET, "/modules"),
+            (Method::POST, "/modules/rescan"),
+            (Method::POST, "/modules/x/plan"),
+            (Method::POST, "/modules/x/validate-settings"),
+        ] {
+            let uri = format!("{PREFIX}{path}");
+            let (status, _) = call(addr, method.clone(), &uri, None).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
+            let (status, _) = call(addr, method, &uri, Some(&bearer)).await;
+            assert_ne!(status, StatusCode::UNAUTHORIZED, "{path}");
+        }
+        let (status, body) = call(
+            addr,
+            Method::GET,
+            &format!("{PREFIX}/modules"),
+            Some(&bearer),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains("\"valid\":[]"), "{body}");
     }
 
     #[tokio::test]
@@ -1045,8 +1091,29 @@ mod tests {
                 format!("{PREFIX}/models/m/load-end"),
                 r#"{"generation":1}"#,
             ),
+            (
+                Method::POST,
+                format!("{PREFIX}/models/m/reap-orphans"),
+                r#"{"doomed_pids":[1]}"#,
+            ),
             (Method::GET, format!("{PREFIX}/load-progress"), ""),
             (Method::GET, format!("{PREFIX}/load-progress/m"), ""),
+            (
+                Method::POST,
+                format!("{PREFIX}/models/m/health-watch"),
+                r#"{"health_path":"/health","failure_threshold":3}"#,
+            ),
+            (
+                Method::POST,
+                format!("{PREFIX}/models/m/restart-budget"),
+                r#"{"max_restarts":3,"window_s":3600.0}"#,
+            ),
+            (
+                Method::POST,
+                format!("{PREFIX}/watchdog/retain"),
+                r#"{"model_ids":[]}"#,
+            ),
+            (Method::GET, format!("{PREFIX}/watchdog"), ""),
         ] {
             for auth in [None, Some("Bearer x")] {
                 let (status, text) = call_with(addr, method.clone(), &path, auth, body).await;
@@ -1064,6 +1131,99 @@ mod tests {
         let (status, v) = get(addr, &format!("{PREFIX}/load-progress")).await;
         assert_eq!((status, v), (StatusCode::OK, json!([])));
         stop_all(&state).await;
+    }
+
+    // ---- the orphan reap ---------------------------------------------------------
+
+    /// A served internal API whose NVML reading lists `apps` (`(pid, MiB)`).
+    async fn serve_with_apps(
+        apps: &[(u32, u64)],
+    ) -> (SocketAddr, Arc<InternalState<FakeRunner, FakeNvml>>) {
+        let apps: Vec<Value> = apps
+            .iter()
+            .map(|(pid, mib)| {
+                json!({"pid": pid, "gpu_uuid": "GPU-1", "process_name": "x", "memory_mib": mib})
+            })
+            .collect();
+        let nvml = json!({"nvml": {
+            "driver_version": "550", "cuda_version": "12.4", "gpus": [], "topology": null,
+            "apps": apps,
+        }});
+        let probe = GpuProbe::new(
+            Profile::Linux,
+            ProbeMode::Auto,
+            FakeRunner::new([]),
+            FakeNvml::from_case(&nvml),
+        );
+        let engines = EngineTable::new();
+        let models = ModelTable::new(engines.clone());
+        let state = Arc::new(InternalState {
+            probe: Arc::new(probe),
+            sys: SysSources::default(),
+            secret: Secret::from_hex_for_tests(HEX),
+            engines: engines.clone(),
+            watch: crate::engine::watch::Watch::new(Arc::clone(models.clock())),
+            models,
+            modules: Arc::default(),
+        });
+        let (addr, _) = serve_internal(internal_router(Arc::clone(&state)))
+            .await
+            .unwrap();
+        (addr, state)
+    }
+
+    #[tokio::test]
+    async fn reap_route_with_no_gpu_apps_kills_nothing_and_is_released() {
+        let (addr, _state) = serve_state().await;
+        let path = format!("{PREFIX}/models/m/reap-orphans");
+        for body in [r#"{"doomed_pids":[800137, null, 0, 1, -5]}"#, "{}"] {
+            let (status, v) = post(addr, &path, body).await;
+            assert_eq!(
+                (status, v),
+                (
+                    StatusCode::OK,
+                    json!({"killed": [], "declined": [], "released": true})
+                )
+            );
+        }
+        let (status, _) = post(addr, &path, r#"{"doomed_pids":"x"}"#).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        let (status, _) = call(addr, Method::GET, &path, Some(&bearer())).await;
+        assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+    }
+
+    #[tokio::test]
+    async fn reap_route_declines_a_process_in_a_foreign_session() {
+        // A plain child of the test is in the test's session (lmw's own), which no run
+        // started and which is never reaped.
+        let mut child = std::process::Command::new("sleep")
+            .arg("600")
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let (addr, _state) = serve_with_apps(&[(pid, 4000)]).await;
+        let (status, v) = post(
+            addr,
+            &format!("{PREFIX}/models/m/reap-orphans"),
+            &format!(r#"{{"doomed_pids":[{pid}]}}"#),
+        )
+        .await;
+        let alive = child.try_wait().unwrap().is_none();
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(status, StatusCode::OK, "{v}");
+        assert!(alive, "a process outside our sessions was killed");
+        assert_eq!(v["killed"], json!([]));
+        assert_eq!(v["released"], json!(true));
+        let declined = v["declined"][0].as_str().unwrap();
+        assert!(
+            declined.starts_with(&format!("pid {pid}: session ")),
+            "{declined}"
+        );
+        assert!(declined.contains(" is lmw's own; 4000 MiB; "), "{declined}");
+        // The command line comes from /proc, which only Linux has.
+        #[cfg(target_os = "linux")]
+        assert!(declined.contains("; sleep 600 "), "{declined}");
     }
 
     // ---- docker runs -------------------------------------------------------------
@@ -1093,12 +1253,15 @@ mod tests {
             FakeNvml::from_case(&json!({"nvml": null})),
         );
         let engines = EngineTable::with_docker(docker_settings(host));
+        let models = ModelTable::new(engines.clone());
         let state = Arc::new(InternalState {
             probe: Arc::new(probe),
             sys: SysSources::default(),
             secret: Secret::from_hex_for_tests(HEX),
             engines: engines.clone(),
-            models: ModelTable::new(engines),
+            watch: crate::engine::watch::Watch::new(Arc::clone(models.clock())),
+            models,
+            modules: Arc::default(),
         });
         let (addr, _) = serve_internal(internal_router(Arc::clone(&state)))
             .await

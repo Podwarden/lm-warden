@@ -22,6 +22,11 @@ pub struct Config {
     /// `VW_GPU_PROBE` from the environment; `env_overrides::apply_gpu_probe_override` lays
     /// the value saved through the API over it once the database is migrated.
     pub gpu_probe_mode: ProbeMode,
+    /// `VW_MODULES_BUNDLED_DIR`: engine modules shipped with lmw; always trusted.
+    pub modules_bundled_dir: PathBuf,
+    /// `VW_MODULES_ALLOW_UNSIGNED`: true only for exactly `1`; lets modules in
+    /// `<data_dir>/modules` load.
+    pub modules_allow_unsigned: bool,
 }
 
 /// The deployment profile, as `app/platform_profile.resolve_profile` reads it.
@@ -173,6 +178,12 @@ impl Config {
         };
         let gpu_probe_mode = ProbeMode::parse(&get("VW_GPU_PROBE").unwrap_or_default());
 
+        let modules_bundled_dir = absolute(
+            "VW_MODULES_BUNDLED_DIR",
+            get("VW_MODULES_BUNDLED_DIR").unwrap_or_else(|| "/usr/share/lm-warden/modules".into()),
+        )?;
+        let modules_allow_unsigned = get("VW_MODULES_ALLOW_UNSIGNED").as_deref() == Some("1");
+
         Ok(Config {
             listen,
             data_dir,
@@ -183,6 +194,8 @@ impl Config {
             child_ready_timeout,
             profile,
             gpu_probe_mode,
+            modules_bundled_dir,
+            modules_allow_unsigned,
         })
     }
 }
@@ -211,6 +224,23 @@ mod tests {
         assert_eq!(c.child_port, 0);
         assert_eq!(c.child_ready_timeout, None);
         assert_eq!(c.gpu_probe_mode, ProbeMode::Auto);
+        assert_eq!(
+            c.modules_bundled_dir,
+            PathBuf::from("/usr/share/lm-warden/modules")
+        );
+        assert!(!c.modules_allow_unsigned);
+    }
+
+    #[test]
+    fn modules_env() {
+        let c = Config::from_env(env(&[("VW_MODULES_BUNDLED_DIR", "/opt/m")])).unwrap();
+        assert_eq!(c.modules_bundled_dir, PathBuf::from("/opt/m"));
+        for (v, want) in [("1", true), ("true", false), ("0", false), (" 1", false)] {
+            let c = Config::from_env(env(&[("VW_MODULES_ALLOW_UNSIGNED", v)])).unwrap();
+            assert_eq!(c.modules_allow_unsigned, want, "{v:?}");
+        }
+        let e = Config::from_env(env(&[("VW_MODULES_BUNDLED_DIR", "m")])).unwrap_err();
+        assert_eq!(e, ConfigError::RelativePath("VW_MODULES_BUNDLED_DIR"));
     }
 
     #[test]

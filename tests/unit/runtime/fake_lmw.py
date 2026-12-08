@@ -89,6 +89,13 @@ class FakeLmw:
     )
     progress: dict[str, dict[str, Any]] = field(default_factory=dict)
     progress_answer: Any = None
+    # The watchdog's health watch and restart budget (slice 1 MR5b): scripted answers,
+    # consumed in order per model (the last one repeats). An entry is a dict (200 JSON),
+    # an int (that status) or an exception the transport raises.
+    health_watch_answers: dict[str, list[Any]] = field(default_factory=dict)
+    restart_budget_answers: dict[str, list[Any]] = field(default_factory=dict)
+    # Set: every watchdog route answers this instead (an httpx.Response or an exception).
+    watchdog_answer: Any = None
     _runs: int = 0
     _ops: asyncio.Lock | None = None
     _waiters: list[asyncio.Event] = field(default_factory=list)
@@ -239,6 +246,12 @@ class FakeLmw:
             if snap is None:
                 return httpx.Response(404, json={"detail": "no active load"})
             return httpx.Response(200, json=snap)
+        if (path == "watchdog" and req.method == "GET") or (
+            path == "watchdog/retain" and req.method == "POST"
+        ):
+            return self._canned(self.watchdog_answer) or httpx.Response(
+                200, json={"streaks": {}, "restarts": {}} if req.method == "GET" else {}
+            )
         if path == "models" and req.method == "GET":
             return self._canned(self.snapshot_answer) or httpx.Response(200, json=self.snapshot())
         if len(parts) == 3 and parts[0] == "models":
@@ -253,6 +266,10 @@ class FakeLmw:
                 if self.claims.get(mid) == body["holder"]:
                     del self.claims[mid]
                 return httpx.Response(200, json={})
+            if verb == "health-watch" and req.method == "POST":
+                return self._scripted(self.health_watch_answers, mid, {"probed": False})
+            if verb == "restart-budget" and req.method == "POST":
+                return self._scripted(self.restart_budget_answers, mid, {"allowed": True})
             if verb == "load":
                 return self._load(mid, body)
             if verb == "state":
@@ -269,6 +286,22 @@ class FakeLmw:
                 self._close(mid, int(body["generation"]))
                 return httpx.Response(200, json={})
         return httpx.Response(404, json={"detail": "not found"})
+
+    def _scripted(
+        self, scripts: dict[str, list[Any]], mid: str, default: dict[str, Any]
+    ) -> httpx.Response:
+        canned = self._canned(self.watchdog_answer)
+        if canned is not None:
+            return canned
+        queue = scripts.get(mid)
+        if not queue:
+            return httpx.Response(200, json=default)
+        answer = queue.pop(0) if len(queue) > 1 else queue[0]
+        if isinstance(answer, BaseException):
+            raise answer
+        if isinstance(answer, int):
+            return httpx.Response(answer, json={"detail": "scripted"})
+        return httpx.Response(200, json=answer)
 
     def _lock(self) -> asyncio.Lock:
         self._ops = self._ops or asyncio.Lock()

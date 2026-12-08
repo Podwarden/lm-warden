@@ -628,6 +628,10 @@ RUN cd / && lmw --version && lmw-migrate --sqlite-info >/dev/null \
  && test -f /app/webui/index.html
 
 COPY app /app/app
+# The engine manifests lmw reads at start-up (VW_MODULES_BUNDLED_DIR's default).
+# vLLM and llama.cpp only: MLX is Apple silicon only, so the image would list it as invalid.
+COPY modules/bundled/vllm/ /usr/share/lm-warden/modules/vllm/
+COPY modules/bundled/llamacpp/ /usr/share/lm-warden/modules/llamacpp/
 # The changelog (changelog.md here, CHANGELOG.md in the public tree): an
 # image built from source without VW_BUILD_VERSION takes its release from the
 # changelog's newest heading (app/updates/version.py).

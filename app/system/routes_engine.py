@@ -320,4 +320,8 @@ async def get_backends(request: Request, _user: str = Depends(require_jwt)) -> d
         "driver": "docker" if supports_image else "subprocess",
         "engine_version": _VLLM_VERSION,
         "backends": backends,
+        # Engine manifests lmw refused to load: {dir, id, code, reason} each.
+        "invalid_modules": registry.invalid_modules(),
+        # VW_MODULES_ALLOW_UNSIGNED as lmw reported it: unsigned modules are loaded.
+        "modules_allow_unsigned": registry.modules_allow_unsigned(),
     }

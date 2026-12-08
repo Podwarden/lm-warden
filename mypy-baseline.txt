@@ -118,7 +118,7 @@ app/models/pull_task.py: error: Missing type parameters for generic type "Task" 
 app/models/pull_task.py: error: Item "KernelInfo" of "ModelInfo | DatasetInfo | SpaceInfo | KernelInfo" has no attribute "siblings"  [union-attr]
     for f in info.siblings or []:
 app/models/routes_api.py: error: Unexpected keyword argument "engine_driver" for "plan" of "Backend"  [call-arg]
-    plan = backend.plan(
+    functools.partial(
 app/models/routes_api.py: error: Returning Any from function declared to return "dict[str, Any]"  [no-any-return]
     return json.loads(best[1].read_text())
 app/models/routes_api.py: error: Call to untyped function "_run_load" in typed context  [no-untyped-call]
@@ -352,15 +352,15 @@ app/runtime/supervisor.py: error: "object" has no attribute "returncode"  [attr-
 app/runtime/supervisor.py: error: "object" has no attribute "wait"  [attr-defined]
     rc = await handle.wait()
 app/runtime/supervisor.py: error: Unexpected keyword argument "engine_driver" for "plan" of "Backend"  [call-arg]
-    plan = backend.plan(
+    functools.partial(
 app/runtime/supervisor.py: error: Unexpected keyword argument "hf_cache_dir" for "plan" of "Backend"  [call-arg]
-    plan = backend.plan(
+    functools.partial(
 app/runtime/supervisor.py: error: Unexpected keyword argument "hf_token" for "plan" of "Backend"  [call-arg]
-    plan = backend.plan(
+    functools.partial(
 app/runtime/supervisor.py: error: Unexpected keyword argument "image" for "plan" of "Backend"  [call-arg]
-    plan = backend.plan(
+    functools.partial(
 app/runtime/supervisor.py: error: Unexpected keyword argument "load_max_s" for "plan" of "Backend"  [call-arg]
-    plan = backend.plan(
+    functools.partial(
 app/runtime/supervisor.py: error: Returning Any from function declared to return "str | None"  [no-any-return]
     return engine_image
 app/runtime/supervisor.py: error: Returning Any from function declared to return "str"  [no-any-return]

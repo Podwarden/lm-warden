@@ -110,6 +110,13 @@ def _backend_of(row: ModelRow) -> str:
     return row.backend or DEFAULT_BACKEND
 
 
+def engine_error_of(backend: str) -> str | None:
+    """``None`` when the engine is installed; else why the model cannot be loaded."""
+    from app.runtime.backends import registry
+
+    return registry.missing_engine_reason(backend)
+
+
 def thinking_policy_supported_for(row: ModelRow, hf_cache_dir: Path | None) -> bool | None:
     """Does the chat template branch on ``enable_thinking``?
 
@@ -142,6 +149,9 @@ def _serialise(row: ModelRow, hf_cache_dir: Path | None = None) -> dict[str, Any
         if k not in _PRIVATE_FIELDS and k not in _ENGINE_FIELDS and k not in _LAYOUT_NOTICE_FIELDS
     }
     body["backend"] = _backend_of(row)
+    # A row whose engine module is not installed stays readable, with the reason; a load of
+    # it is refused.
+    body["engine_error"] = engine_error_of(body["backend"])
     for name in _CAPABILITY_FIELDS:
         body[name] = _tristate(getattr(row, name))
     for name in _BOOL_FIELDS:

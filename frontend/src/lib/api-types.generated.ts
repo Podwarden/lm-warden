@@ -7019,6 +7019,10 @@ export interface components {
             engine_vllm_version?: string | null;
             /** Engine Image */
             engine_image?: string | null;
+            /** Engine Settings */
+            engine_settings?: {
+                [key: string]: unknown;
+            } | null;
             /** Extra Args */
             extra_args?: string[];
             /** Extra Env */
@@ -7170,6 +7174,12 @@ export interface components {
             engine: components["schemas"]["ModelEngine"] | null;
             /** Engine Vllm Version */
             engine_vllm_version: string | null;
+            /** Engine Settings */
+            engine_settings: {
+                [key: string]: unknown;
+            } | null;
+            /** Engine Error */
+            engine_error: string | null;
             /**
              * Cache Isolation
              * @enum {string}

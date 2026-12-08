@@ -1,0 +1,68 @@
+format_version = 1
+
+[module]
+id = "strata-like"
+display_name = "Strata-like"
+version = "0.1.0"
+upstream_version = "1.2.3"
+upstream_source = "https://example.invalid/strata"
+
+[compat]
+min_compute_capability = "8.0"
+lmw_min = "v2026.12.01.1"
+
+[[compat.targets]]
+accelerator = "nvidia"
+arch = "x86_64"
+
+[capabilities]
+name = "strata-like"
+display_name = "Strata-like"
+supports_tensor_parallel = true
+supports_pipeline_parallel = false
+max_gpus = 8
+openai_paths = ["/v1/chat/completions", "/v1/completions"]
+health_path = "/health"
+metrics_path = "/metrics"
+supports_request_priority = false
+supports_lora = false
+supports_vision = false
+needs_local_model_path = true
+supports_version_pin = false
+env_prefixes = ["STRATA_"]
+env_exact = []
+vram_cap_fraction = 1.0
+telemetry = "proxy_observed"
+
+[[settings]]
+name = "batch_groups"
+kind = "int"
+default = 2
+min = 1
+max = 16
+help = "Number of batch groups."
+
+[[settings]]
+name = "kv_dtype"
+kind = "enum"
+choices = ["fp16", "fp8"]
+help = "KV cache element type."
+
+[launch]
+program = "bin/strata-server"
+argv = [
+  "--model", "{model_path}",
+  "--port={port}",
+  "--host={host}",
+  { when = { setting = "batch_groups" }, items = ["--batch-groups", "{setting.batch_groups}"] },
+  { when = { setting = "kv_dtype", equals = "fp8" }, items = ["--kv-fp8"] },
+]
+
+[launch.env]
+STRATA_LOG = "info"
+
+[gpu_rule]
+product = ["tensor_parallel_size", "data_parallel_size"]
+
+[metrics]
+dialect = "none"

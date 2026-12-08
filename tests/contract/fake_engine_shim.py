@@ -22,7 +22,12 @@ load, read at every start:
 * ``healthy_after_s``: ``/health`` answers 200 from this many seconds after the start
   (with ``health_status`` 503 by default before then): listening, not yet healthy;
 * ``exit_after_s``: the engine exits with ``exit_code`` (default 1) this many seconds
-  after the start, whatever it is doing.
+  after the start, whatever it is doing;
+* ``orphan_worker``: ``{"apps_file": path, "tag": str}``: at start the engine forks a
+  worker whose argv reads ``VLLM::Worker_TP0 <tag>``, in the engine's session but its
+  own process group (a group kill of the engine misses it; only its session names the
+  engine), and appends the worker's pid to ``apps_file`` (the fake nvidia-smi's
+  ``LMW_FAKE_GPU_APPS``), so the worker is a GPU compute app. It outlives the engine.
 
 The fake runs in the shim's own process (``runpy``, no exec), so the engine pid is the
 pid the server spawned and its argv still names the shim. The test interpreter and its
@@ -63,6 +68,19 @@ if knobs.get("env_dump"):
 if "exit_code" in knobs:
     os.environ["VW_FAKE_EXIT_CODE"] = str(knobs["exit_code"])
 started = time.monotonic()
+if knobs.get("orphan_worker"):
+    import subprocess
+
+    ow = knobs["orphan_worker"]
+    w = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(3600)", "VLLM::Worker_TP0", ow["tag"]],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        process_group=0,
+    )
+    with open(ow["apps_file"], "a") as f:
+        f.write("%d\\n" % w.pid)
 
 
 def after(at_s, fn):

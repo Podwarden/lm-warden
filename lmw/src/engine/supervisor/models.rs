@@ -871,6 +871,11 @@ impl ModelTable {
         self.registry().snapshots(c.now(), c.wall())
     }
 
+    /// The engine run `id` is registered with now, if any.
+    pub fn run_id_of(&self, id: &str) -> Option<String> {
+        self.state().models.get(id).map(|e| e.run_id.clone())
+    }
+
     pub fn snapshot(&self) -> Snapshot {
         let s = self.state();
         Snapshot {

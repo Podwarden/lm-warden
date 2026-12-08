@@ -7,6 +7,50 @@ date-versioned: `vYYYY.MM.DD.N`, where `N` counts the releases made that day.
 
 ## [Unreleased]
 
+## [v2026.12.08.3] — 2026-12-08
+
+### Added
+
+- A model can run on any installed engine module, not only vLLM, llama.cpp and MLX. Behind `lmw`,
+  the app reads the installed engine modules at start; one that launches by template becomes an
+  engine you can pick for a model (`backend`), with its own `engine_settings`. `lmw` checks the
+  settings when you save them, and a save is refused (503) while it cannot be asked. A model
+  whose module is not installed stays in the list with an `engine_error` and cannot be loaded.
+  `GET /api/system/backends` lists the modules and adds `invalid_modules`, the manifests that
+  were refused. A module takes no vLLM version pin, `extra_args` or `extra_env`, and a built-in
+  engine takes no `engine_settings`. A module that has only prerelease versions is not offered.
+  Existing installs: nothing changes. The new `models.engine_settings` column (migration 0074)
+  is empty for every existing model. Without `lmw`, no template modules exist, as before.
+- **Installing an engine module** (until module signing arrives): put the module's folder at
+  `<VW_DATA_DIR>/modules/<id>/`, with its `engine.toml` and the engine program the manifest
+  names (`launch.program`, a path inside that folder), set `VW_MODULES_ALLOW_UNSIGNED=1` and
+  restart. Without that setting `lmw` lists the module as refused (code `unsigned`) and does not
+  load it. The modules shipped with LM Warden come from `VW_MODULES_BUNDLED_DIR` (default
+  `/usr/share/lm-warden/modules`); each folder there must be named after its module id, and a
+  module under the data folder never replaces a shipped one with the same id.
+  `GET /api/system/backends` adds `invalid_modules` (each refused manifest: `dir`, `id`, `code`,
+  `reason`) and `modules_allow_unsigned`. An engine module's process gets only the GPUs the model
+  was given (`CUDA_VISIBLE_DEVICES`), the model cache, the HuggingFace token, `HOME` and `PATH`,
+  set by `lmw`; a manifest cannot set them. A folder module runs only with the subprocess engine
+  driver and an image module only with the Docker driver; a load the driver cannot run is refused
+  before any GPU is taken. If `lmw` does not answer when the app starts, models on engine modules
+  show "engine modules unavailable (lmw not reachable)" and saving them is refused (503).
+  A model whose engine module is not installed cannot be edited, only deleted (or moved to a
+  built-in engine, which clears its `engine_settings`).
+
+### Changed
+
+- Behind `lmw`, when the watchdog restarts a model, the GPU processes its earlier engine left behind are
+  found and killed by `lmw` instead of the Python app, with the same rules (only processes in that
+  engine's own session that look like vLLM, never a process of another LM Warden, of `lmw` itself or
+  of the app) and the same log lines, now prefixed `lmw: `. `lmw` also trims the engine logs on its
+  own timer, every `VW_WATCHDOG_INTERVAL_S` seconds as set in the environment (a value saved in
+  Settings changes only the watchdog's health checks). `VW_ENGINE_SPAWN=python` brings back the old
+  path for this release.
+- Behind `lmw`, the watchdog's health checks and its crash-loop guard (the count of failed checks and
+  of restarts per model) run in `lmw` instead of the Python app, with the same thresholds, Settings and
+  messages. `VW_ENGINE_SPAWN=python` brings back the old path for this release.
+
 ## [v2026.12.08.2] — 2026-12-08
 
 ### Changed

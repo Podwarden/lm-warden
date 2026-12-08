@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::{watch, Notify};
@@ -110,6 +110,20 @@ pub struct SpawnRequest {
     pub env: BTreeMap<String, String>,
     pub log_dir: PathBuf,
     pub log_max_bytes: i64,
+}
+
+/// One run of the table as the orphan reaper sees it ([`EngineTable::run_pids`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunPid {
+    pub run_id: String,
+    pub model_id: String,
+    /// The process's pid (a local run is its session's leader, so this is the session id
+    /// its workers keep), or a docker run's host pid.
+    pub pid: Option<u32>,
+    pub spawned_at: Instant,
+    /// When it exited (`None` while running).
+    pub exited_at: Option<Instant>,
+    pub running: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -372,6 +386,12 @@ fn prepare(req: &SpawnRequest) -> Result<Prepared, SpawnError> {
 struct Run {
     model_id: String,
     kind: Kind,
+    /// The process's pid, or the container's host pid (`None` if docker never said).
+    pid: Option<u32>,
+    /// When the run was added.
+    spawned_at: Instant,
+    /// When its code came ([`finish`]); the reaper's ledger TTL counts from it.
+    exited_at: Option<Instant>,
     /// `None` while running, then the return code.
     exit: watch::Receiver<Option<i32>>,
 }
@@ -405,7 +425,8 @@ fn finish(inner: &Mutex<Inner>, run_id: &str, tx: &watch::Sender<Option<i32>>, c
     if tx.borrow().is_some() {
         return;
     }
-    if g.runs.contains_key(run_id) {
+    if let Some(run) = g.runs.get_mut(run_id) {
+        run.exited_at = Some(Instant::now());
         g.exited.push_back(run_id.to_string());
         while g.exited.len() > EXITED_KEPT {
             if let Some(old) = g.exited.pop_front() {
@@ -456,6 +477,8 @@ pub struct EngineTable {
     docker: Arc<Docker>,
     /// Woken when a docker spawn in flight ends.
     spawn_done: Arc<Notify>,
+    /// Woken when the table closes ([`closed`](Self::closed)).
+    closed: Arc<Notify>,
 }
 
 /// One docker spawn in flight; dropping it (whatever way the spawn ends) counts it out.
@@ -533,6 +556,7 @@ impl EngineTable {
                 names: Mutex::default(),
             }),
             spawn_done: Arc::default(),
+            closed: Arc::default(),
         }
     }
 
@@ -644,6 +668,9 @@ impl EngineTable {
                     Run {
                         model_id: req.model_id.clone(),
                         kind: Kind::Docker(run),
+                        pid,
+                        spawned_at: Instant::now(),
+                        exited_at: None,
                         exit: rx,
                     },
                 );
@@ -901,6 +928,9 @@ impl EngineTable {
                     Run {
                         model_id,
                         kind: Kind::Local { pid },
+                        pid: Some(pid),
+                        spawned_at: Instant::now(),
+                        exited_at: None,
                         exit: rx,
                     },
                 );
@@ -944,6 +974,37 @@ impl EngineTable {
     /// already forking kills its child instead of adding it. Idempotent.
     pub fn close(&self) {
         lock(&self.inner).closing = true;
+        self.closed.notify_waiters();
+    }
+
+    /// Returns once the table is closed ([`close`](Self::close) or
+    /// [`terminate_all`](Self::terminate_all): `lmw` is exiting).
+    pub async fn closed(&self) {
+        let notified = self.closed.notified();
+        tokio::pin!(notified);
+        // Registered before the check, so a close between the two still wakes it.
+        notified.as_mut().enable();
+        if lock(&self.inner).closing {
+            return;
+        }
+        notified.await;
+    }
+
+    /// Whether the table is closed.
+    pub fn is_closed(&self) -> bool {
+        lock(&self.inner).closing
+    }
+
+    /// The model ids of the local runs still running, sorted, each once (Python's
+    /// `live_engine_ids`, less the docker runs, whose logs `sweep-logs` leaves alone).
+    pub fn live_local_model_ids(&self) -> Vec<String> {
+        let ids: std::collections::BTreeSet<String> = lock(&self.inner)
+            .runs
+            .values()
+            .filter(|r| matches!(r.kind, Kind::Local { .. }) && r.exit.borrow().is_none())
+            .map(|r| r.model_id.clone())
+            .collect();
+        ids.into_iter().collect()
     }
 
     fn receiver(&self, run_id: &str) -> Option<(Kind, watch::Receiver<Option<i32>>)> {
@@ -1045,6 +1106,24 @@ impl EngineTable {
         )
     }
 
+    /// Every run in the table, running or exited (the newest `EXITED_KEPT` exited ones),
+    /// with its model, pid and spawn time: the orphan reaper's ledger
+    /// ([`crate::engine::reaper::Ownership::for_restart`]).
+    pub fn run_pids(&self) -> Vec<RunPid> {
+        lock(&self.inner)
+            .runs
+            .iter()
+            .map(|(id, r)| RunPid {
+                run_id: id.clone(),
+                model_id: r.model_id.clone(),
+                pid: r.pid,
+                spawned_at: r.spawned_at,
+                exited_at: r.exited_at,
+                running: r.exit.borrow().is_none(),
+            })
+            .collect()
+    }
+
     /// Whether the run is known and has not exited yet.
     pub fn is_running(&self, run_id: &str) -> bool {
         lock(&self.inner)
@@ -1071,6 +1150,7 @@ impl EngineTable {
         let ids: Vec<String> = {
             let mut g = lock(&self.inner);
             g.closing = true;
+            self.closed.notify_waiters();
             g.runs
                 .iter()
                 .filter(|(_, r)| r.exit.borrow().is_none())

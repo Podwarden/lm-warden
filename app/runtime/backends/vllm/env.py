@@ -200,6 +200,23 @@ ALLOWED_ENV_EXACT: frozenset[str] = frozenset(
 ENGINE_CACHE_DIRNAME = ".lmw-engine-cache"
 
 
+#: The engine PATH on Linux: the image's binaries only, never the warden's own PATH.
+ENGINE_PATH_LINUX = "/usr/local/bin:/usr/bin:/bin"
+
+
+def hf_env(*, hf_token: str, hf_cache_dir: str) -> dict[str, str]:
+    """The HuggingFace part of an engine's env: the model cache the pull task downloads into
+    and the token. Shared by every engine that reads the HF cache (and by engine modules,
+    whose base env lmw locks)."""
+    # HF_HUB_CACHE (not HF_HOME) so the layout matches snapshot_download(cache_dir=...):
+    # <root>/models--org--name/.
+    return {
+        "HF_HUB_CACHE": hf_cache_dir,
+        "HUGGING_FACE_HUB_TOKEN": hf_token,
+        "HF_TOKEN": hf_token,
+    }
+
+
 def filter_extra_env(
     extra_env: dict[str, str],
     *,
@@ -408,12 +425,9 @@ def build_subprocess_env(
     # Hard-locked keys are set last and cannot be overridden.
     env["CUDA_VISIBLE_DEVICES"] = ",".join(str(g) for g in model.gpu_indices)
     # Point the engine's HF model cache at settings.hf_cache_dir — the same
-    # root the pull task downloads into. HF_HUB_CACHE (not HF_HOME) so the
-    # layout matches snapshot_download(cache_dir=...): <root>/models--org--name/.
-    env["HF_HUB_CACHE"] = hf_cache_dir
-    env["HUGGING_FACE_HUB_TOKEN"] = hf_token
-    env["HF_TOKEN"] = hf_token
-    env["PATH"] = "/usr/local/bin:/usr/bin:/bin"
+    # root the pull task downloads into.
+    env.update(hf_env(hf_token=hf_token, hf_cache_dir=hf_cache_dir))
+    env["PATH"] = ENGINE_PATH_LINUX
     if kv_enabled(model):
         if not kv_key_file:
             raise ValueError("kv_store is enabled but no kv_key_file was given")

@@ -111,6 +111,9 @@ def test_new_columns_are_appended_last():
     from app.db.repos.models import _MODEL_COLS
 
     cols = [c.strip() for c in _MODEL_COLS.split(",")]
+    # 0074 appended the engine module settings.
+    assert cols[-1:] == ["engine_settings"]
+    cols = cols[:-1]
     # 0071 appended the prompt shaping switch (#363).
     assert cols[-1:] == ["prompt_shaping"]
     cols = cols[:-1]

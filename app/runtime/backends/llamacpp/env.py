@@ -27,12 +27,24 @@ gives HF_HUB_CACHE.
 
 from __future__ import annotations
 
-from app.runtime.backends.vllm.env import filter_extra_env
+from app.runtime.backends.vllm.env import ENGINE_PATH_LINUX, filter_extra_env
 
 # GGML_ only -- see the module docstring. Adding LLAMA_ here is a security
 # regression, not a convenience.
 ALLOWED_ENV_PREFIXES: tuple[str, ...] = ("GGML_",)
 ALLOWED_ENV_EXACT: frozenset[str] = frozenset({"CUDA_MODULE_LOADING"})
+
+
+def engine_path(profile: str) -> str:
+    """The engine PATH for this deployment profile. On "apple" it is the MLX backend's
+    (the bundle ships the engines next to the embedded interpreter, see below); elsewhere
+    the image's binaries."""
+    if profile == "apple":
+        # Imported here, not at module top: the linux path never touches mlx.
+        from app.runtime.backends.mlx import ENGINE_PATH
+
+        return ENGINE_PATH
+    return ENGINE_PATH_LINUX
 
 
 def build_llamacpp_env(
@@ -88,16 +100,11 @@ def build_llamacpp_env(
 
     if profile != "apple":
         env["CUDA_VISIBLE_DEVICES"] = ",".join(str(g) for g in model.gpu_indices)
-        env["PATH"] = "/usr/local/bin:/usr/bin:/bin"
-    else:
-        # The Mac bundle ships llama-server next to the embedded interpreter
-        # (scripts/macos/bundle-llamacpp.sh: Contents/Resources/python/bin,
-        # beside mlx_lm.server), so the bare argv[0] resolves through the MLX
-        # backend's own hard-set PATH: dirname(sys.executable), /usr/bin, /bin.
-        # /usr/local/bin and /opt/homebrew/bin stay off it -- a llama-server
-        # there would be a user-supplied, unsigned engine (Metal design s3).
-        # Imported here, not at module top: the linux path never touches mlx.
-        from app.runtime.backends.mlx import ENGINE_PATH
-
-        env["PATH"] = ENGINE_PATH
+    # On "apple": the Mac bundle ships llama-server next to the embedded interpreter
+    # (scripts/macos/bundle-llamacpp.sh: Contents/Resources/python/bin, beside
+    # mlx_lm.server), so the bare argv[0] resolves through the MLX backend's own
+    # hard-set PATH: dirname(sys.executable), /usr/bin, /bin. /usr/local/bin and
+    # /opt/homebrew/bin stay off it -- a llama-server there would be a user-supplied,
+    # unsigned engine (Metal design s3).
+    env["PATH"] = engine_path(profile)
     return env

@@ -3,7 +3,8 @@
 //!
 //! The Python app lays every saved container value over its own environment at start-up
 //! (`apply_container_overrides`). `lmw` reads `VW_GPU_PROBE` for the GPU probe it now
-//! owns, so it applies that one saved value the same way, after the migrations: a blank
+//! owns, and `VW_ENGINE_LOG_MAX_BYTES` for its engine-log sweep, so it applies those saved
+//! values the same way, after the migrations: a blank
 //! saved value removes the variable (the built-in default applies), and a value outside
 //! the setting's choices is ignored with a warning.
 
@@ -65,6 +66,37 @@ pub fn apply_gpu_probe_override(mode: ProbeMode, conn: &Connection) -> ProbeMode
     ProbeMode::parse(&low)
 }
 
+/// `VW_ENGINE_LOG_MAX_BYTES`'s bounds in the catalogue (`env_catalog.py`).
+const LOG_MAX_BYTES_MAX: f64 = (1u64 << 40) as f64;
+
+/// The raw `VW_ENGINE_LOG_MAX_BYTES` (`env`, the environment's) with the saved value laid
+/// over it, as `apply_container_overrides` does before `app/config.py` reads it: a blank
+/// saved value removes it (`None`: the default applies); a saved value is `coerce`d (a
+/// whole number in 0..=2**40, written as `int()`), and one that is not valid is ignored
+/// with a warning.
+pub fn apply_log_max_bytes_override(env: Option<String>, conn: &Connection) -> Option<String> {
+    let Some(raw) = saved_container_value(conn, "VW_ENGINE_LOG_MAX_BYTES") else {
+        return env;
+    };
+    let text = raw.trim();
+    if text.is_empty() {
+        return None;
+    }
+    let ignored = |why: &str| {
+        eprintln!("lmw: saved environment setting ignored: VW_ENGINE_LOG_MAX_BYTES: {why}");
+        env.clone()
+    };
+    match crate::gpu::smi::py_float(text) {
+        Some(v) if v.is_finite() && v.fract() == 0.0 => {
+            if !(0.0..=LOG_MAX_BYTES_MAX).contains(&v) {
+                return ignored("must be between 0 and 1.09951e+12");
+            }
+            Some((v as i64).to_string())
+        }
+        _ => ignored("not a whole number"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,6 +154,43 @@ mod tests {
             apply_gpu_probe_override(ProbeMode::NvidiaSmi, &conn),
             ProbeMode::NvidiaSmi
         );
+    }
+
+    fn db_with(name: &str, saved: &str) -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            .unwrap();
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)",
+            [format!("env:{name}"), saved.to_string()],
+        )
+        .unwrap();
+        conn
+    }
+
+    #[test]
+    fn saved_engine_log_max_bytes_is_laid_over_the_env() {
+        let env = Some("1000".to_string());
+        let over = |saved: &str| {
+            apply_log_max_bytes_override(env.clone(), &db_with("VW_ENGINE_LOG_MAX_BYTES", saved))
+        };
+        // `env_catalog.coerce`: stripped, a whole number in 0..=2**40, written as int().
+        assert_eq!(over(" 2048 ").as_deref(), Some("2048"));
+        assert_eq!(over("4096.0").as_deref(), Some("4096"));
+        assert_eq!(over("0").as_deref(), Some("0"));
+        // Blank removes the variable: the built-in default applies.
+        assert_eq!(over(""), None);
+        // Not valid: ignored, the environment's value stays.
+        for bad in ["1.5", "abc", "-1", "2000000000000"] {
+            assert_eq!(over(bad).as_deref(), Some("1000"), "{bad}");
+        }
+        // Nothing saved, or no table: the environment's value.
+        assert_eq!(
+            apply_log_max_bytes_override(env.clone(), &db(None)).as_deref(),
+            Some("1000")
+        );
+        let empty = Connection::open_in_memory().unwrap();
+        assert_eq!(apply_log_max_bytes_override(None, &empty), None);
     }
 
     #[test]

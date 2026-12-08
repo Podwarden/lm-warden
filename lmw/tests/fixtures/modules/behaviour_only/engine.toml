@@ -1,0 +1,37 @@
+format_version = 1
+behaviours = ["vllm_launch", "model_id_flag:--served-model-name"]
+
+[module]
+id = "vllm-like"
+display_name = "vLLM-like"
+version = "0.1.0"
+upstream_version = "0.1"
+upstream_source = "https://example.invalid/vllm"
+
+[compat]
+[[compat.targets]]
+accelerator = "nvidia"
+arch = "x86_64"
+
+[capabilities]
+name = "vllm-like"
+display_name = "vLLM-like"
+supports_tensor_parallel = true
+supports_pipeline_parallel = true
+max_gpus = 8
+openai_paths = ["/v1/chat/completions"]
+health_path = "/health"
+metrics_path = "/metrics"
+supports_request_priority = true
+supports_lora = true
+supports_vision = true
+needs_local_model_path = false
+supports_version_pin = true
+env_prefixes = ["VLLM_"]
+env_exact = ["HF_TOKEN"]
+
+[launch]
+behaviour = "vllm_launch"
+
+[metrics]
+dialect = "vllm_prometheus"

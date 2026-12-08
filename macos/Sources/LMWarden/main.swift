@@ -77,7 +77,8 @@ private func runHeadless(options: HeadlessOptions) {
             applicationSupport: options.applicationSupport ?? AppPaths.defaultApplicationSupport(),
             // Run from inside the .app, headless serves the bundle's UI too;
             // run from .build/release there is none and nil is passed.
-            webuiDir: ShellAppDelegate.bundledWebUIDir()
+            webuiDir: ShellAppDelegate.bundledWebUIDir(),
+            modulesDir: ShellAppDelegate.bundledModulesDir()
         )
     )
 

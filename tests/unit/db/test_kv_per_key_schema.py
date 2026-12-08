@@ -231,9 +231,9 @@ def test_kv_columns_are_policy_and_appended_last():
         "holder_reasoning_budget",
         "holder_reasoning_effort",
     ]
-    # 0068 (#348) appended the reasoning budget after the KV weight; 0069 the cache tier; 0071 the shaping switch.
-    assert [c.strip() for c in _MODEL_COLS.split(",")][-8] == "kv_store_weight"
-    assert list(ModelRow.__dataclass_fields__)[-8] == "kv_store_weight"
+    # 0068 (#348) appended the reasoning budget after the KV weight; 0069 the cache tier; 0071 the shaping switch; 0074 the engine settings.
+    assert [c.strip() for c in _MODEL_COLS.split(",")][-9] == "kv_store_weight"
+    assert list(ModelRow.__dataclass_fields__)[-9] == "kv_store_weight"
 
 
 async def test_model_row_round_trips_kv_store_weight(tmp_data_dir):

@@ -51,6 +51,9 @@ struct AppEnvironment {
     /// The bundled UI export handed to the server as VW_WEBUI_DIR; nil when
     /// the bundle carries none (the server then serves no /ui).
     var webuiDir: String? = nil
+    /// The bundled engine manifests handed to the server as VW_MODULES_BUNDLED_DIR; nil
+    /// when the bundle carries none.
+    var modulesDir: String? = nil
 }
 
 /// The non-UI composition root. `boot()` assembles the server and returns the
@@ -130,6 +133,7 @@ final class AppController {
             baseEnvironment: environment.baseEnvironment,
             shellToken: shellToken,
             webuiDir: environment.webuiDir,
+            modulesDir: environment.modulesDir,
             buildVersion: AppVersion.current
         )
 

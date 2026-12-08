@@ -117,6 +117,7 @@ final class ShellCore: @unchecked Sendable {
         sqlDir: String,
         applicationSupport: String,
         webuiDir: String?,
+        modulesDir: String?,
         canCheckForUpdates: Bool
     ) {
         self.ui = ui
@@ -158,7 +159,8 @@ final class ShellCore: @unchecked Sendable {
                     schedule: schedule
                 )
             },
-            webuiDir: webuiDir
+            webuiDir: webuiDir,
+            modulesDir: modulesDir
         )
         let controller = AppController(environment: environment)
         self.settings = settings
@@ -506,6 +508,21 @@ final class ShellAppDelegate: NSObject, NSApplicationDelegate {
         bundlePath + "/Contents/Resources/webui"
     }
 
+    /// The engine manifests inside the bundle (laid down by bundle-modules.sh).
+    nonisolated static func bundledModulesPath(bundlePath: String = Bundle.main.bundlePath) -> String {
+        bundlePath + "/Contents/Resources/modules"
+    }
+
+    /// The bundled manifests to hand lmw as VW_MODULES_BUNDLED_DIR, or nil when the bundle
+    /// carries none (a `make macos-app` dev build): lmw then looks in its default root.
+    nonisolated static func bundledModulesDir(
+        bundlePath: String = Bundle.main.bundlePath,
+        fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
+    ) -> String? {
+        let dir = bundledModulesPath(bundlePath: bundlePath)
+        return fileExists(dir) ? dir : nil
+    }
+
     /// The bundled export to hand the server as VW_WEBUI_DIR, or nil when the
     /// bundle carries none (no `index.html`): the server refuses to start on
     /// a VW_WEBUI_DIR without one, so a bundle built without the UI (the GUI
@@ -584,6 +601,7 @@ final class ShellAppDelegate: NSObject, NSApplicationDelegate {
             sqlDir: Self.bundledSQLDir(),
             applicationSupport: AppPaths.defaultApplicationSupport(),
             webuiDir: Self.bundledWebUIDir(),
+            modulesDir: Self.bundledModulesDir(),
             canCheckForUpdates: updater.canCheckForUpdates
         )
         self.core = core

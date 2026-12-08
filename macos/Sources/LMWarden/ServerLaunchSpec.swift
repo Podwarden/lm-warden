@@ -19,7 +19,8 @@
 // per-launch; stripped when absent), VW_PARENT_PID (the belt against a
 // headless child outliving the parent; lmw passes it on to the Python app,
 // whose watcher also fires when lmw itself dies) and VW_WEBUI_DIR (the bundled
-// web UI export lmw serves at /ui; stripped when absent).
+// web UI export lmw serves at /ui; stripped when absent) and
+// VW_MODULES_BUNDLED_DIR (the bundled engine manifests; stripped when absent).
 import Foundation
 
 /// Failure to build a `ServerLaunchSpec` from the given launch inputs.
@@ -33,6 +34,7 @@ enum LaunchSpecError: Error, Equatable {
     /// The token never rides along with the error, so it can never be logged.
     case badShellToken
     case relativeWebUIDir(String)
+    case relativeModulesDir(String)
 }
 
 /// Pure argv/environment for the embedded server child (`lmw`).
@@ -52,6 +54,9 @@ struct ServerLaunchSpec: Equatable {
     /// The variable lmw reads to serve the UI export at /ui.
     static let webuiEnvironmentKey = "VW_WEBUI_DIR"
 
+    /// The variable lmw reads for the engine manifests shipped inside the app.
+    static let modulesEnvironmentKey = "VW_MODULES_BUNDLED_DIR"
+
     /// The interpreter flags and module lmw runs the app with; lmw appends
     /// `--host 127.0.0.1 --port <p> --no-proxy-headers`.
     static let pythonArguments = ["-I", "-B", "-m", "uvicorn", "app.main:app"]
@@ -68,11 +73,16 @@ struct ServerLaunchSpec: Equatable {
     /// not absolute → `relativeSQLDir`; `cookieSecret` shorter than 32
     /// characters or containing whitespace → `badCookieSecret`; a non-nil `shellToken` failing `ShellToken.isValid`
     /// → `badShellToken`; a non-nil `webuiDir` that is not absolute →
-    /// `relativeWebUIDir`.
+    /// `relativeWebUIDir`; a non-nil `modulesDir` that is not absolute →
+    /// `relativeModulesDir`.
     ///
     /// `webuiDir` is the static UI export (bundle-webui.sh lays it at
     /// Contents/Resources/webui); lmw serves it at /ui when VW_WEBUI_DIR
     /// names it. nil leaves the variable out, so there is no /ui.
+    ///
+    /// `modulesDir` is the bundled engine manifests (bundle-modules.sh lays them at
+    /// Contents/Resources/modules); lmw reads them through VW_MODULES_BUNDLED_DIR.
+    /// nil leaves the variable out, and an inherited one is stripped.
     ///
     /// `lmwPath` is the front door the child runs (bundle-lmw.sh lays it at
     /// Contents/Resources/bin/lmw); `sqlDir` is the migrations directory lmw
@@ -91,6 +101,7 @@ struct ServerLaunchSpec: Equatable {
         baseEnvironment: [String: String] = [:],
         shellToken: String? = nil,
         webuiDir: String? = nil,
+        modulesDir: String? = nil,
         buildVersion: String? = nil
     ) throws -> ServerLaunchSpec {
         if pythonPath.isEmpty {
@@ -116,6 +127,9 @@ struct ServerLaunchSpec: Equatable {
         }
         if let webuiDir, !webuiDir.hasPrefix("/") {
             throw LaunchSpecError.relativeWebUIDir(webuiDir)
+        }
+        if let modulesDir, !modulesDir.hasPrefix("/") {
+            throw LaunchSpecError.relativeModulesDir(modulesDir)
         }
 
         var environment = baseEnvironment
@@ -151,6 +165,13 @@ struct ServerLaunchSpec: Equatable {
             // nil means "no bundled UI": an inherited VW_WEBUI_DIR must not
             // make lmw serve a directory the app did not choose.
             environment.removeValue(forKey: ServerLaunchSpec.webuiEnvironmentKey)
+        }
+        if let modulesDir {
+            environment[ServerLaunchSpec.modulesEnvironmentKey] = modulesDir
+        } else {
+            // nil means "no bundled modules": an inherited value must not make lmw
+            // trust a directory the app did not choose.
+            environment.removeValue(forKey: ServerLaunchSpec.modulesEnvironmentKey)
         }
         // Isolated interpreter (§3): PYTHONPATH/PYTHONHOME would reach into a
         // foreign site-packages, defeating the -I isolation.

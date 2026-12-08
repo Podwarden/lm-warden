@@ -1,0 +1,45 @@
+format_version = 1
+behaviours = ["slot_cache", "reasoning_budget:llamacpp", "session_replay:llamacpp", "llamacpp_diagnose", "model_id_flag:--alias", "model_id_flag:-a"]
+settings = []
+
+[module]
+id = "llamacpp"
+display_name = "llama.cpp"
+version = "1.0.0"
+
+[[compat.targets]]
+accelerator = "nvidia"
+arch = "x86_64"
+
+[[compat.targets]]
+accelerator = "apple"
+arch = "aarch64"
+
+[capabilities]
+name = "llamacpp"
+display_name = "llama.cpp"
+supports_tensor_parallel = false
+supports_pipeline_parallel = true
+openai_paths = ["/v1/chat/completions", "/v1/completions", "/v1/models"]
+health_path = "/health"
+metrics_path = "/metrics"
+supports_request_priority = false
+supports_lora = false
+supports_vision = true
+needs_local_model_path = true
+supports_version_pin = true
+env_prefixes = ["GGML_"]
+env_exact = ["CUDA_MODULE_LOADING"]
+vram_cap_fraction = 1.0
+supports_data_parallel = false
+cached_tokens_reporting = "usage"
+kv_block_size_in_metrics = false
+honours_cache_salt = false
+health_means_ready = true
+telemetry = "engine_prometheus"
+
+[launch]
+behaviour = "llamacpp_launch"
+
+[metrics]
+dialect = "llamacpp_prometheus"

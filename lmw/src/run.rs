@@ -1,7 +1,8 @@
 //! `lmw`: migrates the database, starts the internal API (the GPU probe, the system facts
 //! and the engine processes) on a loopback port of its own, starts the Python app on a
 //! loopback port, and serves the public port in front of it until a signal or the app's
-//! own exit; then stops the engines still running and exits.
+//! own exit; then stops the engines still running and exits. Meanwhile it sweeps the
+//! running engines' logs on its own tick (`engine::sweep`).
 //!
 //! The binary is `lmw::run(Arc::new(Community))` (`src/bin/lmw.rs`); another edition's binary
 //! calls it with its own [`Edition`], whose routes get an [`EditionContext`] once the Python
@@ -11,23 +12,26 @@ use std::fmt::Display;
 use std::io;
 use std::path::PathBuf;
 use std::process::exit;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use crate::app::{build_router, check_webui};
 use crate::child::{stopped_exit_code, Child};
-use crate::config::{Config, ProbeMode};
+use crate::config::{Config, ProbeMode, Profile};
 use crate::db::open_db;
 use crate::edition::Edition;
 use crate::edition_context::EditionContext;
 use crate::engine::supervisor::models::ModelTable;
+use crate::engine::sweep::{run_sweeps, SweepConfig};
 use crate::engine::table::EngineTable;
-use crate::env_overrides::apply_gpu_probe_override;
+use crate::engine::watch::Watch;
+use crate::env_overrides::{apply_gpu_probe_override, apply_log_max_bytes_override};
 use crate::forward::Upstream;
 use crate::gpu::nvml::SystemNvml;
 use crate::gpu::run::TokioRunner;
 use crate::gpu::GpuProbe;
 use crate::internal::{child_env, internal_router, serve_internal, InternalState, Secret};
 use crate::migrate::apply_migrations;
+use crate::modules::registry::{HostFacts, ModuleRoots, Registry};
 use crate::supervise::{
     internal_stopped, serve, stop_child, stop_engines, unless_signalled, Timing, ENGINE_GRACE,
     STOP_GRACE,
@@ -78,13 +82,25 @@ fn migrate(cfg: &Config) {
     }
 }
 
-/// `VW_GPU_PROBE` from the environment with the saved override laid over it, read after the
-/// migrations as `apply_container_overrides` reads it; the connection is closed on return.
-fn gpu_probe_mode(cfg: &Config) -> ProbeMode {
+/// The saved settings `lmw` itself reads, from one connection opened after the migrations
+/// (closed on return), laid over the environment as `apply_container_overrides` lays them:
+/// `VW_GPU_PROBE` for the probe, and the engine-log sweep's settings (the environment,
+/// with the saved `VW_ENGINE_LOG_MAX_BYTES` over it).
+fn saved_settings(cfg: &Config) -> (ProbeMode, SweepConfig) {
     let db_path = cfg.data_dir.join("vllm-warden.db");
     let conn = open_db(&db_path)
         .unwrap_or_else(|e| fail(format_args!("opening {}: {e}", db_path.display())));
-    apply_gpu_probe_override(cfg.gpu_probe_mode.clone(), &conn)
+    let probe_mode = apply_gpu_probe_override(cfg.gpu_probe_mode.clone(), &conn);
+    let max_bytes =
+        apply_log_max_bytes_override(std::env::var("VW_ENGINE_LOG_MAX_BYTES").ok(), &conn);
+    let sweep = SweepConfig::from_env(
+        |k| match k {
+            "VW_ENGINE_LOG_MAX_BYTES" => max_bytes.clone(),
+            _ => std::env::var(k).ok(),
+        },
+        &cfg.data_dir,
+    );
+    (probe_mode, sweep)
 }
 
 /// The configured child port, or a free loopback port picked by binding to port 0.
@@ -173,7 +189,7 @@ pub async fn run(edition: Arc<dyn Edition>) -> ! {
 
     let cfg = Config::from_env(|k| std::env::var(k).ok()).unwrap_or_else(|e| fail(e));
     migrate(&cfg);
-    let probe_mode = gpu_probe_mode(&cfg);
+    let (probe_mode, sweep) = saved_settings(&cfg);
 
     let mut signals = stop_requests();
 
@@ -193,13 +209,35 @@ pub async fn run(edition: Arc<dyn Edition>) -> ! {
     });
     let probe = GpuProbe::new(cfg.profile, probe_mode, TokioRunner, SystemNvml::default());
     let engines = EngineTable::new();
+    let models = ModelTable::new(engines.clone());
+    // `nvidia` for the module registry: the startup probe saw at least one card; with the
+    // cards' compute capabilities (a module may need a minimum).
+    let gpus = if cfg.profile == Profile::Linux {
+        probe.query_gpu_snapshot().await.gpus
+    } else {
+        Vec::new()
+    };
+    let nvidia = !gpus.is_empty();
+    let compute_caps: Vec<Option<f64>> = gpus.iter().map(|g| g.compute_cap).collect();
+    let modules = Registry::new(
+        ModuleRoots {
+            bundled: cfg.modules_bundled_dir.clone(),
+            data: cfg.data_dir.join("modules"),
+            allow_unsigned: cfg.modules_allow_unsigned,
+        },
+        HostFacts::detect(nvidia, &compute_caps),
+    );
     let state = Arc::new(InternalState {
         probe: Arc::new(probe),
         sys: SysSources::default(),
         secret,
         engines: engines.clone(),
-        models: ModelTable::new(engines),
+        watch: Watch::new(Arc::clone(models.clock())),
+        models,
+        modules: Arc::new(RwLock::new(modules)),
     });
+    // Until the engine table closes at lmw's exit.
+    tokio::spawn(run_sweeps(state.engines.clone(), sweep));
     let (internal_addr, internal) = serve_internal(internal_router(Arc::clone(&state)))
         .await
         .unwrap_or_else(|e| fail(format_args!("starting the internal API: {e}")));

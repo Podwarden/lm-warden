@@ -35,12 +35,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use bytes::Bytes;
-use http_body_util::Empty;
-use hyper::Uri;
-use hyper_util::client::legacy::connect::HttpConnector;
-use hyper_util::client::legacy::Client;
-use hyper_util::rt::TokioExecutor;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::watch;
@@ -50,9 +44,10 @@ use super::diagnose::mlx::fatal_load_line;
 use super::follow::LogFollower;
 use super::parse::{parse_llamacpp_line, parse_vllm_line, split_log_chunk, LogEvent, Step};
 use super::policy::{evaluate, StallPolicy, Verdict, VerdictState};
-use super::proxy::{EnvSource, ProxyMap, ProxyUrl, Route};
+use super::proxy::EnvSource;
 use super::registry::{lock_tracker, Registry, SharedTracker};
 use super::tracker::VitalsSample;
+use crate::engine::health;
 use crate::engine::say;
 
 // ---------------------------------------------------------------------------
@@ -545,24 +540,6 @@ async fn wait_for_health(
 ) -> HealthEnd {
     let clock = &c.deps.clock;
     let deadline = started_at + c.spec.policy.max_s;
-    let client: Client<HttpConnector, Empty<Bytes>> =
-        Client::builder(TokioExecutor::new()).build(HttpConnector::new());
-    let host = if c.host.contains(':') {
-        format!("[{}]", c.host)
-    } else {
-        c.host.clone()
-    };
-    let uri: Option<Uri> = format!("http://{host}:{}{}", c.port, c.spec.health_path)
-        .parse()
-        .ok();
-    // httpx's form of the URL (the default port dropped): the proxy's request target
-    // and the Host header.
-    let netloc = if c.port == 80 {
-        host.clone()
-    } else {
-        format!("{host}:{}", c.port)
-    };
-    let absolute = format!("http://{netloc}{}", c.spec.health_path);
     let mut said = false;
     let timings = c.deps.timings;
     while clock.now() < deadline {
@@ -572,35 +549,22 @@ async fn wait_for_health(
         if !c.load_host.is_alive(&c.model_id, c.generation) {
             return HealthEnd::Stopped;
         }
-        if let Some(uri) = &uri {
-            // The proxy environment is re-read before each GET, as `_http_get`'s fresh
-            // httpx client reads it; the direct client is built once per runner (above),
-            // and a proxied GET opens its own connection to the proxy.
-            let route =
-                ProxyMap::from_env(&c.deps.env.vars()).map(|m| m.route("http", &c.host, c.port));
-            let unusable = match &route {
-                Err(_) => true,
-                Ok(Route::Proxy(p)) => p.scheme != "http",
-                Ok(Route::Direct) => false,
-            };
-            let get = async {
-                match &route {
-                    Ok(Route::Direct) => client
-                        .get(uri.clone())
-                        .await
-                        .map(|r| r.status().as_u16())
-                        .map_err(|e| e.to_string()),
-                    Ok(Route::Proxy(p)) => get_via_proxy(p, &absolute, &netloc).await,
-                    Err(e) => Err(e.clone()),
-                }
-            };
-            let get = tokio::time::timeout(timings.health_get_timeout, get);
-            tokio::select! {
-                r = get => match r {
-                    Ok(Ok(200)) => return HealthEnd::Healthy,
-                    Ok(Err(e)) if unusable && !said => {
-                        // httpx fails to build the client (every GET fails, as there), or
-                        // the proxy is https (a deviation: httpx would reach it over TLS).
+        // The proxy environment is re-read before each GET, as `_http_get`'s fresh httpx
+        // client reads it.
+        let get = health::get(
+            &c.host,
+            c.port,
+            &c.spec.health_path,
+            &c.deps.env,
+            timings.health_get_timeout,
+        );
+        tokio::select! {
+            r = get => match r {
+                Ok((200, _)) => return HealthEnd::Healthy,
+                Err(_) if !said => {
+                    // httpx fails to build the client (every GET fails, as there), or
+                    // the proxy is https (a deviation: httpx would reach it over TLS).
+                    if let Some(e) = health::proxy_unusable(&c.deps.env, &c.host, c.port) {
                         said = true;
                         say(format!(
                             "load health check of {}: the proxy environment is unusable \
@@ -608,10 +572,10 @@ async fn wait_for_health(
                             c.model_id
                         ));
                     }
-                    _ => {}
-                },
-                _ = stopped(&mut stop) => return HealthEnd::Stopped,
-            }
+                }
+                _ => {}
+            },
+            _ = stopped(&mut stop) => return HealthEnd::Stopped,
         }
         tokio::select! {
             _ = tokio::time::sleep(timings.health_poll) => {}
@@ -619,38 +583,6 @@ async fn wait_for_health(
         }
     }
     HealthEnd::Deadline
-}
-
-/// One GET through an HTTP proxy, as httpcore forwards an `http://` request: a connection
-/// to the proxy, an absolute-form request line, `Host` of the target, and the proxy's
-/// `Proxy-Authorization` when its URL has credentials. An `https://` proxy needs TLS to the
-/// proxy, which `lmw` does not have: that GET fails.
-async fn get_via_proxy(p: &ProxyUrl, absolute: &str, netloc: &str) -> Result<u16, String> {
-    if p.scheme != "http" {
-        return Err(format!(
-            "an {}:// proxy needs TLS to the proxy, which lmw has not",
-            p.scheme
-        ));
-    }
-    let stream = tokio::net::TcpStream::connect((p.host.as_str(), p.port))
-        .await
-        .map_err(|e| e.to_string())?;
-    let (mut sender, conn) =
-        hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(stream))
-            .await
-            .map_err(|e| e.to_string())?;
-    tokio::spawn(async move {
-        let _ = conn.await;
-    });
-    let mut req = hyper::Request::get(absolute)
-        .header(hyper::header::HOST, netloc)
-        .header(hyper::header::ACCEPT, "*/*");
-    if let Some(auth) = &p.authorization {
-        req = req.header(hyper::header::PROXY_AUTHORIZATION, auth.as_str());
-    }
-    let req = req.body(Empty::<Bytes>::new()).map_err(|e| e.to_string())?;
-    let resp = sender.send_request(req).await.map_err(|e| e.to_string())?;
-    Ok(resp.status().as_u16())
 }
 
 /// `watch_load`: every tick reads the log (off the runtime), splits and parses it (the
