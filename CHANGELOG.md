@@ -7,6 +7,35 @@ date-versioned: `vYYYY.MM.DD.N`, where `N` counts the releases made that day.
 
 ## [Unreleased]
 
+## [v2026.12.08.2] — 2026-12-08
+
+### Changed
+
+- Behind `lmw`, which model runs on which engine, its port, its state and the GPUs it holds (one
+  model per GPU; on a Mac, the unified-memory budget) are now kept by the `lmw` binary instead of
+  the Python app. Nothing changes in the API or the UI: the same load and unload results and the same
+  error texts. `VW_ENGINE_SPAWN=python` brings back the old path for this release, now including
+  this bookkeeping.
+- Behind `lmw`, a model load is also followed by `lmw` after the engine starts: it reads the engine
+  log, samples CPU, disk reads and GPU memory, shows the load steps, waits for the engine to answer
+  its health check, and stops a load that makes no progress, all as before. The load-progress view,
+  the "ready in" estimate and every load error text are unchanged; the warm-up request and the
+  database writes stay in the app. The health check honours `HTTP_PROXY`/`NO_PROXY` as before, except
+  that a proxy given as an `https://` URL is not supported there: set `NO_PROXY` for the engines'
+  hosts, or use `VW_ENGINE_SPAWN=python`, which brings back the old path for this release.
+
+## [v2026.12.08.1] — 2026-12-08
+
+### Fixed
+
+- **Key holders' Chat (v2026.12.07.1) gaps closed.** Revoking, rotating or pausing a key
+  now stops a Chat reply in progress on it (what was written so far is kept, marked
+  stopped). Deleting the last key of a rotation family deletes its chats and attached
+  images. Chats stay with the key when an older key of its rotation family is deleted;
+  before, deleting the family's first key left the holder without their chats. Every
+  change to a key's reasoning cap, or to the holder's own level and budget, writes an
+  audit row.
+
 ## [v2026.12.07.1] — 2026-12-07
 
 ### Added

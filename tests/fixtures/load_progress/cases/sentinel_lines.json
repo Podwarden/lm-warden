@@ -1,0 +1,16 @@
+[
+ "===== vllm-warden run 0123abcd started 2026-12-08T10:00:00+00:00 =====",
+ "===== vllm-warden run 0123abcd started 2026-12-08T10:00:00+00:00 =====   ",
+ "tail of previous line without newline===== vllm-warden run r2 started 2026-12-08T10:00:00.123456+00:00 =====",
+ "=====\tvllm-warden\trun\tid\tstarted\tts\t=====\t",
+ "===== vllm-warden run id started ts ===== trailing",
+ "===== vllm-warden run  started ts =====",
+ "==== vllm-warden run id started ts =====",
+ "===== vllm-warden run id started ts ====",
+ "====== vllm-warden run id started ts ======",
+ "===== VLLM-WARDEN run id started ts =====",
+ "===== vllm-warden run id\u00a0started\u00a0ts =====",
+ "===== vllm-warden run id started ts =====\u3000",
+ "===== vllm-warden run été started 日 =====",
+ ""
+]

@@ -1,0 +1,6067 @@
+{
+ "_about": "Hand-written stall-policy cases. Build the tracker from init, replay ops (feed: one line through the backend grammar; feed_chunk: the watcher's split + parse + one feed with the last line; vitals; warmup; done), then verdict = evaluate(tracker, now, StallPolicy(**policy)). tracker_state is the tracker after the ops (before evaluate, which does not mutate).",
+ "cases": [
+  {
+   "init": {
+    "backend": "vllm",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 1000.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "fresh_now_equals_started",
+   "note": "Review Focus 4: now == started, no events, no vitals",
+   "now": 1000.0,
+   "ops": [],
+   "policy": {
+    "give_up_s": 1200.0,
+    "max_s": 7200.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": null
+    },
+    "dp_size": 1,
+    "is_done": false,
+    "last_log_at": null,
+    "last_log_line": null,
+    "last_progress_at": {
+     "with_cpu": 1000.0,
+     "without_cpu": 1000.0
+    },
+    "step_durations": {},
+    "steps": {
+     "COMPILE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "START": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 1000.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 1200.0,
+    "hint": null,
+    "reason": null,
+    "stalled_for_s": 0.0,
+    "state": "progressing"
+   }
+  },
+  {
+   "init": {
+    "backend": "vllm",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 1000.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "fresh_now_before_started",
+   "note": "clock behind the tracker: everything clamps to 0",
+   "now": 990.0,
+   "ops": [],
+   "policy": {
+    "give_up_s": 1200.0,
+    "max_s": 7200.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": null
+    },
+    "dp_size": 1,
+    "is_done": false,
+    "last_log_at": null,
+    "last_log_line": null,
+    "last_progress_at": {
+     "with_cpu": 1000.0,
+     "without_cpu": 1000.0
+    },
+    "step_durations": {},
+    "steps": {
+     "COMPILE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "START": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 1000.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 1200.0,
+    "hint": null,
+    "reason": null,
+    "stalled_for_s": 0.0,
+    "state": "progressing"
+   }
+  },
+  {
+   "init": {
+    "backend": "vllm",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 1000.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "fresh_no_vitals_just_below_warn",
+   "note": null,
+   "now": 1299.999999,
+   "ops": [],
+   "policy": {
+    "give_up_s": 1200.0,
+    "max_s": 7200.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": null
+    },
+    "dp_size": 1,
+    "is_done": false,
+    "last_log_at": null,
+    "last_log_line": null,
+    "last_progress_at": {
+     "with_cpu": 1000.0,
+     "without_cpu": 1000.0
+    },
+    "step_durations": {},
+    "steps": {
+     "COMPILE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "START": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 1000.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 1200.0,
+    "hint": null,
+    "reason": null,
+    "stalled_for_s": 299.9999989999999,
+    "state": "progressing"
+   }
+  },
+  {
+   "init": {
+    "backend": "vllm",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 1000.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "fresh_no_vitals_at_warn",
+   "note": "Review Focus 4: no vitals yet, warn reached exactly",
+   "now": 1300.0,
+   "ops": [],
+   "policy": {
+    "give_up_s": 1200.0,
+    "max_s": 7200.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": null
+    },
+    "dp_size": 1,
+    "is_done": false,
+    "last_log_at": null,
+    "last_log_line": null,
+    "last_progress_at": {
+     "with_cpu": 1000.0,
+     "without_cpu": 1000.0
+    },
+    "step_durations": {},
+    "steps": {
+     "COMPILE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "START": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 1000.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 1200.0,
+    "hint": null,
+    "reason": "no progress for 5 min",
+    "stalled_for_s": 300.0,
+    "state": "stalled"
+   }
+  },
+  {
+   "init": {
+    "backend": "vllm",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 1000.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "fresh_no_vitals_at_give_up",
+   "note": null,
+   "now": 2200.0,
+   "ops": [],
+   "policy": {
+    "give_up_s": 1200.0,
+    "max_s": 7200.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": null
+    },
+    "dp_size": 1,
+    "is_done": false,
+    "last_log_at": null,
+    "last_log_line": null,
+    "last_progress_at": {
+     "with_cpu": 1000.0,
+     "without_cpu": 1000.0
+    },
+    "step_durations": {},
+    "steps": {
+     "COMPILE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "START": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 1000.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 1200.0,
+    "hint": null,
+    "reason": "no progress for 20 min",
+    "stalled_for_s": 1200.0,
+    "state": "give_up"
+   }
+  },
+  {
+   "init": {
+    "backend": "vllm",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 1000.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "max_s_reached_exactly",
+   "note": "Review Focus 4: since_start == max_s while the log keeps moving",
+   "now": 8200.0,
+   "ops": [
+    {
+     "line": "(Worker_TP0 pid=9) INFO still loading",
+     "now": 8199.5,
+     "op": "feed"
+    }
+   ],
+   "policy": {
+    "give_up_s": 1200.0,
+    "max_s": 7200.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": null
+    },
+    "dp_size": 1,
+    "is_done": false,
+    "last_log_at": 8199.5,
+    "last_log_line": "(Worker_TP0 pid=9) INFO still loading",
+    "last_progress_at": {
+     "with_cpu": 8199.5,
+     "without_cpu": 8199.5
+    },
+    "step_durations": {},
+    "steps": {
+     "COMPILE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "START": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 1000.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 7200.0,
+    "hint": null,
+    "reason": "still not ready after 2 h (limit)",
+    "stalled_for_s": 0.5,
+    "state": "give_up"
+   }
+  },
+  {
+   "init": {
+    "backend": "vllm",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 1000.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "max_s_just_below",
+   "note": null,
+   "now": 8199.999,
+   "ops": [
+    {
+     "line": "(Worker_TP0 pid=9) INFO still loading",
+     "now": 8199.5,
+     "op": "feed"
+    }
+   ],
+   "policy": {
+    "give_up_s": 1200.0,
+    "max_s": 7200.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": null
+    },
+    "dp_size": 1,
+    "is_done": false,
+    "last_log_at": 8199.5,
+    "last_log_line": "(Worker_TP0 pid=9) INFO still loading",
+    "last_progress_at": {
+     "with_cpu": 8199.5,
+     "without_cpu": 8199.5
+    },
+    "step_durations": {},
+    "steps": {
+     "COMPILE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "START": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 1000.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 7200.0,
+    "hint": null,
+    "reason": null,
+    "stalled_for_s": 0.4989999999997963,
+    "state": "progressing"
+   }
+  },
+  {
+   "init": {
+    "backend": "vllm",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 0.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "max_s_one_and_a_half_hours",
+   "note": null,
+   "now": 5400.0,
+   "ops": [
+    {
+     "line": "INFO tick",
+     "now": 5399.0,
+     "op": "feed"
+    }
+   ],
+   "policy": {
+    "give_up_s": 1200.0,
+    "max_s": 5400.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": null
+    },
+    "dp_size": 1,
+    "is_done": false,
+    "last_log_at": 5399.0,
+    "last_log_line": "INFO tick",
+    "last_progress_at": {
+     "with_cpu": 5399.0,
+     "without_cpu": 5399.0
+    },
+    "step_durations": {},
+    "steps": {
+     "COMPILE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "START": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 5400.0,
+    "hint": null,
+    "reason": "still not ready after 1.5 h (limit)",
+    "stalled_for_s": 1.0,
+    "state": "give_up"
+   }
+  },
+  {
+   "init": {
+    "backend": "vllm",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 0.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "max_s_1_25_hours_formats_half_even",
+   "note": null,
+   "now": 4600.0,
+   "ops": [
+    {
+     "line": "INFO tick",
+     "now": 4499.0,
+     "op": "feed"
+    }
+   ],
+   "policy": {
+    "give_up_s": 1200.0,
+    "max_s": 4500.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": null
+    },
+    "dp_size": 1,
+    "is_done": false,
+    "last_log_at": 4499.0,
+    "last_log_line": "INFO tick",
+    "last_progress_at": {
+     "with_cpu": 4499.0,
+     "without_cpu": 4499.0
+    },
+    "step_durations": {},
+    "steps": {
+     "COMPILE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "START": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 4500.0,
+    "hint": null,
+    "reason": "still not ready after 1.2 h (limit)",
+    "stalled_for_s": 101.0,
+    "state": "give_up"
+   }
+  },
+  {
+   "init": {
+    "backend": "vllm",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 0.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "max_s_2_55_hours",
+   "note": null,
+   "now": 9180.0,
+   "ops": [],
+   "policy": {
+    "give_up_s": 100000.0,
+    "max_s": 9180.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": null
+    },
+    "dp_size": 1,
+    "is_done": false,
+    "last_log_at": null,
+    "last_log_line": null,
+    "last_progress_at": {
+     "with_cpu": 0.0,
+     "without_cpu": 0.0
+    },
+    "step_durations": {},
+    "steps": {
+     "COMPILE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "START": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 9180.0,
+    "hint": null,
+    "reason": "still not ready after 2.5 h (limit)",
+    "stalled_for_s": 9180.0,
+    "state": "give_up"
+   }
+  },
+  {
+   "init": {
+    "backend": "vllm",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 0.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "max_s_quarter_hour",
+   "note": null,
+   "now": 900.0,
+   "ops": [],
+   "policy": {
+    "give_up_s": 1200.0,
+    "max_s": 900.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": null
+    },
+    "dp_size": 1,
+    "is_done": false,
+    "last_log_at": null,
+    "last_log_line": null,
+    "last_progress_at": {
+     "with_cpu": 0.0,
+     "without_cpu": 0.0
+    },
+    "step_durations": {},
+    "steps": {
+     "COMPILE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "START": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 900.0,
+    "hint": null,
+    "reason": "still not ready after 0.2 h (limit)",
+    "stalled_for_s": 900.0,
+    "state": "give_up"
+   }
+  },
+  {
+   "init": {
+    "backend": "vllm",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 0.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "cap_and_cpu_stall_both_cap_reason_wins",
+   "note": null,
+   "now": 8000.0,
+   "ops": [],
+   "policy": {
+    "give_up_s": 1200.0,
+    "max_s": 7200.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": null
+    },
+    "dp_size": 1,
+    "is_done": false,
+    "last_log_at": null,
+    "last_log_line": null,
+    "last_progress_at": {
+     "with_cpu": 0.0,
+     "without_cpu": 0.0
+    },
+    "step_durations": {},
+    "steps": {
+     "COMPILE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "START": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 1200.0,
+    "hint": null,
+    "reason": "still not ready after 2 h (limit)",
+    "stalled_for_s": 8000.0,
+    "state": "give_up"
+   }
+  },
+  {
+   "init": {
+    "backend": "vllm",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 0.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "give_up_at_capped_by_max",
+   "note": null,
+   "now": 7001.0,
+   "ops": [
+    {
+     "line": "INFO late line",
+     "now": 7000.25,
+     "op": "feed"
+    }
+   ],
+   "policy": {
+    "give_up_s": 1200.0,
+    "max_s": 7200.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": null
+    },
+    "dp_size": 1,
+    "is_done": false,
+    "last_log_at": 7000.25,
+    "last_log_line": "INFO late line",
+    "last_progress_at": {
+     "with_cpu": 7000.25,
+     "without_cpu": 7000.25
+    },
+    "step_durations": {},
+    "steps": {
+     "COMPILE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "START": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 7200.0,
+    "hint": null,
+    "reason": null,
+    "stalled_for_s": 0.75,
+    "state": "progressing"
+   }
+  },
+  {
+   "init": {
+    "backend": "vllm",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 0.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "cpu_keeps_it_alive_stalled_with_cpu_hint",
+   "note": null,
+   "now": 420.0,
+   "ops": [
+    {
+     "line": "(Worker_TP0 pid=9) INFO Dynamo bytecode transform time: 7.12 s",
+     "now": 10.0,
+     "op": "feed"
+    },
+    {
+     "at": 15.0,
+     "cpu_seconds": 0.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 20.0,
+     "cpu_seconds": 17.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 1024
+    },
+    {
+     "at": 25.0,
+     "cpu_seconds": 35.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 2048
+    },
+    {
+     "at": 30.0,
+     "cpu_seconds": 52.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 3072
+    },
+    {
+     "at": 35.0,
+     "cpu_seconds": 70.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 4096
+    },
+    {
+     "at": 40.0,
+     "cpu_seconds": 87.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 5120
+    },
+    {
+     "at": 45.0,
+     "cpu_seconds": 105.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 6144
+    },
+    {
+     "at": 50.0,
+     "cpu_seconds": 122.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 7168
+    },
+    {
+     "at": 55.0,
+     "cpu_seconds": 140.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 8192
+    },
+    {
+     "at": 60.0,
+     "cpu_seconds": 157.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 9216
+    },
+    {
+     "at": 65.0,
+     "cpu_seconds": 175.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 10240
+    },
+    {
+     "at": 70.0,
+     "cpu_seconds": 192.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 11264
+    },
+    {
+     "at": 75.0,
+     "cpu_seconds": 210.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 12288
+    },
+    {
+     "at": 80.0,
+     "cpu_seconds": 227.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 13312
+    },
+    {
+     "at": 85.0,
+     "cpu_seconds": 245.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 14336
+    },
+    {
+     "at": 90.0,
+     "cpu_seconds": 262.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 15360
+    },
+    {
+     "at": 95.0,
+     "cpu_seconds": 280.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 16384
+    },
+    {
+     "at": 100.0,
+     "cpu_seconds": 297.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 17408
+    },
+    {
+     "at": 105.0,
+     "cpu_seconds": 315.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 18432
+    },
+    {
+     "at": 110.0,
+     "cpu_seconds": 332.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 19456
+    },
+    {
+     "at": 115.0,
+     "cpu_seconds": 350.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 20480
+    },
+    {
+     "at": 120.0,
+     "cpu_seconds": 367.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 21504
+    },
+    {
+     "at": 125.0,
+     "cpu_seconds": 385.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 22528
+    },
+    {
+     "at": 130.0,
+     "cpu_seconds": 402.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 23552
+    },
+    {
+     "at": 135.0,
+     "cpu_seconds": 420.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 24576
+    },
+    {
+     "at": 140.0,
+     "cpu_seconds": 437.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 25600
+    },
+    {
+     "at": 145.0,
+     "cpu_seconds": 455.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 26624
+    },
+    {
+     "at": 150.0,
+     "cpu_seconds": 472.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 27648
+    },
+    {
+     "at": 155.0,
+     "cpu_seconds": 490.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 28672
+    },
+    {
+     "at": 160.0,
+     "cpu_seconds": 507.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 29696
+    },
+    {
+     "at": 165.0,
+     "cpu_seconds": 525.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 30720
+    },
+    {
+     "at": 170.0,
+     "cpu_seconds": 542.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 31744
+    },
+    {
+     "at": 175.0,
+     "cpu_seconds": 560.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 32768
+    },
+    {
+     "at": 180.0,
+     "cpu_seconds": 577.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 33792
+    },
+    {
+     "at": 185.0,
+     "cpu_seconds": 595.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 34816
+    },
+    {
+     "at": 190.0,
+     "cpu_seconds": 612.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 35840
+    },
+    {
+     "at": 195.0,
+     "cpu_seconds": 630.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 36864
+    },
+    {
+     "at": 200.0,
+     "cpu_seconds": 647.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 37888
+    },
+    {
+     "at": 205.0,
+     "cpu_seconds": 665.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 38912
+    },
+    {
+     "at": 210.0,
+     "cpu_seconds": 682.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 39936
+    },
+    {
+     "at": 215.0,
+     "cpu_seconds": 700.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 40960
+    },
+    {
+     "at": 220.0,
+     "cpu_seconds": 717.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 41984
+    },
+    {
+     "at": 225.0,
+     "cpu_seconds": 735.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 43008
+    },
+    {
+     "at": 230.0,
+     "cpu_seconds": 752.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 44032
+    },
+    {
+     "at": 235.0,
+     "cpu_seconds": 770.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 45056
+    },
+    {
+     "at": 240.0,
+     "cpu_seconds": 787.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 46080
+    },
+    {
+     "at": 245.0,
+     "cpu_seconds": 805.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 47104
+    },
+    {
+     "at": 250.0,
+     "cpu_seconds": 822.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 48128
+    },
+    {
+     "at": 255.0,
+     "cpu_seconds": 840.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 49152
+    },
+    {
+     "at": 260.0,
+     "cpu_seconds": 857.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 50176
+    },
+    {
+     "at": 265.0,
+     "cpu_seconds": 875.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 51200
+    },
+    {
+     "at": 270.0,
+     "cpu_seconds": 892.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 52224
+    },
+    {
+     "at": 275.0,
+     "cpu_seconds": 910.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 53248
+    },
+    {
+     "at": 280.0,
+     "cpu_seconds": 927.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 54272
+    },
+    {
+     "at": 285.0,
+     "cpu_seconds": 945.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 55296
+    },
+    {
+     "at": 290.0,
+     "cpu_seconds": 962.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 56320
+    },
+    {
+     "at": 295.0,
+     "cpu_seconds": 980.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 57344
+    },
+    {
+     "at": 300.0,
+     "cpu_seconds": 997.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 58368
+    },
+    {
+     "at": 305.0,
+     "cpu_seconds": 1015.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 59392
+    },
+    {
+     "at": 310.0,
+     "cpu_seconds": 1032.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 60416
+    },
+    {
+     "at": 315.0,
+     "cpu_seconds": 1050.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 61440
+    },
+    {
+     "at": 320.0,
+     "cpu_seconds": 1067.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 62464
+    },
+    {
+     "at": 325.0,
+     "cpu_seconds": 1085.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 63488
+    },
+    {
+     "at": 330.0,
+     "cpu_seconds": 1102.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 64512
+    },
+    {
+     "at": 335.0,
+     "cpu_seconds": 1120.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 65536
+    },
+    {
+     "at": 340.0,
+     "cpu_seconds": 1137.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 66560
+    },
+    {
+     "at": 345.0,
+     "cpu_seconds": 1155.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 67584
+    },
+    {
+     "at": 350.0,
+     "cpu_seconds": 1172.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 68608
+    },
+    {
+     "at": 355.0,
+     "cpu_seconds": 1190.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 69632
+    },
+    {
+     "at": 360.0,
+     "cpu_seconds": 1207.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 70656
+    },
+    {
+     "at": 365.0,
+     "cpu_seconds": 1225.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 71680
+    },
+    {
+     "at": 370.0,
+     "cpu_seconds": 1242.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 72704
+    },
+    {
+     "at": 375.0,
+     "cpu_seconds": 1260.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 73728
+    },
+    {
+     "at": 380.0,
+     "cpu_seconds": 1277.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 74752
+    },
+    {
+     "at": 385.0,
+     "cpu_seconds": 1295.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 75776
+    },
+    {
+     "at": 390.0,
+     "cpu_seconds": 1312.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 76800
+    },
+    {
+     "at": 395.0,
+     "cpu_seconds": 1330.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 77824
+    },
+    {
+     "at": 400.0,
+     "cpu_seconds": 1347.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 78848
+    },
+    {
+     "at": 405.0,
+     "cpu_seconds": 1365.0,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 79872
+    },
+    {
+     "at": 410.0,
+     "cpu_seconds": 1382.5,
+     "gpu_mem_mib": 40000,
+     "op": "vitals",
+     "read_bytes": 80896
+    }
+   ],
+   "policy": {
+    "give_up_s": 1200.0,
+    "max_s": 7200.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": null
+    },
+    "dp_size": 1,
+    "is_done": false,
+    "last_log_at": 10.0,
+    "last_log_line": "(Worker_TP0 pid=9) INFO Dynamo bytecode transform time: 7.12 s",
+    "last_progress_at": {
+     "with_cpu": 410.0,
+     "without_cpu": 10.0
+    },
+    "step_durations": {
+     "START": 10.0,
+     "WEIGHTS": 0.0
+    },
+    "steps": {
+     "COMPILE": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 10.0
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "START": {
+      "done": true,
+      "ended_at": 10.0,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": true,
+      "ended_at": 10.0,
+      "started": false,
+      "started_at": 10.0
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 1610.0,
+    "hint": "CPU busy but nothing else moving",
+    "reason": "no progress for 6 min",
+    "stalled_for_s": 410.0,
+    "state": "stalled"
+   }
+  },
+  {
+   "init": {
+    "backend": "vllm",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 0.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "cpu_alive_past_give_up_without_cpu",
+   "note": "no non-CPU progress for > give_up_s but CPU moves: stalled, not give_up",
+   "now": 1510.0,
+   "ops": [
+    {
+     "line": "INFO a",
+     "now": 10.0,
+     "op": "feed"
+    },
+    {
+     "at": 15.0,
+     "cpu_seconds": 0.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 20.0,
+     "cpu_seconds": 5.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 25.0,
+     "cpu_seconds": 10.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 30.0,
+     "cpu_seconds": 15.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 35.0,
+     "cpu_seconds": 20.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 40.0,
+     "cpu_seconds": 25.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 45.0,
+     "cpu_seconds": 30.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 50.0,
+     "cpu_seconds": 35.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 55.0,
+     "cpu_seconds": 40.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 60.0,
+     "cpu_seconds": 45.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 65.0,
+     "cpu_seconds": 50.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 70.0,
+     "cpu_seconds": 55.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 75.0,
+     "cpu_seconds": 60.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 80.0,
+     "cpu_seconds": 65.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 85.0,
+     "cpu_seconds": 70.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 90.0,
+     "cpu_seconds": 75.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 95.0,
+     "cpu_seconds": 80.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 100.0,
+     "cpu_seconds": 85.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 105.0,
+     "cpu_seconds": 90.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 110.0,
+     "cpu_seconds": 95.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 115.0,
+     "cpu_seconds": 100.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 120.0,
+     "cpu_seconds": 105.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 125.0,
+     "cpu_seconds": 110.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 130.0,
+     "cpu_seconds": 115.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 135.0,
+     "cpu_seconds": 120.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 140.0,
+     "cpu_seconds": 125.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 145.0,
+     "cpu_seconds": 130.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 150.0,
+     "cpu_seconds": 135.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 155.0,
+     "cpu_seconds": 140.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 160.0,
+     "cpu_seconds": 145.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 165.0,
+     "cpu_seconds": 150.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 170.0,
+     "cpu_seconds": 155.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 175.0,
+     "cpu_seconds": 160.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 180.0,
+     "cpu_seconds": 165.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 185.0,
+     "cpu_seconds": 170.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 190.0,
+     "cpu_seconds": 175.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 195.0,
+     "cpu_seconds": 180.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 200.0,
+     "cpu_seconds": 185.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 205.0,
+     "cpu_seconds": 190.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 210.0,
+     "cpu_seconds": 195.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 215.0,
+     "cpu_seconds": 200.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 220.0,
+     "cpu_seconds": 205.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 225.0,
+     "cpu_seconds": 210.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 230.0,
+     "cpu_seconds": 215.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 235.0,
+     "cpu_seconds": 220.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 240.0,
+     "cpu_seconds": 225.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 245.0,
+     "cpu_seconds": 230.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 250.0,
+     "cpu_seconds": 235.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 255.0,
+     "cpu_seconds": 240.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 260.0,
+     "cpu_seconds": 245.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 265.0,
+     "cpu_seconds": 250.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 270.0,
+     "cpu_seconds": 255.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 275.0,
+     "cpu_seconds": 260.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 280.0,
+     "cpu_seconds": 265.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 285.0,
+     "cpu_seconds": 270.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 290.0,
+     "cpu_seconds": 275.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 295.0,
+     "cpu_seconds": 280.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 300.0,
+     "cpu_seconds": 285.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 305.0,
+     "cpu_seconds": 290.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 310.0,
+     "cpu_seconds": 295.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 315.0,
+     "cpu_seconds": 300.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 320.0,
+     "cpu_seconds": 305.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 325.0,
+     "cpu_seconds": 310.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 330.0,
+     "cpu_seconds": 315.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 335.0,
+     "cpu_seconds": 320.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 340.0,
+     "cpu_seconds": 325.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 345.0,
+     "cpu_seconds": 330.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 350.0,
+     "cpu_seconds": 335.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 355.0,
+     "cpu_seconds": 340.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 360.0,
+     "cpu_seconds": 345.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 365.0,
+     "cpu_seconds": 350.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 370.0,
+     "cpu_seconds": 355.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 375.0,
+     "cpu_seconds": 360.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 380.0,
+     "cpu_seconds": 365.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 385.0,
+     "cpu_seconds": 370.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 390.0,
+     "cpu_seconds": 375.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 395.0,
+     "cpu_seconds": 380.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 400.0,
+     "cpu_seconds": 385.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 405.0,
+     "cpu_seconds": 390.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 410.0,
+     "cpu_seconds": 395.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 415.0,
+     "cpu_seconds": 400.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 420.0,
+     "cpu_seconds": 405.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 425.0,
+     "cpu_seconds": 410.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 430.0,
+     "cpu_seconds": 415.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 435.0,
+     "cpu_seconds": 420.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 440.0,
+     "cpu_seconds": 425.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 445.0,
+     "cpu_seconds": 430.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 450.0,
+     "cpu_seconds": 435.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 455.0,
+     "cpu_seconds": 440.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 460.0,
+     "cpu_seconds": 445.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 465.0,
+     "cpu_seconds": 450.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 470.0,
+     "cpu_seconds": 455.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 475.0,
+     "cpu_seconds": 460.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 480.0,
+     "cpu_seconds": 465.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 485.0,
+     "cpu_seconds": 470.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 490.0,
+     "cpu_seconds": 475.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 495.0,
+     "cpu_seconds": 480.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 500.0,
+     "cpu_seconds": 485.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 505.0,
+     "cpu_seconds": 490.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 510.0,
+     "cpu_seconds": 495.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 515.0,
+     "cpu_seconds": 500.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 520.0,
+     "cpu_seconds": 505.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 525.0,
+     "cpu_seconds": 510.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 530.0,
+     "cpu_seconds": 515.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 535.0,
+     "cpu_seconds": 520.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 540.0,
+     "cpu_seconds": 525.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 545.0,
+     "cpu_seconds": 530.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 550.0,
+     "cpu_seconds": 535.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 555.0,
+     "cpu_seconds": 540.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 560.0,
+     "cpu_seconds": 545.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 565.0,
+     "cpu_seconds": 550.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 570.0,
+     "cpu_seconds": 555.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 575.0,
+     "cpu_seconds": 560.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 580.0,
+     "cpu_seconds": 565.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 585.0,
+     "cpu_seconds": 570.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 590.0,
+     "cpu_seconds": 575.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 595.0,
+     "cpu_seconds": 580.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 600.0,
+     "cpu_seconds": 585.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 605.0,
+     "cpu_seconds": 590.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 610.0,
+     "cpu_seconds": 595.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 615.0,
+     "cpu_seconds": 600.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 620.0,
+     "cpu_seconds": 605.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 625.0,
+     "cpu_seconds": 610.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 630.0,
+     "cpu_seconds": 615.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 635.0,
+     "cpu_seconds": 620.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 640.0,
+     "cpu_seconds": 625.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 645.0,
+     "cpu_seconds": 630.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 650.0,
+     "cpu_seconds": 635.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 655.0,
+     "cpu_seconds": 640.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 660.0,
+     "cpu_seconds": 645.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 665.0,
+     "cpu_seconds": 650.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 670.0,
+     "cpu_seconds": 655.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 675.0,
+     "cpu_seconds": 660.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 680.0,
+     "cpu_seconds": 665.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 685.0,
+     "cpu_seconds": 670.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 690.0,
+     "cpu_seconds": 675.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 695.0,
+     "cpu_seconds": 680.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 700.0,
+     "cpu_seconds": 685.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 705.0,
+     "cpu_seconds": 690.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 710.0,
+     "cpu_seconds": 695.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 715.0,
+     "cpu_seconds": 700.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 720.0,
+     "cpu_seconds": 705.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 725.0,
+     "cpu_seconds": 710.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 730.0,
+     "cpu_seconds": 715.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 735.0,
+     "cpu_seconds": 720.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 740.0,
+     "cpu_seconds": 725.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 745.0,
+     "cpu_seconds": 730.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 750.0,
+     "cpu_seconds": 735.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 755.0,
+     "cpu_seconds": 740.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 760.0,
+     "cpu_seconds": 745.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 765.0,
+     "cpu_seconds": 750.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 770.0,
+     "cpu_seconds": 755.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 775.0,
+     "cpu_seconds": 760.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 780.0,
+     "cpu_seconds": 765.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 785.0,
+     "cpu_seconds": 770.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 790.0,
+     "cpu_seconds": 775.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 795.0,
+     "cpu_seconds": 780.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 800.0,
+     "cpu_seconds": 785.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 805.0,
+     "cpu_seconds": 790.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 810.0,
+     "cpu_seconds": 795.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 815.0,
+     "cpu_seconds": 800.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 820.0,
+     "cpu_seconds": 805.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 825.0,
+     "cpu_seconds": 810.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 830.0,
+     "cpu_seconds": 815.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 835.0,
+     "cpu_seconds": 820.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 840.0,
+     "cpu_seconds": 825.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 845.0,
+     "cpu_seconds": 830.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 850.0,
+     "cpu_seconds": 835.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 855.0,
+     "cpu_seconds": 840.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 860.0,
+     "cpu_seconds": 845.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 865.0,
+     "cpu_seconds": 850.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 870.0,
+     "cpu_seconds": 855.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 875.0,
+     "cpu_seconds": 860.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 880.0,
+     "cpu_seconds": 865.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 885.0,
+     "cpu_seconds": 870.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 890.0,
+     "cpu_seconds": 875.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 895.0,
+     "cpu_seconds": 880.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 900.0,
+     "cpu_seconds": 885.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 905.0,
+     "cpu_seconds": 890.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 910.0,
+     "cpu_seconds": 895.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 915.0,
+     "cpu_seconds": 900.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 920.0,
+     "cpu_seconds": 905.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 925.0,
+     "cpu_seconds": 910.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 930.0,
+     "cpu_seconds": 915.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 935.0,
+     "cpu_seconds": 920.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 940.0,
+     "cpu_seconds": 925.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 945.0,
+     "cpu_seconds": 930.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 950.0,
+     "cpu_seconds": 935.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 955.0,
+     "cpu_seconds": 940.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 960.0,
+     "cpu_seconds": 945.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 965.0,
+     "cpu_seconds": 950.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 970.0,
+     "cpu_seconds": 955.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 975.0,
+     "cpu_seconds": 960.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 980.0,
+     "cpu_seconds": 965.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 985.0,
+     "cpu_seconds": 970.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 990.0,
+     "cpu_seconds": 975.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 995.0,
+     "cpu_seconds": 980.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1000.0,
+     "cpu_seconds": 985.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1005.0,
+     "cpu_seconds": 990.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1010.0,
+     "cpu_seconds": 995.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1015.0,
+     "cpu_seconds": 1000.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1020.0,
+     "cpu_seconds": 1005.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1025.0,
+     "cpu_seconds": 1010.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1030.0,
+     "cpu_seconds": 1015.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1035.0,
+     "cpu_seconds": 1020.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1040.0,
+     "cpu_seconds": 1025.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1045.0,
+     "cpu_seconds": 1030.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1050.0,
+     "cpu_seconds": 1035.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1055.0,
+     "cpu_seconds": 1040.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1060.0,
+     "cpu_seconds": 1045.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1065.0,
+     "cpu_seconds": 1050.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1070.0,
+     "cpu_seconds": 1055.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1075.0,
+     "cpu_seconds": 1060.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1080.0,
+     "cpu_seconds": 1065.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1085.0,
+     "cpu_seconds": 1070.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1090.0,
+     "cpu_seconds": 1075.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1095.0,
+     "cpu_seconds": 1080.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1100.0,
+     "cpu_seconds": 1085.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1105.0,
+     "cpu_seconds": 1090.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1110.0,
+     "cpu_seconds": 1095.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1115.0,
+     "cpu_seconds": 1100.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1120.0,
+     "cpu_seconds": 1105.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1125.0,
+     "cpu_seconds": 1110.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1130.0,
+     "cpu_seconds": 1115.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1135.0,
+     "cpu_seconds": 1120.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1140.0,
+     "cpu_seconds": 1125.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1145.0,
+     "cpu_seconds": 1130.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1150.0,
+     "cpu_seconds": 1135.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1155.0,
+     "cpu_seconds": 1140.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1160.0,
+     "cpu_seconds": 1145.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1165.0,
+     "cpu_seconds": 1150.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1170.0,
+     "cpu_seconds": 1155.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1175.0,
+     "cpu_seconds": 1160.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1180.0,
+     "cpu_seconds": 1165.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1185.0,
+     "cpu_seconds": 1170.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1190.0,
+     "cpu_seconds": 1175.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1195.0,
+     "cpu_seconds": 1180.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1200.0,
+     "cpu_seconds": 1185.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1205.0,
+     "cpu_seconds": 1190.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1210.0,
+     "cpu_seconds": 1195.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1215.0,
+     "cpu_seconds": 1200.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1220.0,
+     "cpu_seconds": 1205.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1225.0,
+     "cpu_seconds": 1210.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1230.0,
+     "cpu_seconds": 1215.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1235.0,
+     "cpu_seconds": 1220.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1240.0,
+     "cpu_seconds": 1225.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1245.0,
+     "cpu_seconds": 1230.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1250.0,
+     "cpu_seconds": 1235.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1255.0,
+     "cpu_seconds": 1240.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1260.0,
+     "cpu_seconds": 1245.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1265.0,
+     "cpu_seconds": 1250.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1270.0,
+     "cpu_seconds": 1255.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1275.0,
+     "cpu_seconds": 1260.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1280.0,
+     "cpu_seconds": 1265.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1285.0,
+     "cpu_seconds": 1270.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1290.0,
+     "cpu_seconds": 1275.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1295.0,
+     "cpu_seconds": 1280.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1300.0,
+     "cpu_seconds": 1285.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1305.0,
+     "cpu_seconds": 1290.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1310.0,
+     "cpu_seconds": 1295.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1315.0,
+     "cpu_seconds": 1300.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1320.0,
+     "cpu_seconds": 1305.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1325.0,
+     "cpu_seconds": 1310.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1330.0,
+     "cpu_seconds": 1315.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1335.0,
+     "cpu_seconds": 1320.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1340.0,
+     "cpu_seconds": 1325.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1345.0,
+     "cpu_seconds": 1330.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1350.0,
+     "cpu_seconds": 1335.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1355.0,
+     "cpu_seconds": 1340.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1360.0,
+     "cpu_seconds": 1345.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1365.0,
+     "cpu_seconds": 1350.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1370.0,
+     "cpu_seconds": 1355.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1375.0,
+     "cpu_seconds": 1360.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1380.0,
+     "cpu_seconds": 1365.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1385.0,
+     "cpu_seconds": 1370.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1390.0,
+     "cpu_seconds": 1375.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1395.0,
+     "cpu_seconds": 1380.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1400.0,
+     "cpu_seconds": 1385.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1405.0,
+     "cpu_seconds": 1390.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1410.0,
+     "cpu_seconds": 1395.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1415.0,
+     "cpu_seconds": 1400.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1420.0,
+     "cpu_seconds": 1405.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1425.0,
+     "cpu_seconds": 1410.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1430.0,
+     "cpu_seconds": 1415.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1435.0,
+     "cpu_seconds": 1420.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1440.0,
+     "cpu_seconds": 1425.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1445.0,
+     "cpu_seconds": 1430.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1450.0,
+     "cpu_seconds": 1435.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1455.0,
+     "cpu_seconds": 1440.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1460.0,
+     "cpu_seconds": 1445.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1465.0,
+     "cpu_seconds": 1450.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1470.0,
+     "cpu_seconds": 1455.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1475.0,
+     "cpu_seconds": 1460.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1480.0,
+     "cpu_seconds": 1465.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1485.0,
+     "cpu_seconds": 1470.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1490.0,
+     "cpu_seconds": 1475.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1495.0,
+     "cpu_seconds": 1480.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1500.0,
+     "cpu_seconds": 1485.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1505.0,
+     "cpu_seconds": 1490.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 1510.0,
+     "cpu_seconds": 1495.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    }
+   ],
+   "policy": {
+    "give_up_s": 1200.0,
+    "max_s": 7200.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": null
+    },
+    "dp_size": 1,
+    "is_done": false,
+    "last_log_at": 10.0,
+    "last_log_line": "INFO a",
+    "last_progress_at": {
+     "with_cpu": 1510.0,
+     "without_cpu": 10.0
+    },
+    "step_durations": {},
+    "steps": {
+     "COMPILE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "START": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 2710.0,
+    "hint": "CPU busy but nothing else moving",
+    "reason": "no progress for 25 min",
+    "stalled_for_s": 1500.0,
+    "state": "stalled"
+   }
+  },
+  {
+   "init": {
+    "backend": "vllm",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 0.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "nccl_hint",
+   "note": null,
+   "now": 400.0,
+   "ops": [
+    {
+     "line": "(Worker_TP1 pid=5) INFO nccl: init_process_group backend=nccl",
+     "now": 30.0,
+     "op": "feed"
+    }
+   ],
+   "policy": {
+    "give_up_s": 1200.0,
+    "max_s": 7200.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": null
+    },
+    "dp_size": 1,
+    "is_done": false,
+    "last_log_at": 30.0,
+    "last_log_line": "(Worker_TP1 pid=5) INFO nccl: init_process_group backend=nccl",
+    "last_progress_at": {
+     "with_cpu": 30.0,
+     "without_cpu": 30.0
+    },
+    "step_durations": {},
+    "steps": {
+     "COMPILE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "START": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 1230.0,
+    "hint": "Looks stuck while the GPUs connect to each other",
+    "reason": "no progress for 6 min",
+    "stalled_for_s": 370.0,
+    "state": "stalled"
+   }
+  },
+  {
+   "init": {
+    "backend": "vllm",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 0.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "nccl_hint_case_insensitive_distributed",
+   "note": null,
+   "now": 1300.0,
+   "ops": [
+    {
+     "line": "INFO waiting for DISTRIBUTED env",
+     "now": 30.0,
+     "op": "feed"
+    }
+   ],
+   "policy": {
+    "give_up_s": 1200.0,
+    "max_s": 7200.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": null
+    },
+    "dp_size": 1,
+    "is_done": false,
+    "last_log_at": 30.0,
+    "last_log_line": "INFO waiting for DISTRIBUTED env",
+    "last_progress_at": {
+     "with_cpu": 30.0,
+     "without_cpu": 30.0
+    },
+    "step_durations": {},
+    "steps": {
+     "COMPILE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "START": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 1230.0,
+    "hint": "Looks stuck while the GPUs connect to each other",
+    "reason": "no progress for 21 min",
+    "stalled_for_s": 1270.0,
+    "state": "give_up"
+   }
+  },
+  {
+   "init": {
+    "backend": "vllm",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 0.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "nccl_hint_wins_over_cpu_hint",
+   "note": null,
+   "now": 360.0,
+   "ops": [
+    {
+     "line": "NCCL INFO Bootstrap : Using eth0",
+     "now": 5.0,
+     "op": "feed"
+    },
+    {
+     "at": 10.0,
+     "cpu_seconds": 0.0,
+     "gpu_mem_mib": 500,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 15.0,
+     "cpu_seconds": 10.0,
+     "gpu_mem_mib": 501,
+     "op": "vitals",
+     "read_bytes": 100
+    },
+    {
+     "at": 20.0,
+     "cpu_seconds": 20.0,
+     "gpu_mem_mib": 502,
+     "op": "vitals",
+     "read_bytes": 200
+    },
+    {
+     "at": 25.0,
+     "cpu_seconds": 30.0,
+     "gpu_mem_mib": 503,
+     "op": "vitals",
+     "read_bytes": 300
+    },
+    {
+     "at": 30.0,
+     "cpu_seconds": 40.0,
+     "gpu_mem_mib": 504,
+     "op": "vitals",
+     "read_bytes": 400
+    },
+    {
+     "at": 35.0,
+     "cpu_seconds": 50.0,
+     "gpu_mem_mib": 505,
+     "op": "vitals",
+     "read_bytes": 500
+    },
+    {
+     "at": 40.0,
+     "cpu_seconds": 60.0,
+     "gpu_mem_mib": 506,
+     "op": "vitals",
+     "read_bytes": 600
+    },
+    {
+     "at": 45.0,
+     "cpu_seconds": 70.0,
+     "gpu_mem_mib": 507,
+     "op": "vitals",
+     "read_bytes": 700
+    },
+    {
+     "at": 50.0,
+     "cpu_seconds": 80.0,
+     "gpu_mem_mib": 508,
+     "op": "vitals",
+     "read_bytes": 800
+    },
+    {
+     "at": 55.0,
+     "cpu_seconds": 90.0,
+     "gpu_mem_mib": 509,
+     "op": "vitals",
+     "read_bytes": 900
+    },
+    {
+     "at": 60.0,
+     "cpu_seconds": 100.0,
+     "gpu_mem_mib": 510,
+     "op": "vitals",
+     "read_bytes": 1000
+    },
+    {
+     "at": 65.0,
+     "cpu_seconds": 110.0,
+     "gpu_mem_mib": 511,
+     "op": "vitals",
+     "read_bytes": 1100
+    },
+    {
+     "at": 70.0,
+     "cpu_seconds": 120.0,
+     "gpu_mem_mib": 512,
+     "op": "vitals",
+     "read_bytes": 1200
+    },
+    {
+     "at": 75.0,
+     "cpu_seconds": 130.0,
+     "gpu_mem_mib": 513,
+     "op": "vitals",
+     "read_bytes": 1300
+    },
+    {
+     "at": 80.0,
+     "cpu_seconds": 140.0,
+     "gpu_mem_mib": 514,
+     "op": "vitals",
+     "read_bytes": 1400
+    },
+    {
+     "at": 85.0,
+     "cpu_seconds": 150.0,
+     "gpu_mem_mib": 515,
+     "op": "vitals",
+     "read_bytes": 1500
+    },
+    {
+     "at": 90.0,
+     "cpu_seconds": 160.0,
+     "gpu_mem_mib": 516,
+     "op": "vitals",
+     "read_bytes": 1600
+    },
+    {
+     "at": 95.0,
+     "cpu_seconds": 170.0,
+     "gpu_mem_mib": 517,
+     "op": "vitals",
+     "read_bytes": 1700
+    },
+    {
+     "at": 100.0,
+     "cpu_seconds": 180.0,
+     "gpu_mem_mib": 518,
+     "op": "vitals",
+     "read_bytes": 1800
+    },
+    {
+     "at": 105.0,
+     "cpu_seconds": 190.0,
+     "gpu_mem_mib": 519,
+     "op": "vitals",
+     "read_bytes": 1900
+    },
+    {
+     "at": 110.0,
+     "cpu_seconds": 200.0,
+     "gpu_mem_mib": 520,
+     "op": "vitals",
+     "read_bytes": 2000
+    },
+    {
+     "at": 115.0,
+     "cpu_seconds": 210.0,
+     "gpu_mem_mib": 521,
+     "op": "vitals",
+     "read_bytes": 2100
+    },
+    {
+     "at": 120.0,
+     "cpu_seconds": 220.0,
+     "gpu_mem_mib": 522,
+     "op": "vitals",
+     "read_bytes": 2200
+    },
+    {
+     "at": 125.0,
+     "cpu_seconds": 230.0,
+     "gpu_mem_mib": 523,
+     "op": "vitals",
+     "read_bytes": 2300
+    },
+    {
+     "at": 130.0,
+     "cpu_seconds": 240.0,
+     "gpu_mem_mib": 524,
+     "op": "vitals",
+     "read_bytes": 2400
+    },
+    {
+     "at": 135.0,
+     "cpu_seconds": 250.0,
+     "gpu_mem_mib": 525,
+     "op": "vitals",
+     "read_bytes": 2500
+    },
+    {
+     "at": 140.0,
+     "cpu_seconds": 260.0,
+     "gpu_mem_mib": 526,
+     "op": "vitals",
+     "read_bytes": 2600
+    },
+    {
+     "at": 145.0,
+     "cpu_seconds": 270.0,
+     "gpu_mem_mib": 527,
+     "op": "vitals",
+     "read_bytes": 2700
+    },
+    {
+     "at": 150.0,
+     "cpu_seconds": 280.0,
+     "gpu_mem_mib": 528,
+     "op": "vitals",
+     "read_bytes": 2800
+    },
+    {
+     "at": 155.0,
+     "cpu_seconds": 290.0,
+     "gpu_mem_mib": 529,
+     "op": "vitals",
+     "read_bytes": 2900
+    },
+    {
+     "at": 160.0,
+     "cpu_seconds": 300.0,
+     "gpu_mem_mib": 530,
+     "op": "vitals",
+     "read_bytes": 3000
+    },
+    {
+     "at": 165.0,
+     "cpu_seconds": 310.0,
+     "gpu_mem_mib": 531,
+     "op": "vitals",
+     "read_bytes": 3100
+    },
+    {
+     "at": 170.0,
+     "cpu_seconds": 320.0,
+     "gpu_mem_mib": 532,
+     "op": "vitals",
+     "read_bytes": 3200
+    },
+    {
+     "at": 175.0,
+     "cpu_seconds": 330.0,
+     "gpu_mem_mib": 533,
+     "op": "vitals",
+     "read_bytes": 3300
+    },
+    {
+     "at": 180.0,
+     "cpu_seconds": 340.0,
+     "gpu_mem_mib": 534,
+     "op": "vitals",
+     "read_bytes": 3400
+    },
+    {
+     "at": 185.0,
+     "cpu_seconds": 350.0,
+     "gpu_mem_mib": 535,
+     "op": "vitals",
+     "read_bytes": 3500
+    },
+    {
+     "at": 190.0,
+     "cpu_seconds": 360.0,
+     "gpu_mem_mib": 536,
+     "op": "vitals",
+     "read_bytes": 3600
+    },
+    {
+     "at": 195.0,
+     "cpu_seconds": 370.0,
+     "gpu_mem_mib": 537,
+     "op": "vitals",
+     "read_bytes": 3700
+    },
+    {
+     "at": 200.0,
+     "cpu_seconds": 380.0,
+     "gpu_mem_mib": 538,
+     "op": "vitals",
+     "read_bytes": 3800
+    },
+    {
+     "at": 205.0,
+     "cpu_seconds": 390.0,
+     "gpu_mem_mib": 539,
+     "op": "vitals",
+     "read_bytes": 3900
+    },
+    {
+     "at": 210.0,
+     "cpu_seconds": 400.0,
+     "gpu_mem_mib": 540,
+     "op": "vitals",
+     "read_bytes": 4000
+    },
+    {
+     "at": 215.0,
+     "cpu_seconds": 410.0,
+     "gpu_mem_mib": 541,
+     "op": "vitals",
+     "read_bytes": 4100
+    },
+    {
+     "at": 220.0,
+     "cpu_seconds": 420.0,
+     "gpu_mem_mib": 542,
+     "op": "vitals",
+     "read_bytes": 4200
+    },
+    {
+     "at": 225.0,
+     "cpu_seconds": 430.0,
+     "gpu_mem_mib": 543,
+     "op": "vitals",
+     "read_bytes": 4300
+    },
+    {
+     "at": 230.0,
+     "cpu_seconds": 440.0,
+     "gpu_mem_mib": 544,
+     "op": "vitals",
+     "read_bytes": 4400
+    },
+    {
+     "at": 235.0,
+     "cpu_seconds": 450.0,
+     "gpu_mem_mib": 545,
+     "op": "vitals",
+     "read_bytes": 4500
+    },
+    {
+     "at": 240.0,
+     "cpu_seconds": 460.0,
+     "gpu_mem_mib": 546,
+     "op": "vitals",
+     "read_bytes": 4600
+    },
+    {
+     "at": 245.0,
+     "cpu_seconds": 470.0,
+     "gpu_mem_mib": 547,
+     "op": "vitals",
+     "read_bytes": 4700
+    },
+    {
+     "at": 250.0,
+     "cpu_seconds": 480.0,
+     "gpu_mem_mib": 548,
+     "op": "vitals",
+     "read_bytes": 4800
+    },
+    {
+     "at": 255.0,
+     "cpu_seconds": 490.0,
+     "gpu_mem_mib": 549,
+     "op": "vitals",
+     "read_bytes": 4900
+    },
+    {
+     "at": 260.0,
+     "cpu_seconds": 500.0,
+     "gpu_mem_mib": 550,
+     "op": "vitals",
+     "read_bytes": 5000
+    },
+    {
+     "at": 265.0,
+     "cpu_seconds": 510.0,
+     "gpu_mem_mib": 551,
+     "op": "vitals",
+     "read_bytes": 5100
+    },
+    {
+     "at": 270.0,
+     "cpu_seconds": 520.0,
+     "gpu_mem_mib": 552,
+     "op": "vitals",
+     "read_bytes": 5200
+    },
+    {
+     "at": 275.0,
+     "cpu_seconds": 530.0,
+     "gpu_mem_mib": 553,
+     "op": "vitals",
+     "read_bytes": 5300
+    },
+    {
+     "at": 280.0,
+     "cpu_seconds": 540.0,
+     "gpu_mem_mib": 554,
+     "op": "vitals",
+     "read_bytes": 5400
+    },
+    {
+     "at": 285.0,
+     "cpu_seconds": 550.0,
+     "gpu_mem_mib": 555,
+     "op": "vitals",
+     "read_bytes": 5500
+    },
+    {
+     "at": 290.0,
+     "cpu_seconds": 560.0,
+     "gpu_mem_mib": 556,
+     "op": "vitals",
+     "read_bytes": 5600
+    },
+    {
+     "at": 295.0,
+     "cpu_seconds": 570.0,
+     "gpu_mem_mib": 557,
+     "op": "vitals",
+     "read_bytes": 5700
+    },
+    {
+     "at": 300.0,
+     "cpu_seconds": 580.0,
+     "gpu_mem_mib": 558,
+     "op": "vitals",
+     "read_bytes": 5800
+    },
+    {
+     "at": 305.0,
+     "cpu_seconds": 590.0,
+     "gpu_mem_mib": 559,
+     "op": "vitals",
+     "read_bytes": 5900
+    },
+    {
+     "at": 310.0,
+     "cpu_seconds": 600.0,
+     "gpu_mem_mib": 560,
+     "op": "vitals",
+     "read_bytes": 6000
+    },
+    {
+     "at": 315.0,
+     "cpu_seconds": 610.0,
+     "gpu_mem_mib": 561,
+     "op": "vitals",
+     "read_bytes": 6100
+    },
+    {
+     "at": 320.0,
+     "cpu_seconds": 620.0,
+     "gpu_mem_mib": 562,
+     "op": "vitals",
+     "read_bytes": 6200
+    },
+    {
+     "at": 325.0,
+     "cpu_seconds": 630.0,
+     "gpu_mem_mib": 563,
+     "op": "vitals",
+     "read_bytes": 6300
+    },
+    {
+     "at": 330.0,
+     "cpu_seconds": 640.0,
+     "gpu_mem_mib": 564,
+     "op": "vitals",
+     "read_bytes": 6400
+    },
+    {
+     "at": 335.0,
+     "cpu_seconds": 650.0,
+     "gpu_mem_mib": 565,
+     "op": "vitals",
+     "read_bytes": 6500
+    },
+    {
+     "at": 340.0,
+     "cpu_seconds": 660.0,
+     "gpu_mem_mib": 566,
+     "op": "vitals",
+     "read_bytes": 6600
+    },
+    {
+     "at": 345.0,
+     "cpu_seconds": 670.0,
+     "gpu_mem_mib": 567,
+     "op": "vitals",
+     "read_bytes": 6700
+    },
+    {
+     "at": 350.0,
+     "cpu_seconds": 680.0,
+     "gpu_mem_mib": 568,
+     "op": "vitals",
+     "read_bytes": 6800
+    },
+    {
+     "at": 355.0,
+     "cpu_seconds": 690.0,
+     "gpu_mem_mib": 569,
+     "op": "vitals",
+     "read_bytes": 6900
+    }
+   ],
+   "policy": {
+    "give_up_s": 1200.0,
+    "max_s": 7200.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": null
+    },
+    "dp_size": 1,
+    "is_done": false,
+    "last_log_at": 5.0,
+    "last_log_line": "NCCL INFO Bootstrap : Using eth0",
+    "last_progress_at": {
+     "with_cpu": 355.0,
+     "without_cpu": 5.0
+    },
+    "step_durations": {},
+    "steps": {
+     "COMPILE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "START": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 1555.0,
+    "hint": "Looks stuck while the GPUs connect to each other",
+    "reason": "no progress for 5 min",
+    "stalled_for_s": 355.0,
+    "state": "stalled"
+   }
+  },
+  {
+   "init": {
+    "backend": "vllm",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 0.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "stalled_minutes_floor",
+   "note": null,
+   "now": 360.0,
+   "ops": [
+    {
+     "line": "INFO x",
+     "now": 0.001,
+     "op": "feed"
+    }
+   ],
+   "policy": {
+    "give_up_s": 1200.0,
+    "max_s": 7200.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": null
+    },
+    "dp_size": 1,
+    "is_done": false,
+    "last_log_at": 0.001,
+    "last_log_line": "INFO x",
+    "last_progress_at": {
+     "with_cpu": 0.001,
+     "without_cpu": 0.001
+    },
+    "step_durations": {},
+    "steps": {
+     "COMPILE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "START": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 1200.001,
+    "hint": null,
+    "reason": "no progress for 5 min",
+    "stalled_for_s": 359.999,
+    "state": "stalled"
+   }
+  },
+  {
+   "init": {
+    "backend": "vllm",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 0.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "counter_reset_lower_count_and_changed_total",
+   "note": "Review Focus 4: a counter reset (lower count, then a changed total) across two sources",
+   "now": 100.0,
+   "ops": [
+    {
+     "line": "(Worker_TP0 pid=1) Loading safetensors checkpoint shards:  50% Completed | 5/10 [00:01<00:01]",
+     "now": 10.0,
+     "op": "feed"
+    },
+    {
+     "line": "(Worker_TP1 pid=2) Loading safetensors checkpoint shards:  70% Completed | 7/10 [00:01<00:01]",
+     "now": 11.0,
+     "op": "feed"
+    },
+    {
+     "line": "(Worker_TP0 pid=1) Loading safetensors checkpoint shards:  80% Completed | 8/10 [00:01<00:01]",
+     "now": 20.0,
+     "op": "feed"
+    },
+    {
+     "line": "(Worker_TP0 pid=1) Loading safetensors checkpoint shards:  30% Completed | 3/10 [00:01<00:01]",
+     "now": 30.0,
+     "op": "feed"
+    },
+    {
+     "line": "(Worker_TP1 pid=2) Loading safetensors checkpoint shards:  16% Completed | 2/12 [00:01<00:01]",
+     "now": 40.0,
+     "op": "feed"
+    },
+    {
+     "line": "(Worker_TP0 pid=1) Loading safetensors checkpoint shards:  50% Completed | 5/10 [00:01<00:01]",
+     "now": 41.0,
+     "op": "feed"
+    }
+   ],
+   "policy": {
+    "give_up_s": 1200.0,
+    "max_s": 7200.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": [
+      5,
+      10
+     ]
+    },
+    "dp_size": 1,
+    "is_done": false,
+    "last_log_at": 41.0,
+    "last_log_line": "(Worker_TP0 pid=1) Loading safetensors checkpoint shards:  50% Completed | 5/10 [00:01<00:01]",
+    "last_progress_at": {
+     "with_cpu": 41.0,
+     "without_cpu": 41.0
+    },
+    "step_durations": {
+     "START": 10.0
+    },
+    "steps": {
+     "COMPILE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "START": {
+      "done": true,
+      "ended_at": 10.0,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 10.0
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 1241.0,
+    "hint": null,
+    "reason": null,
+    "stalled_for_s": 59.0,
+    "state": "progressing"
+   }
+  },
+  {
+   "init": {
+    "backend": "vllm",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 0.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "counter_mixed_totals_most_common",
+   "note": null,
+   "now": 20.0,
+   "ops": [
+    {
+     "line": "(Worker_TP0 pid=1) Loading safetensors checkpoint shards: 1/10 [",
+     "now": 10.0,
+     "op": "feed"
+    },
+    {
+     "line": "(Worker_TP1 pid=2) Loading safetensors checkpoint shards: 4/10 [",
+     "now": 11.0,
+     "op": "feed"
+    },
+    {
+     "line": "(Worker_TP2 pid=3) Loading safetensors checkpoint shards: 1/12 [",
+     "now": 12.0,
+     "op": "feed"
+    }
+   ],
+   "policy": {
+    "give_up_s": 1200.0,
+    "max_s": 7200.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": [
+      1,
+      10
+     ]
+    },
+    "dp_size": 1,
+    "is_done": false,
+    "last_log_at": 12.0,
+    "last_log_line": "(Worker_TP2 pid=3) Loading safetensors checkpoint shards: 1/12 [",
+    "last_progress_at": {
+     "with_cpu": 12.0,
+     "without_cpu": 12.0
+    },
+    "step_durations": {
+     "START": 10.0
+    },
+    "steps": {
+     "COMPILE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "START": {
+      "done": true,
+      "ended_at": 10.0,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 10.0
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 1212.0,
+    "hint": null,
+    "reason": null,
+    "stalled_for_s": 8.0,
+    "state": "progressing"
+   }
+  },
+  {
+   "init": {
+    "backend": "vllm",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 0.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "vitals_thresholds_exact",
+   "note": "gpu +64 counts, +63 not; read +16 MiB counts, -1 not; cpu exactly 0.5*interval counts; duplicate at skipped; None never counts",
+   "now": 400.0,
+   "ops": [
+    {
+     "at": 5.0,
+     "cpu_seconds": 0.0,
+     "gpu_mem_mib": 1000,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 10.0,
+     "cpu_seconds": 0.0,
+     "gpu_mem_mib": 1064,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 15.0,
+     "cpu_seconds": 0.0,
+     "gpu_mem_mib": 1127,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 20.0,
+     "cpu_seconds": 0.0,
+     "gpu_mem_mib": 1127,
+     "op": "vitals",
+     "read_bytes": 16777216
+    },
+    {
+     "at": 25.0,
+     "cpu_seconds": 0.0,
+     "gpu_mem_mib": 1127,
+     "op": "vitals",
+     "read_bytes": 33554431
+    },
+    {
+     "at": 30.0,
+     "cpu_seconds": 2.5,
+     "gpu_mem_mib": 1127,
+     "op": "vitals",
+     "read_bytes": 33554431
+    },
+    {
+     "at": 35.0,
+     "cpu_seconds": 4.99,
+     "gpu_mem_mib": 1127,
+     "op": "vitals",
+     "read_bytes": 33554431
+    },
+    {
+     "at": 35.0,
+     "cpu_seconds": 90.0,
+     "gpu_mem_mib": 9000,
+     "op": "vitals",
+     "read_bytes": 999999999
+    },
+    {
+     "at": 40.0,
+     "cpu_seconds": null,
+     "gpu_mem_mib": null,
+     "op": "vitals",
+     "read_bytes": null
+    },
+    {
+     "at": 45.0,
+     "cpu_seconds": 500.0,
+     "gpu_mem_mib": 1,
+     "op": "vitals",
+     "read_bytes": 0
+    }
+   ],
+   "policy": {
+    "give_up_s": 1200.0,
+    "max_s": 7200.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": null
+    },
+    "dp_size": 1,
+    "is_done": false,
+    "last_log_at": null,
+    "last_log_line": null,
+    "last_progress_at": {
+     "with_cpu": 30.0,
+     "without_cpu": 20.0
+    },
+    "step_durations": {},
+    "steps": {
+     "COMPILE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "START": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 1230.0,
+    "hint": "CPU busy but nothing else moving",
+    "reason": "no progress for 6 min",
+    "stalled_for_s": 380.0,
+    "state": "stalled"
+   }
+  },
+  {
+   "init": {
+    "backend": "vllm",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 0.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "gpu_change_downwards_counts",
+   "note": null,
+   "now": 611.0,
+   "ops": [
+    {
+     "at": 5.0,
+     "cpu_seconds": null,
+     "gpu_mem_mib": 5000,
+     "op": "vitals",
+     "read_bytes": null
+    },
+    {
+     "at": 310.5,
+     "cpu_seconds": null,
+     "gpu_mem_mib": 4936,
+     "op": "vitals",
+     "read_bytes": null
+    }
+   ],
+   "policy": {
+    "give_up_s": 1200.0,
+    "max_s": 7200.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": null
+    },
+    "dp_size": 1,
+    "is_done": false,
+    "last_log_at": null,
+    "last_log_line": null,
+    "last_progress_at": {
+     "with_cpu": 310.5,
+     "without_cpu": 310.5
+    },
+    "step_durations": {},
+    "steps": {
+     "COMPILE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "START": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 1510.5,
+    "hint": null,
+    "reason": "no progress for 5 min",
+    "stalled_for_s": 300.5,
+    "state": "stalled"
+   }
+  },
+  {
+   "init": {
+    "backend": "vllm",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 1000.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "vitals_before_start_clamp",
+   "note": null,
+   "now": 1500.0,
+   "ops": [
+    {
+     "at": 980.0,
+     "cpu_seconds": 0.0,
+     "gpu_mem_mib": 0,
+     "op": "vitals",
+     "read_bytes": 0
+    },
+    {
+     "at": 990.0,
+     "cpu_seconds": 100.0,
+     "gpu_mem_mib": 0,
+     "op": "vitals",
+     "read_bytes": 0
+    }
+   ],
+   "policy": {
+    "give_up_s": 400.0,
+    "max_s": 7200.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": null
+    },
+    "dp_size": 1,
+    "is_done": false,
+    "last_log_at": null,
+    "last_log_line": null,
+    "last_progress_at": {
+     "with_cpu": 1000.0,
+     "without_cpu": 1000.0
+    },
+    "step_durations": {},
+    "steps": {
+     "COMPILE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "START": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 1000.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 400.0,
+    "hint": null,
+    "reason": "no progress for 8 min",
+    "stalled_for_s": 500.0,
+    "state": "give_up"
+   }
+  },
+  {
+   "init": {
+    "backend": "vllm",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 0.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "dp3_quorum_kv_partial",
+   "note": null,
+   "now": 60.0,
+   "ops": [
+    {
+     "line": "INFO non-default args: {'data_parallel_size': 3, 'tensor_parallel_size': 2}",
+     "now": 1.0,
+     "op": "feed"
+    },
+    {
+     "line": "(EngineCore_DP0 pid=10) INFO Available KV cache memory: 14.51 GiB",
+     "now": 50.0,
+     "op": "feed"
+    },
+    {
+     "line": "(EngineCore_DP1 pid=11) INFO Available KV cache memory: 14.51 GiB",
+     "now": 52.0,
+     "op": "feed"
+    }
+   ],
+   "policy": {
+    "give_up_s": 1200.0,
+    "max_s": 7200.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": null
+    },
+    "dp_size": 3,
+    "is_done": false,
+    "last_log_at": 52.0,
+    "last_log_line": "(EngineCore_DP1 pid=11) INFO Available KV cache memory: 14.51 GiB",
+    "last_progress_at": {
+     "with_cpu": 52.0,
+     "without_cpu": 52.0
+    },
+    "step_durations": {
+     "COMPILE": 0.0,
+     "START": 50.0,
+     "WEIGHTS": 0.0
+    },
+    "steps": {
+     "COMPILE": {
+      "done": true,
+      "ended_at": 50.0,
+      "started": true,
+      "started_at": 50.0
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 50.0
+     },
+     "START": {
+      "done": true,
+      "ended_at": 50.0,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": true,
+      "ended_at": 50.0,
+      "started": false,
+      "started_at": 50.0
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 1252.0,
+    "hint": null,
+    "reason": null,
+    "stalled_for_s": 8.0,
+    "state": "progressing"
+   }
+  },
+  {
+   "init": {
+    "backend": "vllm",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 0.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "watcher_chunk_feed_last_line",
+   "note": "feed_chunk: the watcher feeds all of a read's events with the read's last line",
+   "now": 330.0,
+   "ops": [
+    {
+     "chunk": "Loading safetensors checkpoint shards:  50% Completed | 1/2 [00:01<00:01](Worker_TP0 pid=9) INFO NCCL init_process_group done\r\nLoading safetensors checkpoint shards: 100% Completed | 2/2 [00:02<00:00]\n",
+     "now": 20.0,
+     "op": "feed_chunk"
+    }
+   ],
+   "policy": {
+    "give_up_s": 1200.0,
+    "max_s": 7200.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": [
+      2,
+      2
+     ]
+    },
+    "dp_size": 1,
+    "is_done": false,
+    "last_log_at": 20.0,
+    "last_log_line": "Loading safetensors checkpoint shards: 100% Completed | 2/2 [00:02<00:00]",
+    "last_progress_at": {
+     "with_cpu": 20.0,
+     "without_cpu": 20.0
+    },
+    "step_durations": {
+     "START": 20.0
+    },
+    "steps": {
+     "COMPILE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "START": {
+      "done": true,
+      "ended_at": 20.0,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 20.0
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 1220.0,
+    "hint": null,
+    "reason": "no progress for 5 min",
+    "stalled_for_s": 310.0,
+    "state": "stalled"
+   }
+  },
+  {
+   "init": {
+    "backend": "llamacpp",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 0.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "done_then_evaluated",
+   "note": null,
+   "now": 2000.0,
+   "ops": [
+    {
+     "line": "srv    load_model: loading model '/models/x.gguf'",
+     "now": 1.0,
+     "op": "feed"
+    },
+    {
+     "line": "llama_model_load: loading tensors 40%",
+     "now": 3.0,
+     "op": "feed"
+    },
+    {
+     "line": "srv  load_model: model loaded",
+     "now": 9.0,
+     "op": "feed"
+    },
+    {
+     "now": 10.0,
+     "op": "warmup"
+    },
+    {
+     "now": 12.5,
+     "op": "done"
+    }
+   ],
+   "policy": {
+    "give_up_s": 1200.0,
+    "max_s": 7200.0,
+    "warn_s": 300.0
+   },
+   "tracker_state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": [
+      40,
+      100
+     ]
+    },
+    "dp_size": 1,
+    "is_done": true,
+    "last_log_at": 9.0,
+    "last_log_line": "srv  load_model: model loaded",
+    "last_progress_at": {
+     "with_cpu": 12.5,
+     "without_cpu": 12.5
+    },
+    "step_durations": {
+     "COMPILE": 0.0,
+     "GRAPHS": 0.0,
+     "KV": 0.0,
+     "START": 1.0,
+     "TUNE": 0.0,
+     "WARMUP": 2.5,
+     "WEIGHTS": 8.0
+    },
+    "steps": {
+     "COMPILE": {
+      "done": true,
+      "ended_at": 9.0,
+      "started": false,
+      "started_at": 9.0
+     },
+     "GRAPHS": {
+      "done": true,
+      "ended_at": 9.0,
+      "started": false,
+      "started_at": 9.0
+     },
+     "KV": {
+      "done": true,
+      "ended_at": 9.0,
+      "started": false,
+      "started_at": 9.0
+     },
+     "START": {
+      "done": true,
+      "ended_at": 1.0,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": true,
+      "ended_at": 9.0,
+      "started": false,
+      "started_at": 9.0
+     },
+     "WARMUP": {
+      "done": true,
+      "ended_at": 12.5,
+      "started": false,
+      "started_at": 10.0
+     },
+     "WEIGHTS": {
+      "done": true,
+      "ended_at": 9.0,
+      "started": true,
+      "started_at": 1.0
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 1212.5,
+    "hint": null,
+    "reason": "no progress for 33 min",
+    "stalled_for_s": 1987.5,
+    "state": "give_up"
+   }
+  }
+ ]
+}

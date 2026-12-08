@@ -1,0 +1,4785 @@
+{
+ "_about": "split_log_chunk over the whole of tests/fixtures/engine_logs/vllm-0.32.0-dp3-tp2-fp8.log (bytes decoded UTF-8 with replacement), each line parsed with the vllm grammar. Stored: every line that yields events, plus one in 50 of the others (the 0th, 50th, ... non-event line). Every line index NOT stored yields no events. line_count is the length of split_log_chunk's output.",
+ "backend": "vllm",
+ "event_line_count": 312,
+ "line_count": 864,
+ "lines": [
+  {
+   "events": [],
+   "index": 0,
+   "line": "(MainProcess pid=2044944) INFO 10-18 17:41:33 [api_utils.py:347]   █▄█▀ █     █     █     █  model   Qwen/Qwen3.8-27B-FP8"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": 3,
+     "kind": "layout",
+     "replica": "MainProcess",
+     "step": null,
+     "text": "INFO 10-18 17:41:33 [api_utils.py:286] non-default args: {'model_tag': 'Qwen/Qwen3.8-27B-FP8', 'api_server_count': 3, 'enable_auto_tool_choice': True, 'tool_call_parser': 'qwen3_xml', 'enable_prompt_tokens_details': True, 'host': '127.0.0.1', 'port': 10000, 'model': 'Qwen/Qwen3.8-27B-FP8', 'revision': 'main', 'max_model_len': 262144, 'served_model_name': ['qwen3.8-27b-fp8'], 'reasoning_parser': 'qwen3', 'tensor_parallel_size': 2, 'data_parallel_size': 3, 'kv_cache_dtype': 'fp8', 'enable_prefix_caching': True, 'max_num_batched_tokens': 8192, 'max_num_seqs': 32, 'scheduling_policy': 'priority', 'speculative_config': {'method': 'mtp', 'num_speculative_tokens': 1}, 'compilation_config': {'mode': None, 'debug_dump_path': None, 'cache_dir': '', 'compile_cache_save_format': 'binary', 'backend': 'inductor', 'custom_ops': [], 'ir_enable_torch_wrap': None, 'splitting_ops': None, 'compile_mm_encoder': False, 'cudagraph_mm_encoder': False, 'encoder_cudagraph_token_budgets': [], 'encoder_cudagraph_max_vision_items_per_batch': 0, 'encoder_cudagraph_max_frames_per_batch': None, 'cudagraph_decoder_replay': True, 'decoder_replay_cudagraph_capture_sizes': [], 'decoder_replay_trim_threshold': 768, 'compile_sizes': None, 'compile_ranges_endpoints': None, 'inductor_compile_config': {'enable_auto_functionalized_v2': False, 'combo_kernels': True, 'benchmark_combo_kernel': True}, 'inductor_passes': {}, 'cudagraph_mode': None, 'cudagraph_num_of_warmups': 0, 'cudagraph_capture_sizes': [1, 2, 4, 8, 16, 24, 32, 48, 64, 96], 'cudagraph_copy_inputs': False, 'cudagraph_specialize_lora': True, 'use_inductor_graph_partition': None, 'pass_config': {}, 'max_cudagraph_capture_size': None, 'dynamic_shapes_config': {'type': <DynamicShapesType.BACKED: 'backed'>, 'evaluate_guards': False, 'assume_32_bit_indexing': False}, 'local_cache_dir': None, 'fast_moe_cold_start': None, 'static_all_moe_layers': []}}",
+     "total": null
+    }
+   ],
+   "index": 3,
+   "line": "(MainProcess pid=2044944) INFO 10-18 17:41:33 [api_utils.py:286] non-default args: {'model_tag': 'Qwen/Qwen3.8-27B-FP8', 'api_server_count': 3, 'enable_auto_tool_choice': True, 'tool_call_parser': 'qwen3_xml', 'enable_prompt_tokens_details': True, 'host': '127.0.0.1', 'port': 10000, 'model': 'Qwen/Qwen3.8-27B-FP8', 'revision': 'main', 'max_model_len': 262144, 'served_model_name': ['qwen3.8-27b-fp8'], 'reasoning_parser': 'qwen3', 'tensor_parallel_size': 2, 'data_parallel_size': 3, 'kv_cache_dtype': 'fp8', 'enable_prefix_caching': True, 'max_num_batched_tokens': 8192, 'max_num_seqs': 32, 'scheduling_policy': 'priority', 'speculative_config': {'method': 'mtp', 'num_speculative_tokens': 1}, 'compilation_config': {'mode': None, 'debug_dump_path': None, 'cache_dir': '', 'compile_cache_save_format': 'binary', 'backend': 'inductor', 'custom_ops': [], 'ir_enable_torch_wrap': None, 'splitting_ops': None, 'compile_mm_encoder': False, 'cudagraph_mm_encoder': False, 'encoder_cudagraph_token_budgets': [], 'encoder_cudagraph_max_vision_items_per_batch': 0, 'encoder_cudagraph_max_frames_per_batch': None, 'cudagraph_decoder_replay': True, 'decoder_replay_cudagraph_capture_sizes': [], 'decoder_replay_trim_threshold': 768, 'compile_sizes': None, 'compile_ranges_endpoints': None, 'inductor_compile_config': {'enable_auto_functionalized_v2': False, 'combo_kernels': True, 'benchmark_combo_kernel': True}, 'inductor_passes': {}, 'cudagraph_mode': None, 'cudagraph_num_of_warmups': 0, 'cudagraph_capture_sizes': [1, 2, 4, 8, 16, 24, 32, 48, 64, 96], 'cudagraph_copy_inputs': False, 'cudagraph_specialize_lora': True, 'use_inductor_graph_partition': None, 'pass_config': {}, 'max_cudagraph_capture_size': None, 'dynamic_shapes_config': {'type': <DynamicShapesType.BACKED: 'backed'>, 'evaluate_guards': False, 'assume_32_bit_indexing': False}, 'local_cache_dir': None, 'fast_moe_cold_start': None, 'static_all_moe_layers': []}}"
+  },
+  {
+   "events": [],
+   "index": 51,
+   "line": "Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 595.75it/s]"
+  },
+  {
+   "events": [],
+   "index": 101,
+   "line": "(Worker pid=2049656) WARNING 10-18 17:42:59 [flashinfer_all_reduce.py:425] FlashInfer All Reduce is disabled because it is not supported for world_size=2."
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   0% Completed | 0/66 [00:00<?, ?it/s]",
+     "total": 66
+    }
+   ],
+   "index": 126,
+   "line": "Loading safetensors checkpoint shards:   0% Completed | 0/66 [00:00<?, ?it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   2% Completed | 1/66 [00:00<00:07,  9.05it/s]",
+     "total": 66
+    }
+   ],
+   "index": 127,
+   "line": "Loading safetensors checkpoint shards:   2% Completed | 1/66 [00:00<00:07,  9.05it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   3% Completed | 2/66 [00:00<00:07,  9.14it/s]",
+     "total": 66
+    }
+   ],
+   "index": 129,
+   "line": "Loading safetensors checkpoint shards:   3% Completed | 2/66 [00:00<00:07,  9.14it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 3,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   5% Completed | 3/66 [00:00<00:08,  7.77it/s]",
+     "total": 66
+    }
+   ],
+   "index": 130,
+   "line": "Loading safetensors checkpoint shards:   5% Completed | 3/66 [00:00<00:08,  7.77it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 4,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   6% Completed | 4/66 [00:00<00:08,  7.72it/s]",
+     "total": 66
+    }
+   ],
+   "index": 131,
+   "line": "Loading safetensors checkpoint shards:   6% Completed | 4/66 [00:00<00:08,  7.72it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 5,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   8% Completed | 5/66 [00:00<00:08,  7.25it/s]",
+     "total": 66
+    }
+   ],
+   "index": 132,
+   "line": "Loading safetensors checkpoint shards:   8% Completed | 5/66 [00:00<00:08,  7.25it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 6,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   9% Completed | 6/66 [00:00<00:07,  7.80it/s]",
+     "total": 66
+    }
+   ],
+   "index": 133,
+   "line": "Loading safetensors checkpoint shards:   9% Completed | 6/66 [00:00<00:07,  7.80it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 7,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  11% Completed | 7/66 [00:00<00:07,  7.66it/s]",
+     "total": 66
+    }
+   ],
+   "index": 135,
+   "line": "Loading safetensors checkpoint shards:  11% Completed | 7/66 [00:00<00:07,  7.66it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 8,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  12% Completed | 8/66 [00:01<00:07,  8.09it/s]",
+     "total": 66
+    }
+   ],
+   "index": 136,
+   "line": "Loading safetensors checkpoint shards:  12% Completed | 8/66 [00:01<00:07,  8.09it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 9,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  14% Completed | 9/66 [00:01<00:06,  8.50it/s]",
+     "total": 66
+    }
+   ],
+   "index": 137,
+   "line": "Loading safetensors checkpoint shards:  14% Completed | 9/66 [00:01<00:06,  8.50it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 11,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  17% Completed | 11/66 [00:01<00:05,  9.51it/s]",
+     "total": 66
+    }
+   ],
+   "index": 138,
+   "line": "Loading safetensors checkpoint shards:  17% Completed | 11/66 [00:01<00:05,  9.51it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 13,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  20% Completed | 13/66 [00:01<00:05,  9.84it/s]",
+     "total": 66
+    }
+   ],
+   "index": 139,
+   "line": "Loading safetensors checkpoint shards:  20% Completed | 13/66 [00:01<00:05,  9.84it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 15,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  23% Completed | 15/66 [00:01<00:05,  9.71it/s]",
+     "total": 66
+    }
+   ],
+   "index": 140,
+   "line": "Loading safetensors checkpoint shards:  23% Completed | 15/66 [00:01<00:05,  9.71it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   0% Completed | 0/66 [00:00<?, ?it/s]",
+     "total": 66
+    }
+   ],
+   "index": 141,
+   "line": "Loading safetensors checkpoint shards:   0% Completed | 0/66 [00:00<?, ?it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   2% Completed | 1/66 [00:00<00:07,  8.97it/s]",
+     "total": 66
+    }
+   ],
+   "index": 142,
+   "line": "Loading safetensors checkpoint shards:   2% Completed | 1/66 [00:00<00:07,  8.97it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 17,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  26% Completed | 17/66 [00:01<00:04,  9.85it/s]",
+     "total": 66
+    }
+   ],
+   "index": 143,
+   "line": "Loading safetensors checkpoint shards:  26% Completed | 17/66 [00:01<00:04,  9.85it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   3% Completed | 2/66 [00:00<00:07,  8.60it/s]",
+     "total": 66
+    }
+   ],
+   "index": 144,
+   "line": "Loading safetensors checkpoint shards:   3% Completed | 2/66 [00:00<00:07,  8.60it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 3,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   5% Completed | 3/66 [00:00<00:07,  8.13it/s]",
+     "total": 66
+    }
+   ],
+   "index": 145,
+   "line": "Loading safetensors checkpoint shards:   5% Completed | 3/66 [00:00<00:07,  8.13it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 19,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  29% Completed | 19/66 [00:02<00:04,  9.86it/s]",
+     "total": 66
+    }
+   ],
+   "index": 146,
+   "line": "Loading safetensors checkpoint shards:  29% Completed | 19/66 [00:02<00:04,  9.86it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 4,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   6% Completed | 4/66 [00:00<00:07,  7.78it/s]",
+     "total": 66
+    }
+   ],
+   "index": 147,
+   "line": "Loading safetensors checkpoint shards:   6% Completed | 4/66 [00:00<00:07,  7.78it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 20,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  30% Completed | 20/66 [00:02<00:04,  9.56it/s]",
+     "total": 66
+    }
+   ],
+   "index": 148,
+   "line": "Loading safetensors checkpoint shards:  30% Completed | 20/66 [00:02<00:04,  9.56it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 21,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  32% Completed | 21/66 [00:02<00:04,  9.12it/s]",
+     "total": 66
+    }
+   ],
+   "index": 149,
+   "line": "Loading safetensors checkpoint shards:  32% Completed | 21/66 [00:02<00:04,  9.12it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 5,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   8% Completed | 5/66 [00:00<00:08,  7.54it/s]",
+     "total": 66
+    }
+   ],
+   "index": 150,
+   "line": "Loading safetensors checkpoint shards:   8% Completed | 5/66 [00:00<00:08,  7.54it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 22,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  33% Completed | 22/66 [00:02<00:04,  8.88it/s]",
+     "total": 66
+    }
+   ],
+   "index": 151,
+   "line": "Loading safetensors checkpoint shards:  33% Completed | 22/66 [00:02<00:04,  8.88it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 6,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   9% Completed | 6/66 [00:00<00:08,  7.12it/s]",
+     "total": 66
+    }
+   ],
+   "index": 152,
+   "line": "Loading safetensors checkpoint shards:   9% Completed | 6/66 [00:00<00:08,  7.12it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 23,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  35% Completed | 23/66 [00:02<00:05,  8.35it/s]",
+     "total": 66
+    }
+   ],
+   "index": 153,
+   "line": "Loading safetensors checkpoint shards:  35% Completed | 23/66 [00:02<00:05,  8.35it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 7,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  11% Completed | 7/66 [00:00<00:08,  6.84it/s]",
+     "total": 66
+    }
+   ],
+   "index": 154,
+   "line": "Loading safetensors checkpoint shards:  11% Completed | 7/66 [00:00<00:08,  6.84it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 24,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  36% Completed | 24/66 [00:02<00:05,  8.40it/s]",
+     "total": 66
+    }
+   ],
+   "index": 155,
+   "line": "Loading safetensors checkpoint shards:  36% Completed | 24/66 [00:02<00:05,  8.40it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 8,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  12% Completed | 8/66 [00:01<00:08,  7.07it/s]",
+     "total": 66
+    }
+   ],
+   "index": 156,
+   "line": "Loading safetensors checkpoint shards:  12% Completed | 8/66 [00:01<00:08,  7.07it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 25,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  38% Completed | 25/66 [00:02<00:04,  8.39it/s]",
+     "total": 66
+    }
+   ],
+   "index": 157,
+   "line": "Loading safetensors checkpoint shards:  38% Completed | 25/66 [00:02<00:04,  8.39it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 26,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  39% Completed | 26/66 [00:02<00:04,  8.71it/s]",
+     "total": 66
+    }
+   ],
+   "index": 158,
+   "line": "Loading safetensors checkpoint shards:  39% Completed | 26/66 [00:02<00:04,  8.71it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 10,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  15% Completed | 10/66 [00:01<00:06,  8.16it/s]",
+     "total": 66
+    }
+   ],
+   "index": 159,
+   "line": "Loading safetensors checkpoint shards:  15% Completed | 10/66 [00:01<00:06,  8.16it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 11,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  17% Completed | 11/66 [00:01<00:06,  8.07it/s]",
+     "total": 66
+    }
+   ],
+   "index": 160,
+   "line": "Loading safetensors checkpoint shards:  17% Completed | 11/66 [00:01<00:06,  8.07it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 28,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  42% Completed | 28/66 [00:03<00:04,  8.33it/s]",
+     "total": 66
+    }
+   ],
+   "index": 161,
+   "line": "Loading safetensors checkpoint shards:  42% Completed | 28/66 [00:03<00:04,  8.33it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 12,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  18% Completed | 12/66 [00:01<00:06,  8.41it/s]",
+     "total": 66
+    }
+   ],
+   "index": 162,
+   "line": "Loading safetensors checkpoint shards:  18% Completed | 12/66 [00:01<00:06,  8.41it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 29,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  44% Completed | 29/66 [00:03<00:04,  8.49it/s]",
+     "total": 66
+    }
+   ],
+   "index": 163,
+   "line": "Loading safetensors checkpoint shards:  44% Completed | 29/66 [00:03<00:04,  8.49it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 13,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  20% Completed | 13/66 [00:01<00:06,  8.48it/s]",
+     "total": 66
+    }
+   ],
+   "index": 164,
+   "line": "Loading safetensors checkpoint shards:  20% Completed | 13/66 [00:01<00:06,  8.48it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 30,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  45% Completed | 30/66 [00:03<00:04,  8.79it/s]",
+     "total": 66
+    }
+   ],
+   "index": 165,
+   "line": "Loading safetensors checkpoint shards:  45% Completed | 30/66 [00:03<00:04,  8.79it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 14,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  21% Completed | 14/66 [00:01<00:06,  8.48it/s]",
+     "total": 66
+    }
+   ],
+   "index": 166,
+   "line": "Loading safetensors checkpoint shards:  21% Completed | 14/66 [00:01<00:06,  8.48it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 31,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  47% Completed | 31/66 [00:03<00:03,  9.00it/s]",
+     "total": 66
+    }
+   ],
+   "index": 167,
+   "line": "Loading safetensors checkpoint shards:  47% Completed | 31/66 [00:03<00:03,  9.00it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 16,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  24% Completed | 16/66 [00:01<00:05,  9.31it/s]",
+     "total": 66
+    }
+   ],
+   "index": 175,
+   "line": "Loading safetensors checkpoint shards:  24% Completed | 16/66 [00:01<00:05,  9.31it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 32,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  48% Completed | 32/66 [00:03<00:03,  8.54it/s]",
+     "total": 66
+    }
+   ],
+   "index": 176,
+   "line": "Loading safetensors checkpoint shards:  48% Completed | 32/66 [00:03<00:03,  8.54it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 17,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  26% Completed | 17/66 [00:02<00:05,  9.39it/s]",
+     "total": 66
+    }
+   ],
+   "index": 177,
+   "line": "Loading safetensors checkpoint shards:  26% Completed | 17/66 [00:02<00:05,  9.39it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 33,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  50% Completed | 33/66 [00:03<00:03,  8.41it/s]",
+     "total": 66
+    }
+   ],
+   "index": 178,
+   "line": "Loading safetensors checkpoint shards:  50% Completed | 33/66 [00:03<00:03,  8.41it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 18,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  27% Completed | 18/66 [00:02<00:05,  8.79it/s]",
+     "total": 66
+    }
+   ],
+   "index": 179,
+   "line": "Loading safetensors checkpoint shards:  27% Completed | 18/66 [00:02<00:05,  8.79it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 34,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  52% Completed | 34/66 [00:03<00:03,  8.19it/s]",
+     "total": 66
+    }
+   ],
+   "index": 180,
+   "line": "Loading safetensors checkpoint shards:  52% Completed | 34/66 [00:03<00:03,  8.19it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 35,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  53% Completed | 35/66 [00:04<00:03,  8.22it/s]",
+     "total": 66
+    }
+   ],
+   "index": 181,
+   "line": "Loading safetensors checkpoint shards:  53% Completed | 35/66 [00:04<00:03,  8.22it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 20,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  30% Completed | 20/66 [00:02<00:04,  9.50it/s]",
+     "total": 66
+    }
+   ],
+   "index": 182,
+   "line": "Loading safetensors checkpoint shards:  30% Completed | 20/66 [00:02<00:04,  9.50it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 21,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  32% Completed | 21/66 [00:02<00:04,  9.08it/s]",
+     "total": 66
+    }
+   ],
+   "index": 183,
+   "line": "Loading safetensors checkpoint shards:  32% Completed | 21/66 [00:02<00:04,  9.08it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 37,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  56% Completed | 37/66 [00:04<00:03,  8.42it/s]",
+     "total": 66
+    }
+   ],
+   "index": 184,
+   "line": "Loading safetensors checkpoint shards:  56% Completed | 37/66 [00:04<00:03,  8.42it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 38,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  58% Completed | 38/66 [00:04<00:03,  8.71it/s]",
+     "total": 66
+    }
+   ],
+   "index": 185,
+   "line": "Loading safetensors checkpoint shards:  58% Completed | 38/66 [00:04<00:03,  8.71it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 23,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  35% Completed | 23/66 [00:02<00:04,  9.84it/s]",
+     "total": 66
+    }
+   ],
+   "index": 186,
+   "line": "Loading safetensors checkpoint shards:  35% Completed | 23/66 [00:02<00:04,  9.84it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 24,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  36% Completed | 24/66 [00:02<00:04,  9.45it/s]",
+     "total": 66
+    }
+   ],
+   "index": 187,
+   "line": "Loading safetensors checkpoint shards:  36% Completed | 24/66 [00:02<00:04,  9.45it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 40,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  61% Completed | 40/66 [00:04<00:02,  9.16it/s]",
+     "total": 66
+    }
+   ],
+   "index": 188,
+   "line": "Loading safetensors checkpoint shards:  61% Completed | 40/66 [00:04<00:02,  9.16it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 26,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  39% Completed | 26/66 [00:02<00:03, 10.08it/s]",
+     "total": 66
+    }
+   ],
+   "index": 189,
+   "line": "Loading safetensors checkpoint shards:  39% Completed | 26/66 [00:02<00:03, 10.08it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 42,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  64% Completed | 42/66 [00:04<00:02,  9.14it/s]",
+     "total": 66
+    }
+   ],
+   "index": 190,
+   "line": "Loading safetensors checkpoint shards:  64% Completed | 42/66 [00:04<00:02,  9.14it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 27,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  41% Completed | 27/66 [00:03<00:04,  9.68it/s]",
+     "total": 66
+    }
+   ],
+   "index": 191,
+   "line": "Loading safetensors checkpoint shards:  41% Completed | 27/66 [00:03<00:04,  9.68it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 43,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  65% Completed | 43/66 [00:04<00:02,  9.26it/s]",
+     "total": 66
+    }
+   ],
+   "index": 192,
+   "line": "Loading safetensors checkpoint shards:  65% Completed | 43/66 [00:04<00:02,  9.26it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 28,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  42% Completed | 28/66 [00:03<00:04,  9.22it/s]",
+     "total": 66
+    }
+   ],
+   "index": 193,
+   "line": "Loading safetensors checkpoint shards:  42% Completed | 28/66 [00:03<00:04,  9.22it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 44,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  67% Completed | 44/66 [00:04<00:02,  9.16it/s]",
+     "total": 66
+    }
+   ],
+   "index": 194,
+   "line": "Loading safetensors checkpoint shards:  67% Completed | 44/66 [00:04<00:02,  9.16it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 29,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  44% Completed | 29/66 [00:03<00:03,  9.33it/s]",
+     "total": 66
+    }
+   ],
+   "index": 195,
+   "line": "Loading safetensors checkpoint shards:  44% Completed | 29/66 [00:03<00:03,  9.33it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 45,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  68% Completed | 45/66 [00:05<00:02,  8.28it/s]",
+     "total": 66
+    }
+   ],
+   "index": 198,
+   "line": "Loading safetensors checkpoint shards:  68% Completed | 45/66 [00:05<00:02,  8.28it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 30,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  45% Completed | 30/66 [00:03<00:04,  8.51it/s]",
+     "total": 66
+    }
+   ],
+   "index": 200,
+   "line": "Loading safetensors checkpoint shards:  45% Completed | 30/66 [00:03<00:04,  8.51it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 46,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  70% Completed | 46/66 [00:05<00:02,  8.58it/s]",
+     "total": 66
+    }
+   ],
+   "index": 202,
+   "line": "Loading safetensors checkpoint shards:  70% Completed | 46/66 [00:05<00:02,  8.58it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 31,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  47% Completed | 31/66 [00:03<00:04,  7.73it/s]",
+     "total": 66
+    }
+   ],
+   "index": 203,
+   "line": "Loading safetensors checkpoint shards:  47% Completed | 31/66 [00:03<00:04,  7.73it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 47,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  71% Completed | 47/66 [00:05<00:02,  8.86it/s]",
+     "total": 66
+    }
+   ],
+   "index": 204,
+   "line": "Loading safetensors checkpoint shards:  71% Completed | 47/66 [00:05<00:02,  8.86it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 32,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  48% Completed | 32/66 [00:03<00:04,  8.01it/s]",
+     "total": 66
+    }
+   ],
+   "index": 205,
+   "line": "Loading safetensors checkpoint shards:  48% Completed | 32/66 [00:03<00:04,  8.01it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 48,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  73% Completed | 48/66 [00:05<00:02,  8.89it/s]",
+     "total": 66
+    }
+   ],
+   "index": 206,
+   "line": "Loading safetensors checkpoint shards:  73% Completed | 48/66 [00:05<00:02,  8.89it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 33,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  50% Completed | 33/66 [00:03<00:03,  8.26it/s]",
+     "total": 66
+    }
+   ],
+   "index": 207,
+   "line": "Loading safetensors checkpoint shards:  50% Completed | 33/66 [00:03<00:03,  8.26it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 49,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  74% Completed | 49/66 [00:05<00:01,  9.03it/s]",
+     "total": 66
+    }
+   ],
+   "index": 208,
+   "line": "Loading safetensors checkpoint shards:  74% Completed | 49/66 [00:05<00:01,  9.03it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 34,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  52% Completed | 34/66 [00:03<00:03,  8.70it/s]",
+     "total": 66
+    }
+   ],
+   "index": 209,
+   "line": "Loading safetensors checkpoint shards:  52% Completed | 34/66 [00:03<00:03,  8.70it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 35,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  53% Completed | 35/66 [00:04<00:03,  8.76it/s]",
+     "total": 66
+    }
+   ],
+   "index": 210,
+   "line": "Loading safetensors checkpoint shards:  53% Completed | 35/66 [00:04<00:03,  8.76it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 51,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  77% Completed | 51/66 [00:05<00:01,  8.52it/s]",
+     "total": 66
+    }
+   ],
+   "index": 211,
+   "line": "Loading safetensors checkpoint shards:  77% Completed | 51/66 [00:05<00:01,  8.52it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 36,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  55% Completed | 36/66 [00:04<00:03,  8.50it/s]",
+     "total": 66
+    }
+   ],
+   "index": 212,
+   "line": "Loading safetensors checkpoint shards:  55% Completed | 36/66 [00:04<00:03,  8.50it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 52,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  79% Completed | 52/66 [00:05<00:01,  8.80it/s]",
+     "total": 66
+    }
+   ],
+   "index": 213,
+   "line": "Loading safetensors checkpoint shards:  79% Completed | 52/66 [00:05<00:01,  8.80it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 38,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  58% Completed | 38/66 [00:04<00:03,  9.13it/s]",
+     "total": 66
+    }
+   ],
+   "index": 214,
+   "line": "Loading safetensors checkpoint shards:  58% Completed | 38/66 [00:04<00:03,  9.13it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 54,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  82% Completed | 54/66 [00:06<00:01,  9.59it/s]",
+     "total": 66
+    }
+   ],
+   "index": 215,
+   "line": "Loading safetensors checkpoint shards:  82% Completed | 54/66 [00:06<00:01,  9.59it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 55,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  83% Completed | 55/66 [00:06<00:01,  9.49it/s]",
+     "total": 66
+    }
+   ],
+   "index": 216,
+   "line": "Loading safetensors checkpoint shards:  83% Completed | 55/66 [00:06<00:01,  9.49it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 40,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  61% Completed | 40/66 [00:04<00:02,  9.91it/s]",
+     "total": 66
+    }
+   ],
+   "index": 217,
+   "line": "Loading safetensors checkpoint shards:  61% Completed | 40/66 [00:04<00:02,  9.91it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 57,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  86% Completed | 57/66 [00:06<00:00, 10.16it/s]",
+     "total": 66
+    }
+   ],
+   "index": 218,
+   "line": "Loading safetensors checkpoint shards:  86% Completed | 57/66 [00:06<00:00, 10.16it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 42,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  64% Completed | 42/66 [00:04<00:02, 10.54it/s]",
+     "total": 66
+    }
+   ],
+   "index": 219,
+   "line": "Loading safetensors checkpoint shards:  64% Completed | 42/66 [00:04<00:02, 10.54it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 59,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  89% Completed | 59/66 [00:06<00:00, 10.95it/s]",
+     "total": 66
+    }
+   ],
+   "index": 221,
+   "line": "Loading safetensors checkpoint shards:  89% Completed | 59/66 [00:06<00:00, 10.95it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 44,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  67% Completed | 44/66 [00:04<00:01, 11.38it/s]",
+     "total": 66
+    }
+   ],
+   "index": 222,
+   "line": "Loading safetensors checkpoint shards:  67% Completed | 44/66 [00:04<00:01, 11.38it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 61,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  92% Completed | 61/66 [00:06<00:00, 11.35it/s]",
+     "total": 66
+    }
+   ],
+   "index": 223,
+   "line": "Loading safetensors checkpoint shards:  92% Completed | 61/66 [00:06<00:00, 11.35it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 46,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  70% Completed | 46/66 [00:05<00:01, 11.84it/s]",
+     "total": 66
+    }
+   ],
+   "index": 224,
+   "line": "Loading safetensors checkpoint shards:  70% Completed | 46/66 [00:05<00:01, 11.84it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 63,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  95% Completed | 63/66 [00:06<00:00, 12.00it/s]",
+     "total": 66
+    }
+   ],
+   "index": 225,
+   "line": "Loading safetensors checkpoint shards:  95% Completed | 63/66 [00:06<00:00, 12.00it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 48,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  73% Completed | 48/66 [00:05<00:01, 12.18it/s]",
+     "total": 66
+    }
+   ],
+   "index": 226,
+   "line": "Loading safetensors checkpoint shards:  73% Completed | 48/66 [00:05<00:01, 12.18it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 65,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  98% Completed | 65/66 [00:06<00:00, 13.50it/s]",
+     "total": 66
+    }
+   ],
+   "index": 227,
+   "line": "Loading safetensors checkpoint shards:  98% Completed | 65/66 [00:06<00:00, 13.50it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 50,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  76% Completed | 50/66 [00:05<00:01,  9.90it/s]",
+     "total": 66
+    }
+   ],
+   "index": 228,
+   "line": "Loading safetensors checkpoint shards:  76% Completed | 50/66 [00:05<00:01,  9.90it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 52,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  79% Completed | 52/66 [00:05<00:01,  9.34it/s]",
+     "total": 66
+    }
+   ],
+   "index": 229,
+   "line": "Loading safetensors checkpoint shards:  79% Completed | 52/66 [00:05<00:01,  9.34it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   0% Completed | 0/66 [00:00<?, ?it/s]",
+     "total": 66
+    }
+   ],
+   "index": 230,
+   "line": "Loading safetensors checkpoint shards:   0% Completed | 0/66 [00:00<?, ?it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 54,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  82% Completed | 54/66 [00:05<00:01,  9.80it/s]",
+     "total": 66
+    }
+   ],
+   "index": 231,
+   "line": "Loading safetensors checkpoint shards:  82% Completed | 54/66 [00:05<00:01,  9.80it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   2% Completed | 1/66 [00:00<00:09,  6.71it/s]",
+     "total": 66
+    }
+   ],
+   "index": 232,
+   "line": "Loading safetensors checkpoint shards:   2% Completed | 1/66 [00:00<00:09,  6.71it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 56,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  85% Completed | 56/66 [00:06<00:01,  9.66it/s]",
+     "total": 66
+    }
+   ],
+   "index": 233,
+   "line": "Loading safetensors checkpoint shards:  85% Completed | 56/66 [00:06<00:01,  9.66it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   3% Completed | 2/66 [00:00<00:07,  8.08it/s]",
+     "total": 66
+    }
+   ],
+   "index": 234,
+   "line": "Loading safetensors checkpoint shards:   3% Completed | 2/66 [00:00<00:07,  8.08it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 57,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  86% Completed | 57/66 [00:06<00:00,  9.24it/s]",
+     "total": 66
+    }
+   ],
+   "index": 235,
+   "line": "Loading safetensors checkpoint shards:  86% Completed | 57/66 [00:06<00:00,  9.24it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 3,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   5% Completed | 3/66 [00:00<00:07,  8.06it/s]",
+     "total": 66
+    }
+   ],
+   "index": 236,
+   "line": "Loading safetensors checkpoint shards:   5% Completed | 3/66 [00:00<00:07,  8.06it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 4,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   6% Completed | 4/66 [00:00<00:08,  7.70it/s]",
+     "total": 66
+    }
+   ],
+   "index": 237,
+   "line": "Loading safetensors checkpoint shards:   6% Completed | 4/66 [00:00<00:08,  7.70it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 59,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  89% Completed | 59/66 [00:06<00:00,  9.74it/s]",
+     "total": 66
+    }
+   ],
+   "index": 238,
+   "line": "Loading safetensors checkpoint shards:  89% Completed | 59/66 [00:06<00:00,  9.74it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 60,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  91% Completed | 60/66 [00:06<00:00,  9.11it/s]",
+     "total": 66
+    }
+   ],
+   "index": 239,
+   "line": "Loading safetensors checkpoint shards:  91% Completed | 60/66 [00:06<00:00,  9.11it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 5,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   8% Completed | 5/66 [00:00<00:08,  7.08it/s]",
+     "total": 66
+    }
+   ],
+   "index": 240,
+   "line": "Loading safetensors checkpoint shards:   8% Completed | 5/66 [00:00<00:08,  7.08it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 61,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  92% Completed | 61/66 [00:06<00:00,  8.52it/s]",
+     "total": 66
+    }
+   ],
+   "index": 241,
+   "line": "Loading safetensors checkpoint shards:  92% Completed | 61/66 [00:06<00:00,  8.52it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 6,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   9% Completed | 6/66 [00:00<00:08,  7.05it/s]",
+     "total": 66
+    }
+   ],
+   "index": 242,
+   "line": "Loading safetensors checkpoint shards:   9% Completed | 6/66 [00:00<00:08,  7.05it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 62,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  94% Completed | 62/66 [00:06<00:00,  8.50it/s]",
+     "total": 66
+    }
+   ],
+   "index": 243,
+   "line": "Loading safetensors checkpoint shards:  94% Completed | 62/66 [00:06<00:00,  8.50it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 7,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  11% Completed | 7/66 [00:00<00:08,  7.10it/s]",
+     "total": 66
+    }
+   ],
+   "index": 244,
+   "line": "Loading safetensors checkpoint shards:  11% Completed | 7/66 [00:00<00:08,  7.10it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 63,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  95% Completed | 63/66 [00:06<00:00,  8.58it/s]",
+     "total": 66
+    }
+   ],
+   "index": 245,
+   "line": "Loading safetensors checkpoint shards:  95% Completed | 63/66 [00:06<00:00,  8.58it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 66,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards: 100% Completed | 66/66 [00:08<00:00,  7.63it/s]",
+     "total": 66
+    }
+   ],
+   "index": 246,
+   "line": "Loading safetensors checkpoint shards: 100% Completed | 66/66 [00:08<00:00,  7.63it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 8,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  12% Completed | 8/66 [00:01<00:07,  7.46it/s]",
+     "total": 66
+    }
+   ],
+   "index": 247,
+   "line": "Loading safetensors checkpoint shards:  12% Completed | 8/66 [00:01<00:07,  7.46it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP0:2047784",
+     "step": "WEIGHTS",
+     "text": "INFO 10-18 17:43:10 [default_loader.py:501] Loading weights took 8.72 seconds",
+     "total": null
+    }
+   ],
+   "index": 248,
+   "line": "(Worker_TP0 pid=2047784) INFO 10-18 17:43:10 [default_loader.py:501] Loading weights took 8.72 seconds"
+  },
+  {
+   "events": [
+    {
+     "count": 10,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  15% Completed | 10/66 [00:01<00:06,  9.11it/s]",
+     "total": 66
+    }
+   ],
+   "index": 249,
+   "line": "Loading safetensors checkpoint shards:  15% Completed | 10/66 [00:01<00:06,  9.11it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 11,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  17% Completed | 11/66 [00:01<00:05,  9.25it/s]",
+     "total": 66
+    }
+   ],
+   "index": 250,
+   "line": "Loading safetensors checkpoint shards:  17% Completed | 11/66 [00:01<00:05,  9.25it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 13,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  20% Completed | 13/66 [00:01<00:05,  9.60it/s]",
+     "total": 66
+    }
+   ],
+   "index": 251,
+   "line": "Loading safetensors checkpoint shards:  20% Completed | 13/66 [00:01<00:05,  9.60it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 14,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  21% Completed | 14/66 [00:01<00:05,  9.25it/s]",
+     "total": 66
+    }
+   ],
+   "index": 255,
+   "line": "Loading safetensors checkpoint shards:  21% Completed | 14/66 [00:01<00:05,  9.25it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 16,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  24% Completed | 16/66 [00:01<00:05,  9.38it/s]",
+     "total": 66
+    }
+   ],
+   "index": 256,
+   "line": "Loading safetensors checkpoint shards:  24% Completed | 16/66 [00:01<00:05,  9.38it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 18,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  27% Completed | 18/66 [00:02<00:04, 10.24it/s]",
+     "total": 66
+    }
+   ],
+   "index": 257,
+   "line": "Loading safetensors checkpoint shards:  27% Completed | 18/66 [00:02<00:04, 10.24it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   0% Completed | 0/2 [00:00<?, ?it/s]",
+     "total": 2
+    }
+   ],
+   "index": 261,
+   "line": "Loading safetensors checkpoint shards:   0% Completed | 0/2 [00:00<?, ?it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 20,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  30% Completed | 20/66 [00:02<00:05,  9.16it/s]",
+     "total": 66
+    }
+   ],
+   "index": 262,
+   "line": "Loading safetensors checkpoint shards:  30% Completed | 20/66 [00:02<00:05,  9.16it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 66,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards: 100% Completed | 66/66 [00:08<00:00,  3.52it/s]",
+     "total": 66
+    }
+   ],
+   "index": 263,
+   "line": "Loading safetensors checkpoint shards: 100% Completed | 66/66 [00:08<00:00,  3.52it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 66,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards: 100% Completed | 66/66 [00:08<00:00,  7.99it/s]",
+     "total": 66
+    }
+   ],
+   "index": 264,
+   "line": "Loading safetensors checkpoint shards: 100% Completed | 66/66 [00:08<00:00,  7.99it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  50% Completed | 1/2 [00:00<00:00,  6.15it/s]",
+     "total": 2
+    }
+   ],
+   "index": 265,
+   "line": "Loading safetensors checkpoint shards:  50% Completed | 1/2 [00:00<00:00,  6.15it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 21,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  32% Completed | 21/66 [00:02<00:04,  9.14it/s]",
+     "total": 66
+    }
+   ],
+   "index": 266,
+   "line": "Loading safetensors checkpoint shards:  32% Completed | 21/66 [00:02<00:04,  9.14it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 22,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  33% Completed | 22/66 [00:02<00:04,  9.12it/s]",
+     "total": 66
+    }
+   ],
+   "index": 267,
+   "line": "Loading safetensors checkpoint shards:  33% Completed | 22/66 [00:02<00:04,  9.12it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 24,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  36% Completed | 24/66 [00:02<00:04, 10.13it/s]",
+     "total": 66
+    }
+   ],
+   "index": 268,
+   "line": "Loading safetensors checkpoint shards:  36% Completed | 24/66 [00:02<00:04, 10.13it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 26,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  39% Completed | 26/66 [00:02<00:03, 10.89it/s]",
+     "total": 66
+    }
+   ],
+   "index": 269,
+   "line": "Loading safetensors checkpoint shards:  39% Completed | 26/66 [00:02<00:03, 10.89it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 28,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  42% Completed | 28/66 [00:03<00:03, 11.03it/s]",
+     "total": 66
+    }
+   ],
+   "index": 270,
+   "line": "Loading safetensors checkpoint shards:  42% Completed | 28/66 [00:03<00:03, 11.03it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 30,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  45% Completed | 30/66 [00:03<00:03, 10.23it/s]",
+     "total": 66
+    }
+   ],
+   "index": 271,
+   "line": "Loading safetensors checkpoint shards:  45% Completed | 30/66 [00:03<00:03, 10.23it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards: 100% Completed | 2/2 [00:01<00:00,  1.65it/s]",
+     "total": 2
+    }
+   ],
+   "index": 272,
+   "line": "Loading safetensors checkpoint shards: 100% Completed | 2/2 [00:01<00:00,  1.65it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards: 100% Completed | 2/2 [00:01<00:00,  1.85it/s]",
+     "total": 2
+    }
+   ],
+   "index": 273,
+   "line": "Loading safetensors checkpoint shards: 100% Completed | 2/2 [00:01<00:00,  1.85it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP0:2047784",
+     "step": "WEIGHTS",
+     "text": "INFO 10-18 17:43:12 [default_loader.py:501] Loading weights took 1.14 seconds",
+     "total": null
+    }
+   ],
+   "index": 274,
+   "line": "(Worker_TP0 pid=2047784) INFO 10-18 17:43:12 [default_loader.py:501] Loading weights took 1.14 seconds"
+  },
+  {
+   "events": [
+    {
+     "count": 32,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  48% Completed | 32/66 [00:03<00:03, 10.58it/s]",
+     "total": 66
+    }
+   ],
+   "index": 275,
+   "line": "Loading safetensors checkpoint shards:  48% Completed | 32/66 [00:03<00:03, 10.58it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 34,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  52% Completed | 34/66 [00:03<00:03, 10.31it/s]",
+     "total": 66
+    }
+   ],
+   "index": 276,
+   "line": "Loading safetensors checkpoint shards:  52% Completed | 34/66 [00:03<00:03, 10.31it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   0% Completed | 0/2 [00:00<?, ?it/s]",
+     "total": 2
+    }
+   ],
+   "index": 277,
+   "line": "Loading safetensors checkpoint shards:   0% Completed | 0/2 [00:00<?, ?it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 36,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  55% Completed | 36/66 [00:03<00:02, 10.21it/s]",
+     "total": 66
+    }
+   ],
+   "index": 278,
+   "line": "Loading safetensors checkpoint shards:  55% Completed | 36/66 [00:03<00:02, 10.21it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  50% Completed | 1/2 [00:00<00:00,  7.27it/s]",
+     "total": 2
+    }
+   ],
+   "index": 279,
+   "line": "Loading safetensors checkpoint shards:  50% Completed | 1/2 [00:00<00:00,  7.27it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 38,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  58% Completed | 38/66 [00:03<00:02, 10.71it/s]",
+     "total": 66
+    }
+   ],
+   "index": 280,
+   "line": "Loading safetensors checkpoint shards:  58% Completed | 38/66 [00:03<00:02, 10.71it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 40,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  61% Completed | 40/66 [00:04<00:02, 11.18it/s]",
+     "total": 66
+    }
+   ],
+   "index": 281,
+   "line": "Loading safetensors checkpoint shards:  61% Completed | 40/66 [00:04<00:02, 11.18it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 42,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  64% Completed | 42/66 [00:04<00:02, 10.95it/s]",
+     "total": 66
+    }
+   ],
+   "index": 282,
+   "line": "Loading safetensors checkpoint shards:  64% Completed | 42/66 [00:04<00:02, 10.95it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP1:2049384",
+     "step": "WEIGHTS",
+     "text": "INFO 10-18 17:43:13 [model_runner.py:424] Model loading took 14.75 GiB memory and 14.868138 seconds",
+     "total": null
+    }
+   ],
+   "index": 283,
+   "line": "(Worker_TP1 pid=2049384) INFO 10-18 17:43:13 [model_runner.py:424] Model loading took 14.75 GiB memory and 14.868138 seconds"
+  },
+  {
+   "events": [
+    {
+     "count": 44,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  67% Completed | 44/66 [00:04<00:01, 11.00it/s]",
+     "total": 66
+    }
+   ],
+   "index": 284,
+   "line": "Loading safetensors checkpoint shards:  67% Completed | 44/66 [00:04<00:01, 11.00it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards: 100% Completed | 2/2 [00:00<00:00,  1.85it/s]",
+     "total": 2
+    }
+   ],
+   "index": 287,
+   "line": "Loading safetensors checkpoint shards: 100% Completed | 2/2 [00:00<00:00,  1.85it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards: 100% Completed | 2/2 [00:00<00:00,  2.08it/s]",
+     "total": 2
+    }
+   ],
+   "index": 288,
+   "line": "Loading safetensors checkpoint shards: 100% Completed | 2/2 [00:00<00:00,  2.08it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 46,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  70% Completed | 46/66 [00:04<00:01, 10.64it/s]",
+     "total": 66
+    }
+   ],
+   "index": 289,
+   "line": "Loading safetensors checkpoint shards:  70% Completed | 46/66 [00:04<00:01, 10.64it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 48,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  73% Completed | 48/66 [00:04<00:01, 10.94it/s]",
+     "total": 66
+    }
+   ],
+   "index": 290,
+   "line": "Loading safetensors checkpoint shards:  73% Completed | 48/66 [00:04<00:01, 10.94it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 50,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  76% Completed | 50/66 [00:05<00:01, 11.75it/s]",
+     "total": 66
+    }
+   ],
+   "index": 291,
+   "line": "Loading safetensors checkpoint shards:  76% Completed | 50/66 [00:05<00:01, 11.75it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP0:2047784",
+     "step": "WEIGHTS",
+     "text": "INFO 10-18 17:43:14 [model_runner.py:424] Model loading took 14.75 GiB memory and 15.533601 seconds",
+     "total": null
+    }
+   ],
+   "index": 292,
+   "line": "(Worker_TP0 pid=2047784) INFO 10-18 17:43:14 [model_runner.py:424] Model loading took 14.75 GiB memory and 15.533601 seconds"
+  },
+  {
+   "events": [
+    {
+     "count": 52,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  79% Completed | 52/66 [00:05<00:01, 12.63it/s]",
+     "total": 66
+    }
+   ],
+   "index": 293,
+   "line": "Loading safetensors checkpoint shards:  79% Completed | 52/66 [00:05<00:01, 12.63it/s]"
+  },
+  {
+   "events": [],
+   "index": 297,
+   "line": "(Worker_TP0 pid=2047784) INFO 10-18 17:43:14 [interface.py:1120] Padding mamba page size by 0.51% to ensure that mamba page size and attention page size are exactly equal."
+  },
+  {
+   "events": [
+    {
+     "count": 54,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  82% Completed | 54/66 [00:05<00:00, 12.89it/s]",
+     "total": 66
+    }
+   ],
+   "index": 300,
+   "line": "Loading safetensors checkpoint shards:  82% Completed | 54/66 [00:05<00:00, 12.89it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 56,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  85% Completed | 56/66 [00:05<00:00, 12.36it/s]",
+     "total": 66
+    }
+   ],
+   "index": 301,
+   "line": "Loading safetensors checkpoint shards:  85% Completed | 56/66 [00:05<00:00, 12.36it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 58,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  88% Completed | 58/66 [00:05<00:00, 12.15it/s]",
+     "total": 66
+    }
+   ],
+   "index": 302,
+   "line": "Loading safetensors checkpoint shards:  88% Completed | 58/66 [00:05<00:00, 12.15it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP1:2049656",
+     "step": "WEIGHTS",
+     "text": "INFO 10-18 17:43:15 [model_runner.py:424] Model loading took 14.75 GiB memory and 14.921085 seconds",
+     "total": null
+    }
+   ],
+   "index": 303,
+   "line": "(Worker_TP1 pid=2049656) INFO 10-18 17:43:15 [model_runner.py:424] Model loading took 14.75 GiB memory and 14.921085 seconds"
+  },
+  {
+   "events": [
+    {
+     "count": 60,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  91% Completed | 60/66 [00:05<00:00, 13.15it/s]",
+     "total": 66
+    }
+   ],
+   "index": 304,
+   "line": "Loading safetensors checkpoint shards:  91% Completed | 60/66 [00:05<00:00, 13.15it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 62,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  94% Completed | 62/66 [00:05<00:00, 13.54it/s]",
+     "total": 66
+    }
+   ],
+   "index": 307,
+   "line": "Loading safetensors checkpoint shards:  94% Completed | 62/66 [00:05<00:00, 13.54it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 64,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  97% Completed | 64/66 [00:06<00:00, 13.95it/s]",
+     "total": 66
+    }
+   ],
+   "index": 308,
+   "line": "Loading safetensors checkpoint shards:  97% Completed | 64/66 [00:06<00:00, 13.95it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP0:2048267",
+     "step": "WEIGHTS",
+     "text": "INFO 10-18 17:43:15 [model_runner.py:424] Model loading took 14.75 GiB memory and 15.489763 seconds",
+     "total": null
+    }
+   ],
+   "index": 309,
+   "line": "(Worker_TP0 pid=2048267) INFO 10-18 17:43:15 [model_runner.py:424] Model loading took 14.75 GiB memory and 15.489763 seconds"
+  },
+  {
+   "events": [
+    {
+     "count": 66,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards: 100% Completed | 66/66 [00:06<00:00,  6.02it/s]",
+     "total": 66
+    }
+   ],
+   "index": 315,
+   "line": "Loading safetensors checkpoint shards: 100% Completed | 66/66 [00:06<00:00,  6.02it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 66,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards: 100% Completed | 66/66 [00:06<00:00,  9.66it/s]",
+     "total": 66
+    }
+   ],
+   "index": 316,
+   "line": "Loading safetensors checkpoint shards: 100% Completed | 66/66 [00:06<00:00,  9.66it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   0% Completed | 0/2 [00:00<?, ?it/s]",
+     "total": 2
+    }
+   ],
+   "index": 317,
+   "line": "Loading safetensors checkpoint shards:   0% Completed | 0/2 [00:00<?, ?it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards: 100% Completed | 2/2 [00:00<00:00,  3.17it/s]",
+     "total": 2
+    }
+   ],
+   "index": 318,
+   "line": "Loading safetensors checkpoint shards: 100% Completed | 2/2 [00:00<00:00,  3.17it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards: 100% Completed | 2/2 [00:00<00:00,  3.17it/s]",
+     "total": 2
+    }
+   ],
+   "index": 319,
+   "line": "Loading safetensors checkpoint shards: 100% Completed | 2/2 [00:00<00:00,  3.17it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP0:2048722",
+     "step": "WEIGHTS",
+     "text": "INFO 10-18 17:43:19 [model_runner.py:424] Model loading took 14.75 GiB memory and 12.720492 seconds",
+     "total": null
+    }
+   ],
+   "index": 320,
+   "line": "(Worker_TP0 pid=2048722) INFO 10-18 17:43:19 [model_runner.py:424] Model loading took 14.75 GiB memory and 12.720492 seconds"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP1:2050872",
+     "step": "WEIGHTS",
+     "text": "INFO 10-18 17:43:19 [model_runner.py:424] Model loading took 14.75 GiB memory and 13.595922 seconds",
+     "total": null
+    }
+   ],
+   "index": 324,
+   "line": "(Worker_TP1 pid=2050872) INFO 10-18 17:43:19 [model_runner.py:424] Model loading took 14.75 GiB memory and 13.595922 seconds"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "Worker_TP0:2047784",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:43:55 [backends.py:1166] [backbone] Dynamo bytecode transform time: 15.38 s",
+     "total": null
+    }
+   ],
+   "index": 343,
+   "line": "(Worker_TP0 pid=2047784) INFO 10-18 17:43:55 [backends.py:1166] [backbone] Dynamo bytecode transform time: 15.38 s"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "Worker_TP0:2048267",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:43:55 [backends.py:1166] [backbone] Dynamo bytecode transform time: 15.60 s",
+     "total": null
+    }
+   ],
+   "index": 345,
+   "line": "(Worker_TP0 pid=2048267) INFO 10-18 17:43:55 [backends.py:1166] [backbone] Dynamo bytecode transform time: 15.60 s"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "Worker_TP1:2049656",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:43:57 [backends.py:1166] [backbone] Dynamo bytecode transform time: 17.12 s",
+     "total": null
+    }
+   ],
+   "index": 347,
+   "line": "(Worker_TP1 pid=2049656) INFO 10-18 17:43:57 [backends.py:1166] [backbone] Dynamo bytecode transform time: 17.12 s"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "Worker_TP1:2049384",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:43:57 [backends.py:1166] [backbone] Dynamo bytecode transform time: 17.41 s",
+     "total": null
+    }
+   ],
+   "index": 349,
+   "line": "(Worker_TP1 pid=2049384) INFO 10-18 17:43:57 [backends.py:1166] [backbone] Dynamo bytecode transform time: 17.41 s"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "Worker_TP1:2050872",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:44:02 [backends.py:1166] [backbone] Dynamo bytecode transform time: 18.10 s",
+     "total": null
+    }
+   ],
+   "index": 351,
+   "line": "(Worker_TP1 pid=2050872) INFO 10-18 17:44:02 [backends.py:1166] [backbone] Dynamo bytecode transform time: 18.10 s"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "Worker_TP0:2048722",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:44:05 [backends.py:1166] [backbone] Dynamo bytecode transform time: 21.74 s",
+     "total": null
+    }
+   ],
+   "index": 353,
+   "line": "(Worker_TP0 pid=2048722) INFO 10-18 17:44:05 [backends.py:1166] [backbone] Dynamo bytecode transform time: 21.74 s"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "Worker_TP1:2049656",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:44:35 [monitor.py:62] [backbone] torch.compile took 54.98 s in total",
+     "total": null
+    }
+   ],
+   "index": 360,
+   "line": "(Worker_TP1 pid=2049656) INFO 10-18 17:44:35 [monitor.py:62] [backbone] torch.compile took 54.98 s in total"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "Worker_TP0:2047784",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:44:43 [monitor.py:62] [backbone] torch.compile took 62.96 s in total",
+     "total": null
+    }
+   ],
+   "index": 366,
+   "line": "(Worker_TP0 pid=2047784) INFO 10-18 17:44:43 [monitor.py:62] [backbone] torch.compile took 62.96 s in total"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "Worker_TP0:2048267",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:44:44 [monitor.py:62] [backbone] torch.compile took 64.09 s in total",
+     "total": null
+    }
+   ],
+   "index": 370,
+   "line": "(Worker_TP0 pid=2048267) INFO 10-18 17:44:44 [monitor.py:62] [backbone] torch.compile took 64.09 s in total"
+  },
+  {
+   "events": [],
+   "index": 371,
+   "line": "(Worker_TP0 pid=2048722) INFO 10-18 17:44:47 [backends.py:398] [backbone] Compiling a graph for compile range (1, 8192) takes 39.96 s"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "Worker_TP1:2049384",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:44:50 [monitor.py:62] [backbone] torch.compile took 70.79 s in total",
+     "total": null
+    }
+   ],
+   "index": 374,
+   "line": "(Worker_TP1 pid=2049384) INFO 10-18 17:44:50 [monitor.py:62] [backbone] torch.compile took 70.79 s in total"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "Worker_TP1:2050872",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:44:51 [monitor.py:62] [backbone] torch.compile took 67.05 s in total",
+     "total": null
+    }
+   ],
+   "index": 377,
+   "line": "(Worker_TP1 pid=2050872) INFO 10-18 17:44:51 [monitor.py:62] [backbone] torch.compile took 67.05 s in total"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "Worker_TP0:2048722",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:44:54 [monitor.py:62] [backbone] torch.compile took 70.28 s in total",
+     "total": null
+    }
+   ],
+   "index": 380,
+   "line": "(Worker_TP0 pid=2048722) INFO 10-18 17:44:54 [monitor.py:62] [backbone] torch.compile took 70.28 s in total"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "Worker_TP0:2048267",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:45:02 [backends.py:1166] [eagle_head] Dynamo bytecode transform time: 0.46 s",
+     "total": null
+    }
+   ],
+   "index": 390,
+   "line": "(Worker_TP0 pid=2048267) INFO 10-18 17:45:02 [backends.py:1166] [eagle_head] Dynamo bytecode transform time: 0.46 s"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "Worker_TP1:2049656",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:45:02 [backends.py:1166] [eagle_head] Dynamo bytecode transform time: 0.46 s",
+     "total": null
+    }
+   ],
+   "index": 392,
+   "line": "(Worker_TP1 pid=2049656) INFO 10-18 17:45:02 [backends.py:1166] [eagle_head] Dynamo bytecode transform time: 0.46 s"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "Worker_TP0:2047784",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:45:02 [backends.py:1166] [eagle_head] Dynamo bytecode transform time: 0.46 s",
+     "total": null
+    }
+   ],
+   "index": 394,
+   "line": "(Worker_TP0 pid=2047784) INFO 10-18 17:45:02 [backends.py:1166] [eagle_head] Dynamo bytecode transform time: 0.46 s"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "Worker_TP1:2049384",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:45:03 [backends.py:1166] [eagle_head] Dynamo bytecode transform time: 0.96 s",
+     "total": null
+    }
+   ],
+   "index": 396,
+   "line": "(Worker_TP1 pid=2049384) INFO 10-18 17:45:03 [backends.py:1166] [eagle_head] Dynamo bytecode transform time: 0.96 s"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "Worker_TP1:2050872",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:45:05 [backends.py:1166] [eagle_head] Dynamo bytecode transform time: 0.47 s",
+     "total": null
+    }
+   ],
+   "index": 402,
+   "line": "(Worker_TP1 pid=2050872) INFO 10-18 17:45:05 [backends.py:1166] [eagle_head] Dynamo bytecode transform time: 0.47 s"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "Worker_TP0:2048722",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:45:05 [backends.py:1166] [eagle_head] Dynamo bytecode transform time: 0.46 s",
+     "total": null
+    }
+   ],
+   "index": 404,
+   "line": "(Worker_TP0 pid=2048722) INFO 10-18 17:45:05 [backends.py:1166] [eagle_head] Dynamo bytecode transform time: 0.46 s"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "Worker_TP1:2049656",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:45:07 [monitor.py:62] [eagle_head] torch.compile took 5.66 s in total",
+     "total": null
+    }
+   ],
+   "index": 411,
+   "line": "(Worker_TP1 pid=2049656) INFO 10-18 17:45:07 [monitor.py:62] [eagle_head] torch.compile took 5.66 s in total"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "Worker_TP1:2049384",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:45:07 [monitor.py:62] [eagle_head] torch.compile took 5.61 s in total",
+     "total": null
+    }
+   ],
+   "index": 413,
+   "line": "(Worker_TP1 pid=2049384) INFO 10-18 17:45:07 [monitor.py:62] [eagle_head] torch.compile took 5.61 s in total"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "Worker_TP0:2047784",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:45:07 [monitor.py:62] [eagle_head] torch.compile took 5.67 s in total",
+     "total": null
+    }
+   ],
+   "index": 418,
+   "line": "(Worker_TP0 pid=2047784) INFO 10-18 17:45:07 [monitor.py:62] [eagle_head] torch.compile took 5.67 s in total"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "Worker_TP0:2048267",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:45:08 [monitor.py:62] [eagle_head] torch.compile took 6.28 s in total",
+     "total": null
+    }
+   ],
+   "index": 423,
+   "line": "(Worker_TP0 pid=2048267) INFO 10-18 17:45:08 [monitor.py:62] [eagle_head] torch.compile took 6.28 s in total"
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):   0%|          | 0/10 [00:00<?, ?it/s]",
+     "total": 10
+    }
+   ],
+   "index": 428,
+   "line": "Capturing CUDA graphs (PIECEWISE):   0%|          | 0/10 [00:00<?, ?it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "Worker_TP1:2050872",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:45:10 [monitor.py:62] [eagle_head] torch.compile took 5.57 s in total",
+     "total": null
+    }
+   ],
+   "index": 435,
+   "line": "(Worker_TP1 pid=2050872) INFO 10-18 17:45:10 [monitor.py:62] [eagle_head] torch.compile took 5.57 s in total"
+  },
+  {
+   "events": [],
+   "index": 436,
+   "line": "(Worker_TP1 pid=2050872) INFO 10-18 17:45:10 [monitor.py:91] [eagle_head] Initial profiling/warmup run took 0.00 s"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "Worker_TP0:2048722",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:45:11 [monitor.py:62] [eagle_head] torch.compile took 5.66 s in total",
+     "total": null
+    }
+   ],
+   "index": 439,
+   "line": "(Worker_TP0 pid=2048722) INFO 10-18 17:45:11 [monitor.py:62] [eagle_head] torch.compile took 5.66 s in total"
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):   0%|          | 0/10 [00:00<?, ?it/s]",
+     "total": 10
+    }
+   ],
+   "index": 441,
+   "line": "Capturing CUDA graphs (PIECEWISE):   0%|          | 0/10 [00:00<?, ?it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):   0%|          | 0/10 [00:00<?, ?it/s]",
+     "total": 10
+    }
+   ],
+   "index": 444,
+   "line": "Capturing CUDA graphs (PIECEWISE):   0%|          | 0/10 [00:00<?, ?it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  10%|█         | 1/10 [00:05<00:52,  5.79s/it]2026-10-18 17:45:16,247 - INFO - core.py:564 - flashinfer.jit: Building JIT module xqa_input_bf16_kv_cache_e4m3_output_bf16_page_size_16_head_dim_256_head_group_ratio_6_use_sliding_window_False_use_spec_dec_True_spec_q_seq_len_2; this can take several minutes on first use.",
+     "total": 10
+    }
+   ],
+   "index": 446,
+   "line": "Capturing CUDA graphs (PIECEWISE):  10%|█         | 1/10 [00:05<00:52,  5.79s/it]2026-10-18 17:45:16,247 - INFO - core.py:564 - flashinfer.jit: Building JIT module xqa_input_bf16_kv_cache_e4m3_output_bf16_page_size_16_head_dim_256_head_group_ratio_6_use_sliding_window_False_use_spec_dec_True_spec_q_seq_len_2; this can take several minutes on first use."
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  10%|█         | 1/10 [00:08<01:20,  9.00s/it]",
+     "total": 10
+    }
+   ],
+   "index": 448,
+   "line": "Capturing CUDA graphs (PIECEWISE):  10%|█         | 1/10 [00:08<01:20,  9.00s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  10%|█         | 1/10 [00:09<01:24,  9.42s/it]",
+     "total": 10
+    }
+   ],
+   "index": 450,
+   "line": "Capturing CUDA graphs (PIECEWISE):  10%|█         | 1/10 [00:09<01:24,  9.42s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  20%|██        | 2/10 [00:14<00:59,  7.48s/it]",
+     "total": 10
+    }
+   ],
+   "index": 451,
+   "line": "Capturing CUDA graphs (PIECEWISE):  20%|██        | 2/10 [00:14<00:59,  7.48s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 3,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  30%|███       | 3/10 [00:14<00:29,  4.14s/it]",
+     "total": 10
+    }
+   ],
+   "index": 452,
+   "line": "Capturing CUDA graphs (PIECEWISE):  30%|███       | 3/10 [00:14<00:29,  4.14s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  20%|██        | 2/10 [00:13<00:51,  6.40s/it]2026-10-18 17:45:24,888 - INFO - core.py:564 - flashinfer.jit: Building JIT module xqa_input_bf16_kv_cache_e4m3_output_bf16_page_size_16_head_dim_256_head_group_ratio_6_use_sliding_window_False_use_spec_dec_False_spec_q_seq_len_1; this can take several minutes on first use.",
+     "total": 10
+    }
+   ],
+   "index": 453,
+   "line": "Capturing CUDA graphs (PIECEWISE):  20%|██        | 2/10 [00:13<00:51,  6.40s/it]2026-10-18 17:45:24,888 - INFO - core.py:564 - flashinfer.jit: Building JIT module xqa_input_bf16_kv_cache_e4m3_output_bf16_page_size_16_head_dim_256_head_group_ratio_6_use_sliding_window_False_use_spec_dec_False_spec_q_seq_len_1; this can take several minutes on first use."
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  20%|██        | 2/10 [00:11<00:41,  5.18s/it]",
+     "total": 10
+    }
+   ],
+   "index": 454,
+   "line": "Capturing CUDA graphs (PIECEWISE):  20%|██        | 2/10 [00:11<00:41,  5.18s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 3,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  30%|███       | 3/10 [00:13<00:24,  3.54s/it]",
+     "total": 10
+    }
+   ],
+   "index": 455,
+   "line": "Capturing CUDA graphs (PIECEWISE):  30%|███       | 3/10 [00:13<00:24,  3.54s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 3,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  30%|███       | 3/10 [00:11<00:20,  2.87s/it]",
+     "total": 10
+    }
+   ],
+   "index": 456,
+   "line": "Capturing CUDA graphs (PIECEWISE):  30%|███       | 3/10 [00:11<00:20,  2.87s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 4,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  40%|████      | 4/10 [00:22<00:34,  5.80s/it]",
+     "total": 10
+    }
+   ],
+   "index": 457,
+   "line": "Capturing CUDA graphs (PIECEWISE):  40%|████      | 4/10 [00:22<00:34,  5.80s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 4,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  40%|████      | 4/10 [00:21<00:32,  5.41s/it]",
+     "total": 10
+    }
+   ],
+   "index": 458,
+   "line": "Capturing CUDA graphs (PIECEWISE):  40%|████      | 4/10 [00:21<00:32,  5.41s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 4,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  40%|████      | 4/10 [00:20<00:30,  5.03s/it]",
+     "total": 10
+    }
+   ],
+   "index": 459,
+   "line": "Capturing CUDA graphs (PIECEWISE):  40%|████      | 4/10 [00:20<00:30,  5.03s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 5,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  50%|█████     | 5/10 [00:23<00:19,  3.85s/it]",
+     "total": 10
+    }
+   ],
+   "index": 460,
+   "line": "Capturing CUDA graphs (PIECEWISE):  50%|█████     | 5/10 [00:23<00:19,  3.85s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 5,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  50%|█████     | 5/10 [00:22<00:17,  3.59s/it]",
+     "total": 10
+    }
+   ],
+   "index": 461,
+   "line": "Capturing CUDA graphs (PIECEWISE):  50%|█████     | 5/10 [00:22<00:17,  3.59s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 6,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  60%|██████    | 6/10 [00:23<00:10,  2.58s/it]",
+     "total": 10
+    }
+   ],
+   "index": 462,
+   "line": "Capturing CUDA graphs (PIECEWISE):  60%|██████    | 6/10 [00:23<00:10,  2.58s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 6,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  60%|██████    | 6/10 [00:22<00:09,  2.41s/it]",
+     "total": 10
+    }
+   ],
+   "index": 463,
+   "line": "Capturing CUDA graphs (PIECEWISE):  60%|██████    | 6/10 [00:22<00:09,  2.41s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 5,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  50%|█████     | 5/10 [00:20<00:16,  3.35s/it]",
+     "total": 10
+    }
+   ],
+   "index": 464,
+   "line": "Capturing CUDA graphs (PIECEWISE):  50%|█████     | 5/10 [00:20<00:16,  3.35s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 7,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  70%|███████   | 7/10 [00:23<00:05,  1.78s/it]",
+     "total": 10
+    }
+   ],
+   "index": 465,
+   "line": "Capturing CUDA graphs (PIECEWISE):  70%|███████   | 7/10 [00:23<00:05,  1.78s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 6,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  60%|██████    | 6/10 [00:20<00:08,  2.25s/it]",
+     "total": 10
+    }
+   ],
+   "index": 466,
+   "line": "Capturing CUDA graphs (PIECEWISE):  60%|██████    | 6/10 [00:20<00:08,  2.25s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 7,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  70%|███████   | 7/10 [00:22<00:04,  1.66s/it]",
+     "total": 10
+    }
+   ],
+   "index": 467,
+   "line": "Capturing CUDA graphs (PIECEWISE):  70%|███████   | 7/10 [00:22<00:04,  1.66s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 7,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  70%|███████   | 7/10 [00:20<00:04,  1.55s/it]",
+     "total": 10
+    }
+   ],
+   "index": 468,
+   "line": "Capturing CUDA graphs (PIECEWISE):  70%|███████   | 7/10 [00:20<00:04,  1.55s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 8,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  80%|████████  | 8/10 [00:23<00:02,  1.26s/it]",
+     "total": 10
+    }
+   ],
+   "index": 469,
+   "line": "Capturing CUDA graphs (PIECEWISE):  80%|████████  | 8/10 [00:23<00:02,  1.26s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 8,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  80%|████████  | 8/10 [00:22<00:02,  1.17s/it]",
+     "total": 10
+    }
+   ],
+   "index": 470,
+   "line": "Capturing CUDA graphs (PIECEWISE):  80%|████████  | 8/10 [00:22<00:02,  1.17s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 8,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  80%|████████  | 8/10 [00:20<00:02,  1.10s/it]",
+     "total": 10
+    }
+   ],
+   "index": 471,
+   "line": "Capturing CUDA graphs (PIECEWISE):  80%|████████  | 8/10 [00:20<00:02,  1.10s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 9,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  90%|█████████ | 9/10 [00:23<00:00,  1.11it/s]",
+     "total": 10
+    }
+   ],
+   "index": 472,
+   "line": "Capturing CUDA graphs (PIECEWISE):  90%|█████████ | 9/10 [00:23<00:00,  1.11it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 9,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  90%|█████████ | 9/10 [00:22<00:00,  1.18it/s]",
+     "total": 10
+    }
+   ],
+   "index": 473,
+   "line": "Capturing CUDA graphs (PIECEWISE):  90%|█████████ | 9/10 [00:22<00:00,  1.18it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 9,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  90%|█████████ | 9/10 [00:20<00:00,  1.26it/s]",
+     "total": 10
+    }
+   ],
+   "index": 474,
+   "line": "Capturing CUDA graphs (PIECEWISE):  90%|█████████ | 9/10 [00:20<00:00,  1.26it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 10,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE): 100%|██████████| 10/10 [00:24<00:00,  1.31it/s]",
+     "total": 10
+    }
+   ],
+   "index": 475,
+   "line": "Capturing CUDA graphs (PIECEWISE): 100%|██████████| 10/10 [00:24<00:00,  1.31it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 10,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE): 100%|██████████| 10/10 [00:24<00:00,  2.43s/it]",
+     "total": 10
+    }
+   ],
+   "index": 476,
+   "line": "Capturing CUDA graphs (PIECEWISE): 100%|██████████| 10/10 [00:24<00:00,  2.43s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL):   0%|          | 0/2 [00:00<?, ?it/s]",
+     "total": 2
+    }
+   ],
+   "index": 477,
+   "line": "Capturing CUDA graphs (FULL):   0%|          | 0/2 [00:00<?, ?it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 10,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE): 100%|██████████| 10/10 [00:23<00:00,  1.39it/s]",
+     "total": 10
+    }
+   ],
+   "index": 478,
+   "line": "Capturing CUDA graphs (PIECEWISE): 100%|██████████| 10/10 [00:23<00:00,  1.39it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 10,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE): 100%|██████████| 10/10 [00:23<00:00,  2.33s/it]",
+     "total": 10
+    }
+   ],
+   "index": 479,
+   "line": "Capturing CUDA graphs (PIECEWISE): 100%|██████████| 10/10 [00:23<00:00,  2.33s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL):   0%|          | 0/2 [00:00<?, ?it/s]",
+     "total": 2
+    }
+   ],
+   "index": 480,
+   "line": "Capturing CUDA graphs (FULL):   0%|          | 0/2 [00:00<?, ?it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 10,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE): 100%|██████████| 10/10 [00:21<00:00,  1.47it/s]",
+     "total": 10
+    }
+   ],
+   "index": 481,
+   "line": "Capturing CUDA graphs (PIECEWISE): 100%|██████████| 10/10 [00:21<00:00,  1.47it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 10,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE): 100%|██████████| 10/10 [00:21<00:00,  2.14s/it]",
+     "total": 10
+    }
+   ],
+   "index": 482,
+   "line": "Capturing CUDA graphs (PIECEWISE): 100%|██████████| 10/10 [00:21<00:00,  2.14s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL):   0%|          | 0/2 [00:00<?, ?it/s]",
+     "total": 2
+    }
+   ],
+   "index": 483,
+   "line": "Capturing CUDA graphs (FULL):   0%|          | 0/2 [00:00<?, ?it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL):  50%|█████     | 1/2 [00:00<00:00,  9.04it/s]",
+     "total": 2
+    }
+   ],
+   "index": 484,
+   "line": "Capturing CUDA graphs (FULL):  50%|█████     | 1/2 [00:00<00:00,  9.04it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL):  50%|█████     | 1/2 [00:00<00:00,  9.36it/s]",
+     "total": 2
+    }
+   ],
+   "index": 485,
+   "line": "Capturing CUDA graphs (FULL):  50%|█████     | 1/2 [00:00<00:00,  9.36it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL):  50%|█████     | 1/2 [00:00<00:00,  9.70it/s]",
+     "total": 2
+    }
+   ],
+   "index": 486,
+   "line": "Capturing CUDA graphs (FULL):  50%|█████     | 1/2 [00:00<00:00,  9.70it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL): 100%|██████████| 2/2 [00:00<00:00,  9.68it/s]",
+     "total": 2
+    }
+   ],
+   "index": 487,
+   "line": "Capturing CUDA graphs (FULL): 100%|██████████| 2/2 [00:00<00:00,  9.68it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL): 100%|██████████| 2/2 [00:00<00:00,  9.67it/s]",
+     "total": 2
+    }
+   ],
+   "index": 491,
+   "line": "Capturing CUDA graphs (FULL): 100%|██████████| 2/2 [00:00<00:00,  9.67it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL): 100%|██████████| 2/2 [00:00<00:00, 10.09it/s]",
+     "total": 2
+    }
+   ],
+   "index": 497,
+   "line": "Capturing CUDA graphs (FULL): 100%|██████████| 2/2 [00:00<00:00, 10.09it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP0:2048267",
+     "step": "GRAPHS",
+     "text": "INFO 10-18 17:45:35 [model_runner.py:1127] Graph capturing finished in 25 secs, took 0.74 GiB",
+     "total": null
+    }
+   ],
+   "index": 510,
+   "line": "(Worker_TP0 pid=2048267) INFO 10-18 17:45:35 [model_runner.py:1127] Graph capturing finished in 25 secs, took 0.74 GiB"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP0:2047784",
+     "step": "GRAPHS",
+     "text": "INFO 10-18 17:45:35 [model_runner.py:1127] Graph capturing finished in 26 secs, took 0.74 GiB",
+     "total": null
+    }
+   ],
+   "index": 511,
+   "line": "(Worker_TP0 pid=2047784) INFO 10-18 17:45:35 [model_runner.py:1127] Graph capturing finished in 26 secs, took 0.74 GiB"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP0:2048722",
+     "step": "GRAPHS",
+     "text": "INFO 10-18 17:45:35 [model_runner.py:1127] Graph capturing finished in 23 secs, took 0.74 GiB",
+     "total": null
+    }
+   ],
+   "index": 512,
+   "line": "(Worker_TP0 pid=2048722) INFO 10-18 17:45:35 [model_runner.py:1127] Graph capturing finished in 23 secs, took 0.74 GiB"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP1:2049384",
+     "step": "GRAPHS",
+     "text": "INFO 10-18 17:45:35 [model_runner.py:1127] Graph capturing finished in 26 secs, took 0.74 GiB",
+     "total": null
+    }
+   ],
+   "index": 513,
+   "line": "(Worker_TP1 pid=2049384) INFO 10-18 17:45:35 [model_runner.py:1127] Graph capturing finished in 26 secs, took 0.74 GiB"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP1:2050872",
+     "step": "GRAPHS",
+     "text": "INFO 10-18 17:45:35 [model_runner.py:1127] Graph capturing finished in 23 secs, took 0.74 GiB",
+     "total": null
+    }
+   ],
+   "index": 514,
+   "line": "(Worker_TP1 pid=2050872) INFO 10-18 17:45:35 [model_runner.py:1127] Graph capturing finished in 23 secs, took 0.74 GiB"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP1:2049656",
+     "step": "GRAPHS",
+     "text": "INFO 10-18 17:45:35 [model_runner.py:1127] Graph capturing finished in 25 secs, took 0.74 GiB",
+     "total": null
+    }
+   ],
+   "index": 515,
+   "line": "(Worker_TP1 pid=2049656) INFO 10-18 17:45:35 [model_runner.py:1127] Graph capturing finished in 25 secs, took 0.74 GiB"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "EngineCore_DP2",
+     "step": "KV",
+     "text": "INFO 10-18 17:45:36 [kv_cache_utils.py:2327] GPU KV cache size: 683,072 tokens, Maximum concurrency for 262,144 tokens per request: 2.61x",
+     "total": null
+    },
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "EngineCore_DP2",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:45:36 [kv_cache_utils.py:2327] GPU KV cache size: 683,072 tokens, Maximum concurrency for 262,144 tokens per request: 2.61x",
+     "total": null
+    }
+   ],
+   "index": 520,
+   "line": "(EngineCore_DP2 pid=2047345) INFO 10-18 17:45:36 [kv_cache_utils.py:2327] GPU KV cache size: 683,072 tokens, Maximum concurrency for 262,144 tokens per request: 2.61x"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP0:2047784",
+     "step": "KV",
+     "text": "INFO 10-18 17:45:36 [gpu_worker.py:759] Available KV cache memory: 11.72 GiB",
+     "total": null
+    },
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP0:2047784",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:45:36 [gpu_worker.py:759] Available KV cache memory: 11.72 GiB",
+     "total": null
+    }
+   ],
+   "index": 523,
+   "line": "(Worker_TP0 pid=2047784) INFO 10-18 17:45:36 [gpu_worker.py:759] Available KV cache memory: 11.72 GiB"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "EngineCore_DP0",
+     "step": "KV",
+     "text": "INFO 10-18 17:45:36 [kv_cache_utils.py:2327] GPU KV cache size: 683,072 tokens, Maximum concurrency for 262,144 tokens per request: 2.61x",
+     "total": null
+    },
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "EngineCore_DP0",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:45:36 [kv_cache_utils.py:2327] GPU KV cache size: 683,072 tokens, Maximum concurrency for 262,144 tokens per request: 2.61x",
+     "total": null
+    }
+   ],
+   "index": 527,
+   "line": "(EngineCore_DP0 pid=2047144) INFO 10-18 17:45:36 [kv_cache_utils.py:2327] GPU KV cache size: 683,072 tokens, Maximum concurrency for 262,144 tokens per request: 2.61x"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "EngineCore_DP1",
+     "step": "KV",
+     "text": "INFO 10-18 17:45:36 [kv_cache_utils.py:2327] GPU KV cache size: 683,072 tokens, Maximum concurrency for 262,144 tokens per request: 2.61x",
+     "total": null
+    },
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "EngineCore_DP1",
+     "step": "COMPILE",
+     "text": "INFO 10-18 17:45:36 [kv_cache_utils.py:2327] GPU KV cache size: 683,072 tokens, Maximum concurrency for 262,144 tokens per request: 2.61x",
+     "total": null
+    }
+   ],
+   "index": 538,
+   "line": "(EngineCore_DP1 pid=2047234) INFO 10-18 17:45:36 [kv_cache_utils.py:2327] GPU KV cache size: 683,072 tokens, Maximum concurrency for 262,144 tokens per request: 2.61x"
+  },
+  {
+   "events": [],
+   "index": 541,
+   "line": "(Worker_TP1 pid=2049384) INFO 10-18 17:45:36 [kernel_warmup.py:176] JIT kernel warmup starting."
+  },
+  {
+   "events": [],
+   "index": 591,
+   "line": "2026-10-18 17:45:40,414 - INFO - autotuner.py:1046 - flashinfer.jit: [Autotuner]: Autotuning process starts ..."
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):   0%|          | 0/10 [00:00<?, ?it/s]",
+     "total": 10
+    }
+   ],
+   "index": 599,
+   "line": "Capturing CUDA graphs (PIECEWISE):   0%|          | 0/10 [00:00<?, ?it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):   0%|          | 0/10 [00:00<?, ?it/s]",
+     "total": 10
+    }
+   ],
+   "index": 600,
+   "line": "Capturing CUDA graphs (PIECEWISE):   0%|          | 0/10 [00:00<?, ?it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):   0%|          | 0/10 [00:00<?, ?it/s]",
+     "total": 10
+    }
+   ],
+   "index": 601,
+   "line": "Capturing CUDA graphs (PIECEWISE):   0%|          | 0/10 [00:00<?, ?it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  10%|█         | 1/10 [00:00<00:03,  2.56it/s]",
+     "total": 10
+    }
+   ],
+   "index": 602,
+   "line": "Capturing CUDA graphs (PIECEWISE):  10%|█         | 1/10 [00:00<00:03,  2.56it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  10%|█         | 1/10 [00:00<00:03,  2.28it/s]",
+     "total": 10
+    }
+   ],
+   "index": 603,
+   "line": "Capturing CUDA graphs (PIECEWISE):  10%|█         | 1/10 [00:00<00:03,  2.28it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  10%|█         | 1/10 [00:00<00:04,  2.23it/s]",
+     "total": 10
+    }
+   ],
+   "index": 604,
+   "line": "Capturing CUDA graphs (PIECEWISE):  10%|█         | 1/10 [00:00<00:04,  2.23it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  20%|██        | 2/10 [00:00<00:02,  3.68it/s]",
+     "total": 10
+    }
+   ],
+   "index": 605,
+   "line": "Capturing CUDA graphs (PIECEWISE):  20%|██        | 2/10 [00:00<00:02,  3.68it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  20%|██        | 2/10 [00:00<00:02,  3.51it/s]",
+     "total": 10
+    }
+   ],
+   "index": 606,
+   "line": "Capturing CUDA graphs (PIECEWISE):  20%|██        | 2/10 [00:00<00:02,  3.51it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  20%|██        | 2/10 [00:00<00:02,  3.57it/s]",
+     "total": 10
+    }
+   ],
+   "index": 607,
+   "line": "Capturing CUDA graphs (PIECEWISE):  20%|██        | 2/10 [00:00<00:02,  3.57it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 3,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  30%|███       | 3/10 [00:00<00:01,  4.54it/s]",
+     "total": 10
+    }
+   ],
+   "index": 608,
+   "line": "Capturing CUDA graphs (PIECEWISE):  30%|███       | 3/10 [00:00<00:01,  4.54it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 3,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  30%|███       | 3/10 [00:00<00:01,  4.39it/s]",
+     "total": 10
+    }
+   ],
+   "index": 609,
+   "line": "Capturing CUDA graphs (PIECEWISE):  30%|███       | 3/10 [00:00<00:01,  4.39it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 3,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  30%|███       | 3/10 [00:00<00:01,  4.41it/s]",
+     "total": 10
+    }
+   ],
+   "index": 610,
+   "line": "Capturing CUDA graphs (PIECEWISE):  30%|███       | 3/10 [00:00<00:01,  4.41it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 4,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  40%|████      | 4/10 [00:00<00:01,  5.11it/s]",
+     "total": 10
+    }
+   ],
+   "index": 611,
+   "line": "Capturing CUDA graphs (PIECEWISE):  40%|████      | 4/10 [00:00<00:01,  5.11it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 4,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  40%|████      | 4/10 [00:00<00:01,  5.06it/s]",
+     "total": 10
+    }
+   ],
+   "index": 612,
+   "line": "Capturing CUDA graphs (PIECEWISE):  40%|████      | 4/10 [00:00<00:01,  5.06it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 4,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  40%|████      | 4/10 [00:00<00:01,  5.23it/s]",
+     "total": 10
+    }
+   ],
+   "index": 613,
+   "line": "Capturing CUDA graphs (PIECEWISE):  40%|████      | 4/10 [00:00<00:01,  5.23it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 5,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  50%|█████     | 5/10 [00:01<00:00,  5.82it/s]",
+     "total": 10
+    }
+   ],
+   "index": 614,
+   "line": "Capturing CUDA graphs (PIECEWISE):  50%|█████     | 5/10 [00:01<00:00,  5.82it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 5,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  50%|█████     | 5/10 [00:01<00:00,  5.82it/s]",
+     "total": 10
+    }
+   ],
+   "index": 615,
+   "line": "Capturing CUDA graphs (PIECEWISE):  50%|█████     | 5/10 [00:01<00:00,  5.82it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 5,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  50%|█████     | 5/10 [00:01<00:00,  5.91it/s]",
+     "total": 10
+    }
+   ],
+   "index": 616,
+   "line": "Capturing CUDA graphs (PIECEWISE):  50%|█████     | 5/10 [00:01<00:00,  5.91it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 6,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  60%|██████    | 6/10 [00:01<00:00,  6.41it/s]",
+     "total": 10
+    }
+   ],
+   "index": 617,
+   "line": "Capturing CUDA graphs (PIECEWISE):  60%|██████    | 6/10 [00:01<00:00,  6.41it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 6,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  60%|██████    | 6/10 [00:01<00:00,  6.34it/s]",
+     "total": 10
+    }
+   ],
+   "index": 618,
+   "line": "Capturing CUDA graphs (PIECEWISE):  60%|██████    | 6/10 [00:01<00:00,  6.34it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 6,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  60%|██████    | 6/10 [00:01<00:00,  6.46it/s]",
+     "total": 10
+    }
+   ],
+   "index": 619,
+   "line": "Capturing CUDA graphs (PIECEWISE):  60%|██████    | 6/10 [00:01<00:00,  6.46it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 7,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  70%|███████   | 7/10 [00:01<00:00,  6.84it/s]",
+     "total": 10
+    }
+   ],
+   "index": 620,
+   "line": "Capturing CUDA graphs (PIECEWISE):  70%|███████   | 7/10 [00:01<00:00,  6.84it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 7,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  70%|███████   | 7/10 [00:01<00:00,  6.74it/s]",
+     "total": 10
+    }
+   ],
+   "index": 621,
+   "line": "Capturing CUDA graphs (PIECEWISE):  70%|███████   | 7/10 [00:01<00:00,  6.74it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 7,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  70%|███████   | 7/10 [00:01<00:00,  6.87it/s]",
+     "total": 10
+    }
+   ],
+   "index": 622,
+   "line": "Capturing CUDA graphs (PIECEWISE):  70%|███████   | 7/10 [00:01<00:00,  6.87it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 8,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  80%|████████  | 8/10 [00:01<00:00,  7.14it/s]",
+     "total": 10
+    }
+   ],
+   "index": 623,
+   "line": "Capturing CUDA graphs (PIECEWISE):  80%|████████  | 8/10 [00:01<00:00,  7.14it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 8,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  80%|████████  | 8/10 [00:01<00:00,  7.00it/s]",
+     "total": 10
+    }
+   ],
+   "index": 624,
+   "line": "Capturing CUDA graphs (PIECEWISE):  80%|████████  | 8/10 [00:01<00:00,  7.00it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 8,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  80%|████████  | 8/10 [00:01<00:00,  7.12it/s]",
+     "total": 10
+    }
+   ],
+   "index": 625,
+   "line": "Capturing CUDA graphs (PIECEWISE):  80%|████████  | 8/10 [00:01<00:00,  7.12it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 9,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  90%|█████████ | 9/10 [00:01<00:00,  7.28it/s]",
+     "total": 10
+    }
+   ],
+   "index": 626,
+   "line": "Capturing CUDA graphs (PIECEWISE):  90%|█████████ | 9/10 [00:01<00:00,  7.28it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 9,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  90%|█████████ | 9/10 [00:01<00:00,  7.03it/s]",
+     "total": 10
+    }
+   ],
+   "index": 627,
+   "line": "Capturing CUDA graphs (PIECEWISE):  90%|█████████ | 9/10 [00:01<00:00,  7.03it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 9,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE):  90%|█████████ | 9/10 [00:01<00:00,  6.99it/s]",
+     "total": 10
+    }
+   ],
+   "index": 628,
+   "line": "Capturing CUDA graphs (PIECEWISE):  90%|█████████ | 9/10 [00:01<00:00,  6.99it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 10,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE): 100%|██████████| 10/10 [00:01<00:00,  7.13it/s]",
+     "total": 10
+    }
+   ],
+   "index": 629,
+   "line": "Capturing CUDA graphs (PIECEWISE): 100%|██████████| 10/10 [00:01<00:00,  7.13it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 10,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE): 100%|██████████| 10/10 [00:01<00:00,  5.94it/s]",
+     "total": 10
+    }
+   ],
+   "index": 630,
+   "line": "Capturing CUDA graphs (PIECEWISE): 100%|██████████| 10/10 [00:01<00:00,  5.94it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL):   0%|          | 0/8 [00:00<?, ?it/s]",
+     "total": 8
+    }
+   ],
+   "index": 631,
+   "line": "Capturing CUDA graphs (FULL):   0%|          | 0/8 [00:00<?, ?it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 10,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE): 100%|██████████| 10/10 [00:01<00:00,  6.72it/s]",
+     "total": 10
+    }
+   ],
+   "index": 632,
+   "line": "Capturing CUDA graphs (PIECEWISE): 100%|██████████| 10/10 [00:01<00:00,  6.72it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 10,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE): 100%|██████████| 10/10 [00:01<00:00,  5.72it/s]",
+     "total": 10
+    }
+   ],
+   "index": 633,
+   "line": "Capturing CUDA graphs (PIECEWISE): 100%|██████████| 10/10 [00:01<00:00,  5.72it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL):   0%|          | 0/8 [00:00<?, ?it/s]",
+     "total": 8
+    }
+   ],
+   "index": 634,
+   "line": "Capturing CUDA graphs (FULL):   0%|          | 0/8 [00:00<?, ?it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL):  12%|█▎        | 1/8 [00:00<00:00,  7.31it/s]",
+     "total": 8
+    }
+   ],
+   "index": 635,
+   "line": "Capturing CUDA graphs (FULL):  12%|█▎        | 1/8 [00:00<00:00,  7.31it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 10,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE): 100%|██████████| 10/10 [00:01<00:00,  6.55it/s]",
+     "total": 10
+    }
+   ],
+   "index": 636,
+   "line": "Capturing CUDA graphs (PIECEWISE): 100%|██████████| 10/10 [00:01<00:00,  6.55it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 10,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (PIECEWISE): 100%|██████████| 10/10 [00:01<00:00,  5.72it/s]",
+     "total": 10
+    }
+   ],
+   "index": 637,
+   "line": "Capturing CUDA graphs (PIECEWISE): 100%|██████████| 10/10 [00:01<00:00,  5.72it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL):   0%|          | 0/8 [00:00<?, ?it/s]",
+     "total": 8
+    }
+   ],
+   "index": 638,
+   "line": "Capturing CUDA graphs (FULL):   0%|          | 0/8 [00:00<?, ?it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL):  12%|█▎        | 1/8 [00:00<00:00,  7.01it/s]",
+     "total": 8
+    }
+   ],
+   "index": 639,
+   "line": "Capturing CUDA graphs (FULL):  12%|█▎        | 1/8 [00:00<00:00,  7.01it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL):  25%|██▌       | 2/8 [00:00<00:00,  7.80it/s]",
+     "total": 8
+    }
+   ],
+   "index": 640,
+   "line": "Capturing CUDA graphs (FULL):  25%|██▌       | 2/8 [00:00<00:00,  7.80it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL):  12%|█▎        | 1/8 [00:00<00:01,  6.11it/s]",
+     "total": 8
+    }
+   ],
+   "index": 641,
+   "line": "Capturing CUDA graphs (FULL):  12%|█▎        | 1/8 [00:00<00:01,  6.11it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL):  25%|██▌       | 2/8 [00:00<00:00,  7.49it/s]",
+     "total": 8
+    }
+   ],
+   "index": 642,
+   "line": "Capturing CUDA graphs (FULL):  25%|██▌       | 2/8 [00:00<00:00,  7.49it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 3,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL):  38%|███▊      | 3/8 [00:00<00:00,  7.86it/s]",
+     "total": 8
+    }
+   ],
+   "index": 643,
+   "line": "Capturing CUDA graphs (FULL):  38%|███▊      | 3/8 [00:00<00:00,  7.86it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL):  25%|██▌       | 2/8 [00:00<00:00,  7.18it/s]",
+     "total": 8
+    }
+   ],
+   "index": 644,
+   "line": "Capturing CUDA graphs (FULL):  25%|██▌       | 2/8 [00:00<00:00,  7.18it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 3,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL):  38%|███▊      | 3/8 [00:00<00:00,  7.96it/s]",
+     "total": 8
+    }
+   ],
+   "index": 645,
+   "line": "Capturing CUDA graphs (FULL):  38%|███▊      | 3/8 [00:00<00:00,  7.96it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 4,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL):  50%|█████     | 4/8 [00:00<00:00,  8.34it/s]",
+     "total": 8
+    }
+   ],
+   "index": 646,
+   "line": "Capturing CUDA graphs (FULL):  50%|█████     | 4/8 [00:00<00:00,  8.34it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 3,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL):  38%|███▊      | 3/8 [00:00<00:00,  8.21it/s]",
+     "total": 8
+    }
+   ],
+   "index": 647,
+   "line": "Capturing CUDA graphs (FULL):  38%|███▊      | 3/8 [00:00<00:00,  8.21it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 4,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL):  50%|█████     | 4/8 [00:00<00:00,  8.57it/s]",
+     "total": 8
+    }
+   ],
+   "index": 648,
+   "line": "Capturing CUDA graphs (FULL):  50%|█████     | 4/8 [00:00<00:00,  8.57it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 4,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL):  50%|█████     | 4/8 [00:00<00:00,  8.74it/s]",
+     "total": 8
+    }
+   ],
+   "index": 649,
+   "line": "Capturing CUDA graphs (FULL):  50%|█████     | 4/8 [00:00<00:00,  8.74it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 6,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL):  75%|███████▌  | 6/8 [00:00<00:00,  9.22it/s]",
+     "total": 8
+    }
+   ],
+   "index": 650,
+   "line": "Capturing CUDA graphs (FULL):  75%|███████▌  | 6/8 [00:00<00:00,  9.22it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 6,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL):  75%|███████▌  | 6/8 [00:00<00:00,  9.36it/s]",
+     "total": 8
+    }
+   ],
+   "index": 651,
+   "line": "Capturing CUDA graphs (FULL):  75%|███████▌  | 6/8 [00:00<00:00,  9.36it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 6,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL):  75%|███████▌  | 6/8 [00:00<00:00,  9.39it/s]",
+     "total": 8
+    }
+   ],
+   "index": 652,
+   "line": "Capturing CUDA graphs (FULL):  75%|███████▌  | 6/8 [00:00<00:00,  9.39it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 7,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL):  88%|████████▊ | 7/8 [00:00<00:00,  9.52it/s]",
+     "total": 8
+    }
+   ],
+   "index": 653,
+   "line": "Capturing CUDA graphs (FULL):  88%|████████▊ | 7/8 [00:00<00:00,  9.52it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 8,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL): 100%|██████████| 8/8 [00:00<00:00,  9.51it/s]",
+     "total": 8
+    }
+   ],
+   "index": 655,
+   "line": "Capturing CUDA graphs (FULL): 100%|██████████| 8/8 [00:00<00:00,  9.51it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 8,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL): 100%|██████████| 8/8 [00:00<00:00,  8.97it/s]",
+     "total": 8
+    }
+   ],
+   "index": 656,
+   "line": "Capturing CUDA graphs (FULL): 100%|██████████| 8/8 [00:00<00:00,  8.97it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 7,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL):  88%|████████▊ | 7/8 [00:00<00:00,  9.53it/s]",
+     "total": 8
+    }
+   ],
+   "index": 659,
+   "line": "Capturing CUDA graphs (FULL):  88%|████████▊ | 7/8 [00:00<00:00,  9.53it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 8,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL): 100%|██████████| 8/8 [00:00<00:00,  9.53it/s]",
+     "total": 8
+    }
+   ],
+   "index": 662,
+   "line": "Capturing CUDA graphs (FULL): 100%|██████████| 8/8 [00:00<00:00,  9.53it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 8,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL): 100%|██████████| 8/8 [00:00<00:00,  8.98it/s]",
+     "total": 8
+    }
+   ],
+   "index": 663,
+   "line": "Capturing CUDA graphs (FULL): 100%|██████████| 8/8 [00:00<00:00,  8.98it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 8,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL): 100%|██████████| 8/8 [00:00<00:00,  9.40it/s]",
+     "total": 8
+    }
+   ],
+   "index": 670,
+   "line": "Capturing CUDA graphs (FULL): 100%|██████████| 8/8 [00:00<00:00,  9.40it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 8,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (FULL): 100%|██████████| 8/8 [00:00<00:00,  8.89it/s]",
+     "total": 8
+    }
+   ],
+   "index": 671,
+   "line": "Capturing CUDA graphs (FULL): 100%|██████████| 8/8 [00:00<00:00,  8.89it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP1:2050872",
+     "step": "GRAPHS",
+     "text": "INFO 10-18 17:46:03 [model_runner.py:1127] Graph capturing finished in 4 secs, took 0.17 GiB",
+     "total": null
+    }
+   ],
+   "index": 679,
+   "line": "(Worker_TP1 pid=2050872) INFO 10-18 17:46:03 [model_runner.py:1127] Graph capturing finished in 4 secs, took 0.17 GiB"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP0:2048722",
+     "step": "GRAPHS",
+     "text": "INFO 10-18 17:46:03 [model_runner.py:1127] Graph capturing finished in 4 secs, took 0.17 GiB",
+     "total": null
+    }
+   ],
+   "index": 682,
+   "line": "(Worker_TP0 pid=2048722) INFO 10-18 17:46:03 [model_runner.py:1127] Graph capturing finished in 4 secs, took 0.17 GiB"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP0:2048267",
+     "step": "GRAPHS",
+     "text": "INFO 10-18 17:46:04 [model_runner.py:1127] Graph capturing finished in 4 secs, took 0.17 GiB",
+     "total": null
+    }
+   ],
+   "index": 685,
+   "line": "(Worker_TP0 pid=2048267) INFO 10-18 17:46:04 [model_runner.py:1127] Graph capturing finished in 4 secs, took 0.17 GiB"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP1:2049656",
+     "step": "GRAPHS",
+     "text": "INFO 10-18 17:46:04 [model_runner.py:1127] Graph capturing finished in 4 secs, took 0.17 GiB",
+     "total": null
+    }
+   ],
+   "index": 688,
+   "line": "(Worker_TP1 pid=2049656) INFO 10-18 17:46:04 [model_runner.py:1127] Graph capturing finished in 4 secs, took 0.17 GiB"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP1:2049384",
+     "step": "GRAPHS",
+     "text": "INFO 10-18 17:46:04 [model_runner.py:1127] Graph capturing finished in 4 secs, took 0.17 GiB",
+     "total": null
+    }
+   ],
+   "index": 691,
+   "line": "(Worker_TP1 pid=2049384) INFO 10-18 17:46:04 [model_runner.py:1127] Graph capturing finished in 4 secs, took 0.17 GiB"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP0:2047784",
+     "step": "GRAPHS",
+     "text": "INFO 10-18 17:46:04 [model_runner.py:1127] Graph capturing finished in 4 secs, took 0.17 GiB",
+     "total": null
+    }
+   ],
+   "index": 694,
+   "line": "(Worker_TP0 pid=2047784) INFO 10-18 17:46:04 [model_runner.py:1127] Graph capturing finished in 4 secs, took 0.17 GiB"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "engine_ready",
+     "replica": "EngineCore_DP2",
+     "step": null,
+     "text": "INFO 10-18 17:46:05 [core.py:395] init engine (profile, create kv cache, warmup model) took 165.25 s (compilation: 75.94 s)",
+     "total": null
+    }
+   ],
+   "index": 703,
+   "line": "(EngineCore_DP2 pid=2047345) INFO 10-18 17:46:05 [core.py:395] init engine (profile, create kv cache, warmup model) took 165.25 s (compilation: 75.94 s)"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "engine_ready",
+     "replica": "EngineCore_DP1",
+     "step": null,
+     "text": "INFO 10-18 17:46:05 [core.py:395] init engine (profile, create kv cache, warmup model) took 169.54 s (compilation: 70.37 s)",
+     "total": null
+    }
+   ],
+   "index": 704,
+   "line": "(EngineCore_DP1 pid=2047234) INFO 10-18 17:46:05 [core.py:395] init engine (profile, create kv cache, warmup model) took 169.54 s (compilation: 70.37 s)"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "engine_ready",
+     "replica": "EngineCore_DP0",
+     "step": null,
+     "text": "INFO 10-18 17:46:05 [core.py:395] init engine (profile, create kv cache, warmup model) took 170.72 s (compilation: 76.41 s)",
+     "total": null
+    }
+   ],
+   "index": 705,
+   "line": "(EngineCore_DP0 pid=2047144) INFO 10-18 17:46:05 [core.py:395] init engine (profile, create kv cache, warmup model) took 170.72 s (compilation: 76.41 s)"
+  },
+  {
+   "events": [],
+   "index": 712,
+   "line": "(VLLM_DP_Coordinator pid=2046863) INFO 10-18 17:46:16 [coordinator.py:258] All engine subscriptions received by DP coordinator"
+  },
+  {
+   "events": [],
+   "index": 762,
+   "line": "(ApiServer_2 pid=2047716) INFO 10-18 17:46:17 [launcher.py:195] Route: /scale_elastic_ep, Methods: POST"
+  },
+  {
+   "events": [],
+   "index": 812,
+   "line": "(ApiServer_1 pid=2047715) INFO 10-18 17:46:18 [launcher.py:195] Route: /v1/chat/completions/derender, Methods: POST"
+  },
+  {
+   "events": [],
+   "index": 862,
+   "line": "INFO:     Application startup complete."
+  }
+ ],
+ "log": "vllm-0.32.0-dp3-tp2-fp8.log"
+}

@@ -83,3 +83,38 @@ def test_admin_sets_the_holders_settings_too(tmp_data_dir, client):
     assert _cols(db_path) == (None, 6000, "medium")
     got = client.get("/api/tokens/tok1", headers=admin).json()
     assert got["holder_reasoning_effort"] == "medium"
+
+
+def _audited(client):
+    from unittest.mock import MagicMock
+
+    rec = MagicMock()
+    client.app.state.admin_audit = rec
+    return lambda: [c.kwargs["path"] for c in rec.record.call_args_list]
+
+
+def test_a_reasoning_change_writes_an_audit_row(tmp_data_dir, client):
+    _db, plaintext, admin = _ready_key(client, tmp_data_dir)
+    paths = _audited(client)
+    k = _forest_login(client, plaintext)
+    r = client.patch(
+        "/api/me/key", json={"reasoning_effort": "low", "reasoning_budget": 3000}, headers=k
+    )
+    assert r.status_code == 200, r.text
+    got = [p for p in paths() if "key.holder_" in p]
+    assert sorted(p.split(" ")[-1] for p in got) == [
+        "key.holder_reasoning_budget=3000",
+        "key.holder_reasoning_effort=low",
+    ]
+    # the same values again change nothing and write nothing
+    client.patch("/api/me/key", json={"reasoning_budget": 3000}, headers=k)
+    assert len([p for p in paths() if "key.holder_" in p]) == 2
+    h = {**admin, **csrf_header(client)}
+    r = client.patch(
+        "/api/tokens/tok1",
+        json={"reasoning_budget": 9000, "holder_reasoning_budget": None},
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    tail = [p.split(" ")[-1] for p in paths() if "key.reasoning" in p or "key.holder_" in p][-2:]
+    assert sorted(tail) == ["key.holder_reasoning_budget=none", "key.reasoning_budget=9000"]

@@ -76,6 +76,7 @@ from app.runtime.kv_store import (
     kv_launch_kwargs,
     without_kv,
 )
+from app.runtime.lmw_supervisor import LmwSupervisor, LoadOutcome, behind_lmw
 from app.runtime.load_progress.follow import LogFollower
 from app.runtime.load_progress.parse import Step
 from app.runtime.load_progress.policy import StallPolicy, Verdict
@@ -88,6 +89,7 @@ from app.runtime.port_alloc import PortAllocator
 from app.runtime.supervisor import Supervisor, UnloadRefused, wait_for_health
 from app.runtime.variants import ModelVariantRepo, Variant, mark_recorded
 from app.runtime.warmup_probe import warmup_probe
+from app.system import lmw_internal
 from app.templates import store as template_store
 from app.templates.registry import EngineSpec, template_to_dict
 from app.utils.sse import sse_headers
@@ -1209,22 +1211,76 @@ async def _gpu_mem_total_once(request: Request, model_id: str, tracker: LoadTrac
     if tracker.gpu_mem_probed:
         return
     tracker.gpu_mem_probed = True
+    found, total = await _gpu_mem_total(request, model_id)
+    if found:
+        tracker.gpu_mem_total_mib = total
+
+
+async def _gpu_mem_total(request: Request, model_id: str) -> tuple[bool, int | None]:
+    """The summed ``memory_total_mib`` over the model's ``gpu_indices`` from the
+    GPU probe cache: ``(True, total)`` when every index is in the probe (a zero
+    sum is ``None``), ``(False, None)`` otherwise (no row, no GPUs, a partial
+    miss, a probe error). Never raises."""
     settings = request.app.state.settings
     try:
         async with open_db(settings.db_path) as db:
             row = await ModelRepo(db).get(model_id)
         if row is None or not row.gpu_indices:
-            return
+            return False, None
         from app.system.routes_gpus import probe_cache  # noqa: PLC0415
 
         cache_gpu = probe_cache(request.app.state)
         snap = await cache_gpu.get()
         vram_by_index = {g.index: g.memory_total_mib for g in snap.gpus}
         if any(i not in vram_by_index for i in row.gpu_indices):
-            return
-        tracker.gpu_mem_total_mib = sum(vram_by_index[i] for i in row.gpu_indices) or None
+            return False, None
+        return True, sum(vram_by_index[i] for i in row.gpu_indices) or None
     except Exception:  # noqa: BLE001 — a poll must not 500 on a probe error
         logger.debug("load-progress GPU capacity probe failed for %s", model_id, exc_info=True)
+        return False, None
+
+
+# Behind lmw (MR4b-2) the progress registry lives in lmw: the routes read its
+# raw snapshots and add what the Python routes add on top of
+# ``build_snapshot``: ``layout`` from the model row, and the GPU capacity, probed
+# once per load (model id, generation) as ``_gpu_mem_total_once`` does.
+
+
+def _lmw_gpu_totals(request: Request) -> dict[tuple[str, Any], int | None]:
+    totals = getattr(request.app.state, "lmw_load_gpu_totals", None)
+    if totals is None:
+        totals = {}
+        request.app.state.lmw_load_gpu_totals = totals
+    return totals
+
+
+async def _lmw_snapshot_out(request: Request, raw: dict[str, Any]) -> LoadProgressOut | None:
+    """``LoadProgressOut`` for one raw snapshot from lmw; ``None`` (logged) for
+    one that does not make a snapshot, so a poll never 500s on it."""
+    try:
+        snap = dict(raw)
+        model_id = str(snap["model_id"])
+        generation = snap.pop("generation", None)
+        dp_size = snap.pop("dp_size", 1)
+        totals = _lmw_gpu_totals(request)
+        key = (model_id, generation)
+        if key not in totals:
+            # The flag before the first await, so two polls of a new load probe once.
+            for old in [k for k in totals if k[0] == model_id]:
+                del totals[old]
+            totals[key] = None
+            found, total = await _gpu_mem_total(request, model_id)
+            if found:
+                totals[key] = total
+        snap["vitals"] = {**snap["vitals"], "gpu_mem_total_mib": totals.get(key)}
+        tp = await _tensor_parallel_for(request, model_id)
+        snap["layout"] = _load_progress_layout(
+            dp_size if isinstance(dp_size, int) and not isinstance(dp_size, bool) else 1, tp
+        )
+        return LoadProgressOut(**snap)
+    except Exception:  # noqa: BLE001 — a poll must not 500 on a bad snapshot
+        logger.warning("lmw load-progress snapshot did not parse: %r", raw, exc_info=True)
+        return None
 
 
 async def _tensor_parallel_for(request: Request, model_id: str) -> int | None:
@@ -1252,6 +1308,17 @@ async def list_load_progress(
     Empty list when nothing is loading.  The layout's TP size is derived per
     model from its row; a deleted-mid-load model degrades to ``layout=None``.
     """
+    if behind_lmw(getattr(request.app.state, "supervisor", None)):
+        try:
+            raws = await lmw_internal.load_progress_all()
+        except lmw_internal.Unavailable:
+            return []  # as with no load in flight
+        lmw_out: list[LoadProgressOut] = []
+        for raw in raws:
+            one = await _lmw_snapshot_out(request, raw)
+            if one is not None:
+                lmw_out.append(one)
+        return lmw_out
     reg: LoadProgressRegistry = request.app.state.load_progress
     active = reg.active()
     out: list[LoadProgressOut] = []
@@ -1274,6 +1341,15 @@ async def get_load_progress(
     never started, or was superseded).  The snapshot is built by
     :func:`build_snapshot` and is total — it never raises mid-load.
     """
+    if behind_lmw(getattr(request.app.state, "supervisor", None)):
+        try:
+            raw = await lmw_internal.load_progress(model_id)
+        except lmw_internal.Unavailable:
+            raw = None  # as with no load in flight
+        one = await _lmw_snapshot_out(request, raw) if raw is not None else None
+        if one is None:
+            raise HTTPException(404, "no active load")
+        return one
     reg: LoadProgressRegistry = request.app.state.load_progress
     tracker = reg.get(model_id)
     if tracker is None:
@@ -2334,7 +2410,337 @@ async def start_engine(
             if load_progress is not None:
                 load_progress.finish(model_id, generation)
 
+    if behind_lmw(sup):
+        # MR4b-2 — lmw runs the load after the spawn (health wait, watcher,
+        # give-up decision); the Python branch above is the rollback
+        # (VW_ENGINE_SPAWN=python).
+        await _start_engine_lmw(
+            settings,
+            sup,
+            port_alloc,
+            model,
+            port,
+            load_overrides,
+            on_spawn=on_spawn,
+            on_exit=on_exit,
+            fingerprint=_fingerprint,
+        )
+        return
     await _run_load()
+
+
+# ---------------------------------------------------------------------------
+# start_engine behind lmw (MR4b-2)
+# ---------------------------------------------------------------------------
+#
+# Behind lmw the load runner lives in lmw (lmw/src/engine/load/runner.rs): the
+# health wait, the log watcher, the vitals, the stall policy and the give-up
+# decision run there from the spawn on, and lmw keeps the progress the two
+# progress routes and the 503 estimate read. Python keeps everything before the
+# spawn, the warm-up probe and every database write: it long-polls lmw's
+# outcome and writes exactly what the Python branch of ``start_engine`` writes
+# for the same event, in the same order, with the same texts.
+
+# ``last_error`` when lmw's runner ended without an outcome while the engine
+# still runs (no Python text covers it: the Python runner cannot die apart
+# from its own task).
+_LMW_STOPPED_WATCHING = (
+    "lmw stopped watching the load; engine still running — force-unload to release"
+)
+
+# The detached calls a lmw load leaves behind (the give-up's force-unload, the
+# ``load-end`` of its ``finally``): strong references, so the GC does not drop
+# them mid-flight.
+_lmw_background: set[asyncio.Task[None]] = set()
+
+
+def _lmw_detach(coro: Coroutine[Any, Any, None], what: str, model_id: str) -> asyncio.Task[None]:
+    task = asyncio.create_task(coro)
+    _lmw_background.add(task)
+
+    def _drop_when_done(t: asyncio.Task[None]) -> None:
+        _lmw_background.discard(t)
+        if t.cancelled():
+            return
+        exc = t.exception()
+        if exc is not None:
+            logger.error("%s failed for %s: %s", what, model_id, exc, exc_info=exc)
+
+    task.add_done_callback(_drop_when_done)
+    return task
+
+
+async def _drain_lmw_background() -> None:
+    """Wait for the detached calls of lmw loads (tests)."""
+    while _lmw_background:
+        await asyncio.wait(set(_lmw_background))
+
+
+async def _lmw_runner_meta(settings: Settings, model: ModelRow, fingerprint: str) -> dict[str, Any]:
+    """The load's ``meta.runner``: what the Python runner reads at the spawn,
+    read here and sent with the load (Settings stays the one reader)."""
+    model_id = model.id
+    try:
+        health_path = registry.get(getattr(model, "backend", None)).capabilities.health_path
+    except Exception:  # noqa: BLE001 — registry failure is non-fatal here
+        logger.debug("could not resolve backend health path for %s; /health", model_id)
+        health_path = "/health"
+    policy = StallPolicy.from_settings(settings)
+    # The usual times, read before the load with today's query (a nicety: a
+    # failure loads with none, as a failed background read does today).
+    try:
+        usual_total, usual_steps = await asyncio.to_thread(
+            _read_usual_sync, settings.db_path, model_id, fingerprint
+        )
+    except Exception:  # noqa: BLE001 — usual times are a nicety, never fatal
+        logger.warning("load-history usual lookup failed for %s", model_id, exc_info=True)
+        usual_total, usual_steps = None, {}
+    return {
+        "health_path": health_path,
+        "backend": _tracker_backend(model),
+        "policy": {"warn_s": policy.warn_s, "give_up_s": policy.give_up_s, "max_s": policy.max_s},
+        "usual_total_s": usual_total,
+        "usual_steps": {step.value: float(v) for step, v in usual_steps.items()},
+        "log_path": str(settings.logs_dir / f"{model_id}.log"),
+        "gpu_indices": [int(i) for i in model.gpu_indices],
+    }
+
+
+async def _lmw_give_up(
+    settings: Settings, sup: LmwSupervisor, model: ModelRow, generation: int, outcome: LoadOutcome
+) -> None:
+    """``on_give_up`` for a ``gave_up`` outcome: the generation re-check, the
+    ``failed`` write with today's text, then the force-unload as a SEPARATE task
+    (it cancels this load's runner task; see the Python branch's HAZARD note)."""
+    model_id = model.id
+    if sup.get_generation(model_id) != generation:
+        return
+    # Never raises, as today's watcher contained its on_give_up: a failure here
+    # must not escape the load runner (watchdog._restart would see it).
+    try:
+        last_error = f"{outcome.reason} — gave up; engine stopped and GPUs released"
+        if outcome.fatal:
+            last_error += _fatal_load_suffix(settings, model_id, getattr(model, "backend", None))
+        else:
+            last_error += _engine_failure_suffix(
+                settings, model_id, getattr(model, "backend", None)
+            )
+        async with open_db(settings.db_path) as db:
+            await ModelRepo(db).update_status(
+                model_id,
+                "failed",
+                last_error=last_error,
+            )
+        _lmw_detach(sup.unload(model_id, force=True), "give-up unload", model_id)
+    except Exception:  # noqa: BLE001 — contained like the watcher's on_give_up
+        logger.error("load-progress give-up handling failed for %s", model_id, exc_info=True)
+
+
+async def _start_engine_lmw(
+    settings: Settings,
+    sup: LmwSupervisor,
+    port_alloc: PortAllocator,
+    model: ModelRow,
+    port: int,
+    load_overrides: dict[str, Any] | None,
+    *,
+    on_spawn: Callable[[int], None] | None,
+    on_exit: Callable[[int], Awaitable[None]],
+    fingerprint: str,
+) -> None:
+    """``start_engine``'s ``_run_load`` behind lmw; see the section note.
+
+    ``on_loaded`` is not called here: lmw keeps the tracker (no caller passes
+    one). Load history is recorded from lmw's ``ready`` answer."""
+    model_id = model.id
+    runner = await _lmw_runner_meta(settings, model, fingerprint)
+    # #278 — as the Python branch.
+    generation_at_start = sup.get_generation(model_id)
+    try:
+        await sup.load(model, port=port, on_exit=on_exit, overrides=load_overrides, runner=runner)
+    except Exception as e:
+        superseded = sup.get_generation(model_id) != generation_at_start or sup.is_running(model_id)
+        if superseded:
+            logger.warning(
+                "load of %s failed (%s) but a newer load already owns the model; "
+                "not writing 'failed' over its row",
+                model_id,
+                e,
+            )
+        else:
+            async with open_db(settings.db_path) as db:
+                await ModelRepo(db).update_status(model_id, "failed", last_error=str(e))
+            port_alloc.release(port)
+        return
+    # #275 — this attempt's generation; re-checked before every terminal write.
+    generation = sup.get_generation(model_id)
+    try:
+        if on_spawn is not None:
+            on_spawn(generation)
+        variant = sup.get_variant(model_id)
+        if isinstance(variant, Variant):
+            try:
+                async with open_db(settings.db_path) as db:
+                    await ModelVariantRepo(db).ensure(variant)
+                mark_recorded(settings.db_path, variant.id)
+            except Exception:  # noqa: BLE001
+                logger.warning("could not record the variant of %s", model_id, exc_info=True)
+        host = sup.get_host(model_id) or "127.0.0.1"
+
+        outcome = await sup.wait_load_outcome(model_id, generation)
+        if outcome.kind == "stopped":
+            # The engine exited (on_exit owns the message, #282), was unloaded,
+            # or a newer load took the model (#275): nothing to write. Unless
+            # the load is still this one and lmw says its engine still runs:
+            # lmw's runner ended without a decision (a bug in lmw), and nothing
+            # would ever move the row out of 'loading'.
+            if (
+                sup.get_generation(model_id) == generation
+                and await sup.engine_still_running(model_id, generation) is True
+            ):
+                logger.warning(
+                    "lmw stopped watching the load of %s (generation %s) while its "
+                    "engine still runs; marking it failed",
+                    model_id,
+                    generation,
+                )
+                async with open_db(settings.db_path) as db:
+                    await ModelRepo(db).update_status(
+                        model_id,
+                        "failed",
+                        last_error=_LMW_STOPPED_WATCHING,
+                    )
+            return
+        if outcome.kind == "gave_up":
+            await _lmw_give_up(settings, sup, model, generation, outcome)
+            return
+        if sup.get_generation(model_id) != generation:
+            return  # #275 — superseded; see the Python branch
+        if outcome.kind == "health_timeout":
+            if not sup.is_running(model_id):
+                return  # #282 — on_exit's story to tell
+            generic = "health timeout; subprocess still holding GPUs — force-unload to release"
+            diagnosed = _diagnose_or(
+                settings,
+                model_id,
+                generic,
+                backend_name=getattr(model, "backend", None),
+            )
+            if diagnosed == generic:
+                # #274 — the bounded raw tail.
+                tail = _bounded_log_tail(_read_engine_log_tail(settings, model_id))
+                last_error = (
+                    f"{generic}\n"
+                    f"--- engine log tail (no recognised failure pattern) ---\n"
+                    f"{tail}"
+                    if tail
+                    else generic
+                )
+            else:
+                last_error = (
+                    f"{diagnosed} (subprocess still holding GPUs — force-unload to release)"
+                )
+            async with open_db(settings.db_path) as db:
+                await ModelRepo(db).update_status(
+                    model_id,
+                    "failed",
+                    last_error=last_error,
+                )
+            return
+        # --- warmup (outcome healthy) --------------------------------------
+        await sup.mark_warming(model_id)
+        # lmw's watcher runs on through the warm-up: a give-up there replaces
+        # ``healthy``. Watched beside the probe so its write lands when it does
+        # (today's on_give_up timing), not when the probe returns.
+        gave_up = False
+
+        async def _watch_give_up() -> None:
+            nonlocal gave_up
+            later = await sup.wait_load_outcome(model_id, generation, skip="healthy")
+            if later.kind == "gave_up":
+                gave_up = True
+                await _lmw_give_up(settings, sup, model, generation, later)
+
+        watch = asyncio.create_task(_watch_give_up())
+        try:
+            probe_result = await warmup_probe(
+                port=port,
+                host=host,
+                model_id=sup.get_engine_model_id(model_id) or model.served_model_name,
+                timeout_s=settings.warmup_probe_timeout_s,
+            )
+            if gave_up:
+                # The give-up path wrote ``failed`` and scheduled the unload (or is
+                # finishing that write): do not overwrite its result.
+                await asyncio.wait({watch})
+                return
+        finally:
+            if not watch.done():
+                watch.cancel()
+        if sup.get_generation(model_id) != generation:
+            return  # #275 — superseded while warming up
+        if not probe_result.ok:
+            generic = (
+                f"{probe_result.detail}; subprocess still holding "
+                f"GPUs — force-unload to release"
+            )
+            diagnosed = _diagnose_or(
+                settings,
+                model_id,
+                generic,
+                backend_name=getattr(model, "backend", None),
+            )
+            last_error = (
+                generic
+                if diagnosed == generic
+                else f"{diagnosed} (subprocess still holding GPUs — force-unload to release)"
+            )
+            async with open_db(settings.db_path) as db:
+                await ModelRepo(db).update_status(
+                    model_id,
+                    "failed",
+                    last_error=last_error,
+                )
+            return
+        times = await sup.mark_ready_times(model_id)
+        # #29 — as the Python branch.
+        now_iso = datetime.now(UTC).isoformat()
+        async with open_db(settings.db_path) as db:
+            await ModelRepo(db).update_status(model_id, "loaded")
+            await RuntimeRepo(db).upsert(
+                model_id,
+                pid=sup.get_pid(model_id),
+                port=port,
+                started_at=now_iso,
+            )
+            await RuntimeRepo(db).update_health(model_id, True, now_iso)
+        # Load history from lmw's ``ready`` answer (the tracker is in lmw).
+        try:
+            if times is None:
+                logger.warning("lmw's ready answer for %s has no load times", model_id)
+            else:
+                steps: dict[Step, float] = {}
+                for key, dur in times.step_durations.items():
+                    try:
+                        steps[Step(key)] = dur
+                    except ValueError:
+                        continue
+                async with open_db(settings.db_path) as hist_db:
+                    await LoadHistoryRepo(hist_db).record(
+                        model_id,
+                        fingerprint,
+                        times.total_s,
+                        steps,
+                    )
+        except Exception:  # noqa: BLE001 — history must never fail a load
+            logger.warning("load-history record failed for %s", model_id, exc_info=True)
+    finally:
+        # Python's ``finally`` finishes its registry entry; behind lmw, the
+        # runner of this generation is stopped and its progress dropped (a no-op
+        # after ``ready``, a give-up or a removal). Detached, so a cancelled
+        # runner (an unload, a shutdown) still sends it before the cancellation
+        # propagates, and nothing here awaits it.
+        _lmw_detach(sup.end_load(model_id, generation), "ending the lmw load", model_id)
 
 
 @router.post("/{model_id}/load", status_code=202)

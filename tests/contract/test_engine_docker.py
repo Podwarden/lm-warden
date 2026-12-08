@@ -275,6 +275,45 @@ def test_docker_engine_exit_code(engines: DockerEngines) -> None:
     assert row["last_error"].endswith("(rc=3)"), row["last_error"]
 
 
+#: The pull a force unload catches the load in.
+CANCELLED_PULL_S = 5.0
+
+
+def test_docker_force_unload_mid_spawn_leaves_no_engine(engines: DockerEngines) -> None:
+    # A load force-unloaded while its engine is still being spawned (mid-pull). The unload
+    # waits for the spawn in flight (the supervisor holds one lock across a load, on both
+    # targets), then stops what it started: no container and no engine process is left,
+    # and the port and the GPU are free for the next load.
+    fake = engines.fake
+    m, shim = engines.docker_model()
+    fake.images = set()
+    fake.pull_delay = CANCELLED_PULL_S
+    mark = len(fake.requests)
+    port = engines.start_load(m)
+    assert fake.wait_until(lambda f: _calls(_since(f, mark), "POST", "/images/create"), 10.0)
+    engines.unload(m, force=True)
+    engines.wait_status(m, "pulled", timeout_s=CANCELLED_PULL_S + 60)
+
+    reqs = _since(fake, mark)
+    created = [
+        r["response"]["body"]["Id"]
+        for r in _calls(reqs, "POST", "/containers/create")
+        if r["response"]["status"] == 201
+    ]
+    removed = {r["path"].rsplit("/", 1)[-1] for r in reqs if r["method"] == "DELETE"}
+    assert set(created) <= removed, [(r["method"], r["path"]) for r in reqs]
+    assert fake.container_id(engines.name(m)) is None
+    _wait(lambda: _pids_running(str(shim)) == [], "the cancelled engine to be gone", 10.0)
+
+    fake.pull_delay = 0.0
+    n, _ = engines.docker_model()
+    assert engines.load(n) == port
+    engines.unload(n)
+    engines.wait_status(n, "pulled")
+    assert engines.row(m)["status"] == "pulled"
+    assert _pids_running(str(shim)) == []
+
+
 @pytest.fixture
 def own_docker_engine_server(
     tmp_path_factory: pytest.TempPathFactory,

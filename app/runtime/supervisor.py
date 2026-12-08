@@ -239,14 +239,11 @@ class Supervisor:
         if on_exit is not None:
             await on_exit(rc)
 
-    async def load(
-        self,
-        model,
-        *,
-        port: int,
-        on_exit: Callable[[int], Awaitable[None]] | None = None,
-        overrides: dict | None = None,
-    ) -> None:
+    async def _prepare_kv(
+        self, model: Any
+    ) -> tuple[Any, dict[str, Any], tuple[int | None, str | None] | None]:
+        """The KV steps a load takes before its lock: the driver check, the daemon wait and
+        the KV launch kwargs. Returns ``(plan_model, kv_kwargs, kv_load)``."""
         # Before anything else: a docker-driver engine cannot reach the daemon, so a
         # kv_store row is refused rather than launched with a connector that cannot work.
         check_kv_driver(model, getattr(self.settings, "engine_driver", "local"))
@@ -278,33 +275,156 @@ class Supervisor:
                     model.id,
                     exc,
                 )
+        return plan_model, kv_kwargs, kv_load
+
+    def _check_pins(self, model: Any) -> str | None:
+        """Resolve the engine-image pin and refuse the pins this driver or image cannot
+        honour. Returns the engine image (reused for ``EngineSpec``)."""
+        # Resolve the engine-image pin once (reused for EngineSpec below)
+        # and refuse it up front — BEFORE claiming any GPU — when the
+        # active driver cannot swap the engine image. Otherwise the pin is
+        # silently discarded and the warden-baked vLLM launches instead
+        # (the #177 bug). Unknown/test stand-in drivers default to capable.
+        engine_image = _resolve_engine_image(model)
+        if engine_image and not getattr(self._driver, "supports_engine_image", True):
+            raise EnginePinUnsupported(
+                f"engine version pin ({engine_image}) cannot be honored: "
+                "this deployment runs the in-container subprocess engine, "
+                "whose vLLM version is fixed by the warden image. Clear the "
+                "engine pin on this model, or run LM Warden with "
+                "VW_ENGINE_DRIVER=docker to select engine versions."
+            )
+        # A bare engine_vllm_version names a bundled install. A pin naming
+        # an install this image does not carry is refused BEFORE any GPU is
+        # claimed, the same way the image pin above is: a load that is going
+        # to fail must not hold a card.
+        pin = bundled_pin(model)
+        if pin and bundled_engine_bin(pin) is None:
+            raise EnginePinUnsupported(
+                f"bundled vLLM engine '{pin}' is not in this image "
+                f"(present: {', '.join(list_bundled_engines()) or 'none'})"
+            )
+        return engine_image
+
+    async def _build_launch(
+        self,
+        model: Any,
+        plan_model: Any,
+        *,
+        port: int,
+        overrides: dict[str, Any] | None,
+        kv_kwargs: dict[str, Any],
+        engine_image: str | None,
+    ) -> tuple[EngineSpec, Variant, str]:
+        """Everything a load decides before the spawn: the backend plan, the launch
+        preparation, the ``EngineSpec``, the variant and the engine's model id."""
+        hf_token_path = Path(self.settings.hf_token_path)
+
+        def _read_hf_token() -> str:
+            return hf_token_path.read_text().strip() if hf_token_path.exists() else ""
+
+        hf_token = await asyncio.to_thread(_read_hf_token)
+        # D6 — models.backend is nullable and NULL decodes to "vllm";
+        # registry.get owns that default. An unknown name raises
+        # UnknownBackendError here, INSIDE the try that releases the
+        # GPU claim below, so a row asking for a backend this build
+        # does not have fails before anything is spawned rather than
+        # silently launching vLLM under the operator's chosen name.
+        backend_name = getattr(model, "backend", None)
+        backend = registry.get(backend_name)
+        # #211 / #210 — the DRIVER decides how wide the engine binds
+        # its (unauthenticated) OpenAI server and whether the shm
+        # mitigation applies; the BACKEND decides what the flag and the
+        # env are called. getattr so stand-in settings in tests still
+        # resolve to the safe local/loopback default.
+        driver_name = getattr(self.settings, "engine_driver", "local")
+        # Resolve the row's pinned files ONCE, here, so Backend.plan()
+        # stays pure and so a missing file is reported as itself rather
+        # than as a subprocess that exits rc=1 forty seconds later. This
+        # runs inside the try/except that releases the GPU claim, so a
+        # mistyped filename cannot leave a card reserved.
+        #
+        # ONLY for a backend that actually needs a path. vLLM takes a
+        # repo id and does its own lookup, so resolving on its behalf is
+        # a cache scan of a directory it never opens -- and Path.is_dir()
+        # propagates EACCES, so an unreadable hf_cache_dir would fail a
+        # vLLM load that has no business reading that directory at all.
+        # Gated on the CAPABILITY, never on the backend's name: a name
+        # check here is per-backend branching in the control plane, which
+        # is the O(n*m) multiplication decision D1 exists to remove.
+        resolved = None
+        if backend.capabilities.needs_local_model_path:
+            resolved = await asyncio.to_thread(
+                resolve_model_paths,
+                model,
+                hf_cache_dir=self.settings.hf_cache_dir,
+            )
+        if backend.capabilities.needs_local_model_path:
+            await self._refresh_slot_disk_root()
+        plan = backend.plan(
+            plan_model,
+            port=port,
+            bind_host=backend.bind_host(driver_name),
+            overrides=overrides,
+            resolved=resolved,
+            hf_token=hf_token,
+            hf_cache_dir=str(self.settings.hf_cache_dir),
+            engine_driver=driver_name,
+            image=engine_image,
+            load_max_s=self.settings.load_max_s,
+            **kv_kwargs,
+        )
+        # Backend-specific work that must only happen when the engine really starts
+        # (never for the argv preview): llama.cpp's slot-state directory.
+        prep = getattr(backend, "prepare_launch", None)
+        if callable(prep):
+            await asyncio.to_thread(prep, plan_model, plan)
+        spec = EngineSpec(
+            model_id=model.id,
+            model_arg=model.hf_repo,
+            argv=plan.argv,
+            env=plan.env,
+            port=plan.port,
+            image=plan.image,
+            gpu_indices=plan.gpu_indices,
+            backend=backend.capabilities.name,
+        )
+        # The variant this launch IS (app/runtime/variants.py): the row
+        # and overrides plus what the plan resolved -- the image the
+        # driver will actually run (the pin, else the driver's default)
+        # or the in-container engine's baked version, and the commit
+        # the revision points at. Before the spawn, so nothing after
+        # it can fail.
+        default_image = getattr(self._driver, "default_image", None)
+        image_used = plan.image or (default_image if isinstance(default_image, str) else None)
+        facts = await asyncio.to_thread(
+            runtime_facts,
+            backend=backend.capabilities.name,
+            image=image_used,
+            hf_cache_dir=getattr(self.settings, "hf_cache_dir", None),
+            hf_repo=getattr(model, "hf_repo", None),
+            revision=getattr(model, "hf_revision", None),
+        )
+        variant = variant_of(model, overrides, facts)
+        # Before the spawn, inside the try that releases the GPU claim:
+        # a backend that cannot name its id fails the load, not every
+        # later request.
+        engine_id = backend.engine_model_id(model, resolved)
+        return spec, variant, engine_id
+
+    async def load(
+        self,
+        model,
+        *,
+        port: int,
+        on_exit: Callable[[int], Awaitable[None]] | None = None,
+        overrides: dict | None = None,
+    ) -> None:
+        plan_model, kv_kwargs, kv_load = await self._prepare_kv(model)
         async with self._lock:
             if model.id in self._handles:
                 raise RuntimeError(f"model {model.id} already running")
-            # Resolve the engine-image pin once (reused for EngineSpec below)
-            # and refuse it up front — BEFORE claiming any GPU — when the
-            # active driver cannot swap the engine image. Otherwise the pin is
-            # silently discarded and the warden-baked vLLM launches instead
-            # (the #177 bug). Unknown/test stand-in drivers default to capable.
-            engine_image = _resolve_engine_image(model)
-            if engine_image and not getattr(self._driver, "supports_engine_image", True):
-                raise EnginePinUnsupported(
-                    f"engine version pin ({engine_image}) cannot be honored: "
-                    "this deployment runs the in-container subprocess engine, "
-                    "whose vLLM version is fixed by the warden image. Clear the "
-                    "engine pin on this model, or run LM Warden with "
-                    "VW_ENGINE_DRIVER=docker to select engine versions."
-                )
-            # A bare engine_vllm_version names a bundled install. A pin naming
-            # an install this image does not carry is refused BEFORE any GPU is
-            # claimed, the same way the image pin above is: a load that is going
-            # to fail must not hold a card.
-            pin = bundled_pin(model)
-            if pin and bundled_engine_bin(pin) is None:
-                raise EnginePinUnsupported(
-                    f"bundled vLLM engine '{pin}' is not in this image "
-                    f"(present: {', '.join(list_bundled_engines()) or 'none'})"
-                )
+            engine_image = self._check_pins(model)
             # Pass the served name so a refusal can say which model is in the
             # way; the id alone is meaningless to whoever reads last_error.
             self.gpus.claim(
@@ -315,100 +435,14 @@ class Supervisor:
                 overrides=overrides,
             )
             try:
-                hf_token_path = Path(self.settings.hf_token_path)
-
-                def _read_hf_token() -> str:
-                    return hf_token_path.read_text().strip() if hf_token_path.exists() else ""
-
-                hf_token = await asyncio.to_thread(_read_hf_token)
-                # D6 — models.backend is nullable and NULL decodes to "vllm";
-                # registry.get owns that default. An unknown name raises
-                # UnknownBackendError here, INSIDE the try that releases the
-                # GPU claim below, so a row asking for a backend this build
-                # does not have fails before anything is spawned rather than
-                # silently launching vLLM under the operator's chosen name.
-                backend_name = getattr(model, "backend", None)
-                backend = registry.get(backend_name)
-                # #211 / #210 — the DRIVER decides how wide the engine binds
-                # its (unauthenticated) OpenAI server and whether the shm
-                # mitigation applies; the BACKEND decides what the flag and the
-                # env are called. getattr so stand-in settings in tests still
-                # resolve to the safe local/loopback default.
-                driver_name = getattr(self.settings, "engine_driver", "local")
-                # Resolve the row's pinned files ONCE, here, so Backend.plan()
-                # stays pure and so a missing file is reported as itself rather
-                # than as a subprocess that exits rc=1 forty seconds later. This
-                # runs inside the try/except that releases the GPU claim, so a
-                # mistyped filename cannot leave a card reserved.
-                #
-                # ONLY for a backend that actually needs a path. vLLM takes a
-                # repo id and does its own lookup, so resolving on its behalf is
-                # a cache scan of a directory it never opens -- and Path.is_dir()
-                # propagates EACCES, so an unreadable hf_cache_dir would fail a
-                # vLLM load that has no business reading that directory at all.
-                # Gated on the CAPABILITY, never on the backend's name: a name
-                # check here is per-backend branching in the control plane, which
-                # is the O(n*m) multiplication decision D1 exists to remove.
-                resolved = None
-                if backend.capabilities.needs_local_model_path:
-                    resolved = await asyncio.to_thread(
-                        resolve_model_paths,
-                        model,
-                        hf_cache_dir=self.settings.hf_cache_dir,
-                    )
-                if backend.capabilities.needs_local_model_path:
-                    await self._refresh_slot_disk_root()
-                plan = backend.plan(
+                spec, variant, engine_id = await self._build_launch(
+                    model,
                     plan_model,
                     port=port,
-                    bind_host=backend.bind_host(driver_name),
                     overrides=overrides,
-                    resolved=resolved,
-                    hf_token=hf_token,
-                    hf_cache_dir=str(self.settings.hf_cache_dir),
-                    engine_driver=driver_name,
-                    image=engine_image,
-                    load_max_s=self.settings.load_max_s,
-                    **kv_kwargs,
+                    kv_kwargs=kv_kwargs,
+                    engine_image=engine_image,
                 )
-                # Backend-specific work that must only happen when the engine really starts
-                # (never for the argv preview): llama.cpp's slot-state directory.
-                prep = getattr(backend, "prepare_launch", None)
-                if callable(prep):
-                    await asyncio.to_thread(prep, plan_model, plan)
-                spec = EngineSpec(
-                    model_id=model.id,
-                    model_arg=model.hf_repo,
-                    argv=plan.argv,
-                    env=plan.env,
-                    port=plan.port,
-                    image=plan.image,
-                    gpu_indices=plan.gpu_indices,
-                    backend=backend.capabilities.name,
-                )
-                # The variant this launch IS (app/runtime/variants.py): the row
-                # and overrides plus what the plan resolved -- the image the
-                # driver will actually run (the pin, else the driver's default)
-                # or the in-container engine's baked version, and the commit
-                # the revision points at. Before the spawn, so nothing after
-                # it can fail.
-                default_image = getattr(self._driver, "default_image", None)
-                image_used = plan.image or (
-                    default_image if isinstance(default_image, str) else None
-                )
-                facts = await asyncio.to_thread(
-                    runtime_facts,
-                    backend=backend.capabilities.name,
-                    image=image_used,
-                    hf_cache_dir=getattr(self.settings, "hf_cache_dir", None),
-                    hf_repo=getattr(model, "hf_repo", None),
-                    revision=getattr(model, "hf_revision", None),
-                )
-                variant = variant_of(model, overrides, facts)
-                # Before the spawn, inside the try that releases the GPU claim:
-                # a backend that cannot name its id fails the load, not every
-                # later request.
-                engine_id = backend.engine_model_id(model, resolved)
                 handle = await self._driver.spawn(spec)
 
                 self._handles[model.id] = handle

@@ -18,6 +18,7 @@ from typing import Any
 
 from app.chat2 import storage
 from app.chat2.clock import now_iso
+from app.chat2.identity import orphan_key_families, purge_key_owner
 from app.chat2.limits import ALLOWED_IMAGE_MIMES, DRAFT_TTL_DAYS, GC_INTERVAL_S
 from app.db.database import open_db
 
@@ -31,6 +32,7 @@ class GcReport:
     stale_drafts: int = 0
     evicted_ttl: int = 0
     evicted_lru: int = 0
+    purged_key_owners: int = 0
 
 
 def _parse(ts: str) -> datetime:
@@ -157,6 +159,11 @@ async def collect_once(settings: Any, *, now: str | None = None) -> GcReport:
                 used -= size
                 rep.evicted_lru += 1
         await db.commit()
+        orphans = await orphan_key_families(db)
+    # 6. a key family's owner row with no key left (identity.orphan_key_families)
+    for family in orphans:
+        if await purge_key_owner(settings, family) is not None:
+            rep.purged_key_owners += 1
     return rep
 
 

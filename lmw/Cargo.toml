@@ -10,7 +10,7 @@ path = "src/lib.rs"
 
 [[bin]]
 name = "lmw"
-path = "src/main.rs"
+path = "src/bin/lmw.rs"
 
 [features]
 # Links the system libsqlite3 by default, so lmw migrates with the same SQLite build the
@@ -26,8 +26,10 @@ embed-ui = ["dep:include_dir", "dep:mime_guess"]
 # a release build.
 test-support = []
 # Builds `lmw-probe-url`, a stand-in child for the start-up order test
-# (tests/internal_api.rs). Enabled only through the dev-dependency below, so
-# `cargo build --release --bins` (Dockerfile, bundle-lmw.sh, make lmw-build) never builds it.
+# (tests/internal_api.rs), and mounts `/__test/auth` (src/auth/test_route.rs, for the
+# auth parity suite in tests/contract/auth_parity). Enabled only through the dev-dependency
+# below or an explicit `--features test-helpers`, so `cargo build --release --bins`
+# (Dockerfile, bundle-lmw.sh, make lmw-build) never builds either.
 test-helpers = []
 
 [[bin]]
@@ -51,6 +53,9 @@ lmw_gpu = { path = "../native/lmw_gpu", default-features = false, features = ["s
 # buffer.
 bytes = "1"
 futures-core = "0.3"
+# The sign-in verifier (src/auth): HS256 JWTs, the CSRF HMAC and the token hashes, compared
+# in constant time.
+hmac = "0.12"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "http1", "tokio"] }
@@ -61,8 +66,12 @@ regex = "1"
 rusqlite = "0.43.0"
 serde = { version = "1", features = ["derive"] }
 # `preserve_order`: the system-info payload keeps the key order of the Python dict it replaces.
-serde_json = { version = "1", features = ["preserve_order"] }
+# `float_roundtrip`: a float parses to the exact f64 Python wrote, in the binary and in the
+# golden tests alike.
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+sha2 = "0.10"
 shell-words = "1"
+subtle = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "process", "net", "time", "io-util", "sync"] }
 tower-http = { version = "0.6", default-features = false, features = ["fs"] }
 

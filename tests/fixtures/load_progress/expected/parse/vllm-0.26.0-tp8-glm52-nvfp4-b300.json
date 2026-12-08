@@ -1,0 +1,5252 @@
+{
+ "_about": "split_log_chunk over the whole of tests/fixtures/engine_logs/vllm-0.26.0-tp8-glm52-nvfp4-b300.log (bytes decoded UTF-8 with replacement), each line parsed with the vllm grammar. Stored: every line that yields events, plus one in 50 of the others (the 0th, 50th, ... non-event line). Every line index NOT stored yields no events. line_count is the length of split_log_chunk's output.",
+ "backend": "vllm",
+ "event_line_count": 346,
+ "line_count": 664,
+ "lines": [
+  {
+   "events": [],
+   "index": 0,
+   "line": "(APIServer pid=251173) INFO 10-18 13:49:02 [api_utils.py:345]   █▄█▀ █     █     █     █  model   nvidia/GLM-5.2-NVFP4"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": 1,
+     "kind": "layout",
+     "replica": "APIServer",
+     "step": null,
+     "text": "INFO 10-18 13:49:02 [api_utils.py:273] non-default args: {'model_tag': 'nvidia/GLM-5.2-NVFP4', 'enable_auto_tool_choice': True, 'tool_call_parser': 'glm47', 'enable_prompt_tokens_details': True, 'host': '127.0.0.1', 'port': 10000, 'model': 'nvidia/GLM-5.2-NVFP4', 'revision': 'main', 'max_model_len': 262144, 'served_model_name': ['glm-5.2-nvfp4'], 'reasoning_parser': 'glm47', 'tensor_parallel_size': 8, 'enable_expert_parallel': True, 'gpu_memory_utilization': 0.9, 'kv_cache_dtype': 'fp8_e4m3', 'scheduling_policy': 'priority'}",
+     "total": null
+    }
+   ],
+   "index": 3,
+   "line": "(APIServer pid=251173) INFO 10-18 13:49:02 [api_utils.py:273] non-default args: {'model_tag': 'nvidia/GLM-5.2-NVFP4', 'enable_auto_tool_choice': True, 'tool_call_parser': 'glm47', 'enable_prompt_tokens_details': True, 'host': '127.0.0.1', 'port': 10000, 'model': 'nvidia/GLM-5.2-NVFP4', 'revision': 'main', 'max_model_len': 262144, 'served_model_name': ['glm-5.2-nvfp4'], 'reasoning_parser': 'glm47', 'tensor_parallel_size': 8, 'enable_expert_parallel': True, 'gpu_memory_utilization': 0.9, 'kv_cache_dtype': 'fp8_e4m3', 'scheduling_policy': 'priority'}"
+  },
+  {
+   "events": [],
+   "index": 51,
+   "line": "(Worker_TP5_EP5 pid=252478) INFO 10-18 13:50:43 [selector.py:202] Using HND KV cache layout for FLASHINFER_MLA_SPARSE backend."
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   0% Completed | 0/47 [00:00<?, ?it/s]",
+     "total": 47
+    }
+   ],
+   "index": 75,
+   "line": "Loading safetensors checkpoint shards:   0% Completed | 0/47 [00:00<?, ?it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   2% Completed | 1/47 [00:00<00:26,  1.71it/s]",
+     "total": 47
+    }
+   ],
+   "index": 77,
+   "line": "Loading safetensors checkpoint shards:   2% Completed | 1/47 [00:00<00:26,  1.71it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   4% Completed | 2/47 [00:01<00:34,  1.31it/s]",
+     "total": 47
+    }
+   ],
+   "index": 79,
+   "line": "Loading safetensors checkpoint shards:   4% Completed | 2/47 [00:01<00:34,  1.31it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 3,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   6% Completed | 3/47 [00:02<00:35,  1.24it/s]",
+     "total": 47
+    }
+   ],
+   "index": 81,
+   "line": "Loading safetensors checkpoint shards:   6% Completed | 3/47 [00:02<00:35,  1.24it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 4,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:   9% Completed | 4/47 [00:03<00:34,  1.26it/s]",
+     "total": 47
+    }
+   ],
+   "index": 83,
+   "line": "Loading safetensors checkpoint shards:   9% Completed | 4/47 [00:03<00:34,  1.26it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 5,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  11% Completed | 5/47 [00:03<00:33,  1.26it/s]",
+     "total": 47
+    }
+   ],
+   "index": 85,
+   "line": "Loading safetensors checkpoint shards:  11% Completed | 5/47 [00:03<00:33,  1.26it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 6,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  13% Completed | 6/47 [00:04<00:33,  1.23it/s]",
+     "total": 47
+    }
+   ],
+   "index": 87,
+   "line": "Loading safetensors checkpoint shards:  13% Completed | 6/47 [00:04<00:33,  1.23it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 7,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  15% Completed | 7/47 [00:05<00:33,  1.21it/s]",
+     "total": 47
+    }
+   ],
+   "index": 89,
+   "line": "Loading safetensors checkpoint shards:  15% Completed | 7/47 [00:05<00:33,  1.21it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 8,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  17% Completed | 8/47 [00:06<00:31,  1.24it/s]",
+     "total": 47
+    }
+   ],
+   "index": 91,
+   "line": "Loading safetensors checkpoint shards:  17% Completed | 8/47 [00:06<00:31,  1.24it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 9,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  19% Completed | 9/47 [00:07<00:30,  1.23it/s]",
+     "total": 47
+    }
+   ],
+   "index": 93,
+   "line": "Loading safetensors checkpoint shards:  19% Completed | 9/47 [00:07<00:30,  1.23it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 10,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  21% Completed | 10/47 [00:08<00:30,  1.22it/s]",
+     "total": 47
+    }
+   ],
+   "index": 95,
+   "line": "Loading safetensors checkpoint shards:  21% Completed | 10/47 [00:08<00:30,  1.22it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 11,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  23% Completed | 11/47 [00:08<00:28,  1.25it/s]",
+     "total": 47
+    }
+   ],
+   "index": 97,
+   "line": "Loading safetensors checkpoint shards:  23% Completed | 11/47 [00:08<00:28,  1.25it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 12,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  26% Completed | 12/47 [00:09<00:28,  1.22it/s]",
+     "total": 47
+    }
+   ],
+   "index": 99,
+   "line": "Loading safetensors checkpoint shards:  26% Completed | 12/47 [00:09<00:28,  1.22it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 13,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  28% Completed | 13/47 [00:10<00:28,  1.20it/s]",
+     "total": 47
+    }
+   ],
+   "index": 101,
+   "line": "Loading safetensors checkpoint shards:  28% Completed | 13/47 [00:10<00:28,  1.20it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 14,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  30% Completed | 14/47 [00:11<00:27,  1.19it/s]",
+     "total": 47
+    }
+   ],
+   "index": 103,
+   "line": "Loading safetensors checkpoint shards:  30% Completed | 14/47 [00:11<00:27,  1.19it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 15,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  32% Completed | 15/47 [00:12<00:26,  1.21it/s]",
+     "total": 47
+    }
+   ],
+   "index": 105,
+   "line": "Loading safetensors checkpoint shards:  32% Completed | 15/47 [00:12<00:26,  1.21it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 16,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  34% Completed | 16/47 [00:13<00:26,  1.18it/s]",
+     "total": 47
+    }
+   ],
+   "index": 107,
+   "line": "Loading safetensors checkpoint shards:  34% Completed | 16/47 [00:13<00:26,  1.18it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 17,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  36% Completed | 17/47 [00:13<00:25,  1.16it/s]",
+     "total": 47
+    }
+   ],
+   "index": 109,
+   "line": "Loading safetensors checkpoint shards:  36% Completed | 17/47 [00:13<00:25,  1.16it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 18,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  38% Completed | 18/47 [00:14<00:23,  1.21it/s]",
+     "total": 47
+    }
+   ],
+   "index": 111,
+   "line": "Loading safetensors checkpoint shards:  38% Completed | 18/47 [00:14<00:23,  1.21it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 19,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  40% Completed | 19/47 [00:15<00:23,  1.20it/s]",
+     "total": 47
+    }
+   ],
+   "index": 113,
+   "line": "Loading safetensors checkpoint shards:  40% Completed | 19/47 [00:15<00:23,  1.20it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 20,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  43% Completed | 20/47 [00:16<00:23,  1.15it/s]",
+     "total": 47
+    }
+   ],
+   "index": 115,
+   "line": "Loading safetensors checkpoint shards:  43% Completed | 20/47 [00:16<00:23,  1.15it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 21,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  45% Completed | 21/47 [00:17<00:22,  1.17it/s]",
+     "total": 47
+    }
+   ],
+   "index": 117,
+   "line": "Loading safetensors checkpoint shards:  45% Completed | 21/47 [00:17<00:22,  1.17it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 22,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  47% Completed | 22/47 [00:18<00:20,  1.19it/s]",
+     "total": 47
+    }
+   ],
+   "index": 119,
+   "line": "Loading safetensors checkpoint shards:  47% Completed | 22/47 [00:18<00:20,  1.19it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 23,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  49% Completed | 23/47 [00:18<00:20,  1.20it/s]",
+     "total": 47
+    }
+   ],
+   "index": 121,
+   "line": "Loading safetensors checkpoint shards:  49% Completed | 23/47 [00:18<00:20,  1.20it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 24,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  51% Completed | 24/47 [00:19<00:19,  1.18it/s]",
+     "total": 47
+    }
+   ],
+   "index": 123,
+   "line": "Loading safetensors checkpoint shards:  51% Completed | 24/47 [00:19<00:19,  1.18it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 25,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  53% Completed | 25/47 [00:20<00:18,  1.22it/s]",
+     "total": 47
+    }
+   ],
+   "index": 125,
+   "line": "Loading safetensors checkpoint shards:  53% Completed | 25/47 [00:20<00:18,  1.22it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 26,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  55% Completed | 26/47 [00:21<00:17,  1.21it/s]",
+     "total": 47
+    }
+   ],
+   "index": 127,
+   "line": "Loading safetensors checkpoint shards:  55% Completed | 26/47 [00:21<00:17,  1.21it/s]"
+  },
+  {
+   "events": [],
+   "index": 128,
+   "line": "(Worker_TP0_EP0 pid=252473) "
+  },
+  {
+   "events": [
+    {
+     "count": 27,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  57% Completed | 27/47 [00:22<00:16,  1.18it/s]",
+     "total": 47
+    }
+   ],
+   "index": 129,
+   "line": "Loading safetensors checkpoint shards:  57% Completed | 27/47 [00:22<00:16,  1.18it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 28,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  60% Completed | 28/47 [00:23<00:16,  1.16it/s]",
+     "total": 47
+    }
+   ],
+   "index": 131,
+   "line": "Loading safetensors checkpoint shards:  60% Completed | 28/47 [00:23<00:16,  1.16it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 29,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  62% Completed | 29/47 [00:24<00:15,  1.16it/s]",
+     "total": 47
+    }
+   ],
+   "index": 133,
+   "line": "Loading safetensors checkpoint shards:  62% Completed | 29/47 [00:24<00:15,  1.16it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 30,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  64% Completed | 30/47 [00:24<00:14,  1.15it/s]",
+     "total": 47
+    }
+   ],
+   "index": 135,
+   "line": "Loading safetensors checkpoint shards:  64% Completed | 30/47 [00:24<00:14,  1.15it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 31,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  66% Completed | 31/47 [00:25<00:13,  1.16it/s]",
+     "total": 47
+    }
+   ],
+   "index": 137,
+   "line": "Loading safetensors checkpoint shards:  66% Completed | 31/47 [00:25<00:13,  1.16it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 32,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  68% Completed | 32/47 [00:26<00:12,  1.20it/s]",
+     "total": 47
+    }
+   ],
+   "index": 139,
+   "line": "Loading safetensors checkpoint shards:  68% Completed | 32/47 [00:26<00:12,  1.20it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 33,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  70% Completed | 33/47 [00:27<00:11,  1.19it/s]",
+     "total": 47
+    }
+   ],
+   "index": 141,
+   "line": "Loading safetensors checkpoint shards:  70% Completed | 33/47 [00:27<00:11,  1.19it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 34,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  72% Completed | 34/47 [00:28<00:10,  1.20it/s]",
+     "total": 47
+    }
+   ],
+   "index": 143,
+   "line": "Loading safetensors checkpoint shards:  72% Completed | 34/47 [00:28<00:10,  1.20it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 35,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  74% Completed | 35/47 [00:28<00:09,  1.23it/s]",
+     "total": 47
+    }
+   ],
+   "index": 145,
+   "line": "Loading safetensors checkpoint shards:  74% Completed | 35/47 [00:28<00:09,  1.23it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 36,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  77% Completed | 36/47 [00:29<00:09,  1.22it/s]",
+     "total": 47
+    }
+   ],
+   "index": 148,
+   "line": "Loading safetensors checkpoint shards:  77% Completed | 36/47 [00:29<00:09,  1.22it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 37,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  79% Completed | 37/47 [00:30<00:08,  1.21it/s]",
+     "total": 47
+    }
+   ],
+   "index": 150,
+   "line": "Loading safetensors checkpoint shards:  79% Completed | 37/47 [00:30<00:08,  1.21it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 38,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  81% Completed | 38/47 [00:31<00:07,  1.18it/s]",
+     "total": 47
+    }
+   ],
+   "index": 152,
+   "line": "Loading safetensors checkpoint shards:  81% Completed | 38/47 [00:31<00:07,  1.18it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 39,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  83% Completed | 39/47 [00:32<00:06,  1.22it/s]",
+     "total": 47
+    }
+   ],
+   "index": 154,
+   "line": "Loading safetensors checkpoint shards:  83% Completed | 39/47 [00:32<00:06,  1.22it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 40,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  85% Completed | 40/47 [00:33<00:06,  1.16it/s]",
+     "total": 47
+    }
+   ],
+   "index": 157,
+   "line": "Loading safetensors checkpoint shards:  85% Completed | 40/47 [00:33<00:06,  1.16it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 41,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  87% Completed | 41/47 [00:34<00:05,  1.16it/s]",
+     "total": 47
+    }
+   ],
+   "index": 159,
+   "line": "Loading safetensors checkpoint shards:  87% Completed | 41/47 [00:34<00:05,  1.16it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 42,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  89% Completed | 42/47 [00:34<00:04,  1.22it/s]",
+     "total": 47
+    }
+   ],
+   "index": 161,
+   "line": "Loading safetensors checkpoint shards:  89% Completed | 42/47 [00:34<00:04,  1.22it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 43,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  91% Completed | 43/47 [00:35<00:03,  1.19it/s]",
+     "total": 47
+    }
+   ],
+   "index": 163,
+   "line": "Loading safetensors checkpoint shards:  91% Completed | 43/47 [00:35<00:03,  1.19it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 44,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  94% Completed | 44/47 [00:36<00:02,  1.16it/s]",
+     "total": 47
+    }
+   ],
+   "index": 165,
+   "line": "Loading safetensors checkpoint shards:  94% Completed | 44/47 [00:36<00:02,  1.16it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 45,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards:  96% Completed | 45/47 [00:37<00:01,  1.39it/s]",
+     "total": 47
+    }
+   ],
+   "index": 167,
+   "line": "Loading safetensors checkpoint shards:  96% Completed | 45/47 [00:37<00:01,  1.39it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 47,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "Loading safetensors checkpoint shards: 100% Completed | 47/47 [00:37<00:00,  1.27it/s]",
+     "total": 47
+    }
+   ],
+   "index": 169,
+   "line": "Loading safetensors checkpoint shards: 100% Completed | 47/47 [00:37<00:00,  1.27it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP0_EP0:252473",
+     "step": "WEIGHTS",
+     "text": "INFO 10-18 13:51:30 [default_loader.py:430] Loading weights took 37.06 seconds",
+     "total": null
+    }
+   ],
+   "index": 171,
+   "line": "(Worker_TP0_EP0 pid=252473) INFO 10-18 13:51:30 [default_loader.py:430] Loading weights took 37.06 seconds"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP0_EP0:252473",
+     "step": "WEIGHTS",
+     "text": "INFO 10-18 13:51:43 [gpu_model_runner.py:5347] Model loading took 55.23 GiB memory and 68.351155 seconds",
+     "total": null
+    }
+   ],
+   "index": 179,
+   "line": "(Worker_TP0_EP0 pid=252473) INFO 10-18 13:51:43 [gpu_model_runner.py:5347] Model loading took 55.23 GiB memory and 68.351155 seconds"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "Worker_TP0_EP0:252473",
+     "step": "COMPILE",
+     "text": "INFO 10-18 13:51:57 [backends.py:1155] Dynamo bytecode transform time: 13.61 s",
+     "total": null
+    }
+   ],
+   "index": 183,
+   "line": "(Worker_TP0_EP0 pid=252473) INFO 10-18 13:51:57 [backends.py:1155] Dynamo bytecode transform time: 13.61 s"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "Worker_TP0_EP0:252473",
+     "step": "COMPILE",
+     "text": "INFO 10-18 13:53:41 [monitor.py:53] torch.compile took 117.01 s in total",
+     "total": null
+    }
+   ],
+   "index": 195,
+   "line": "(Worker_TP0_EP0 pid=252473) INFO 10-18 13:53:41 [monitor.py:53] torch.compile took 117.01 s in total"
+  },
+  {
+   "events": [],
+   "index": 202,
+   "line": "[2026-10-18 13:54:01.541] [info] TRT-LLM fused MoE cooperative launch SM allocation: 140 SMs used for MoE, 8 SMs reserved for overlapping kernels (total SMs: 148)"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP0_EP0:252473",
+     "step": "KV",
+     "text": "INFO 10-18 13:54:30 [gpu_worker.py:560] Available KV cache memory: 178.2 GiB",
+     "total": null
+    },
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP0_EP0:252473",
+     "step": "COMPILE",
+     "text": "INFO 10-18 13:54:30 [gpu_worker.py:560] Available KV cache memory: 178.2 GiB",
+     "total": null
+    }
+   ],
+   "index": 233,
+   "line": "(Worker_TP0_EP0 pid=252473) INFO 10-18 13:54:30 [gpu_worker.py:560] Available KV cache memory: 178.2 GiB"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "EngineCore",
+     "step": "KV",
+     "text": "INFO 10-18 13:54:31 [kv_cache_utils.py:2177] GPU KV cache size: 4,011,328 tokens",
+     "total": null
+    },
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "EngineCore",
+     "step": "COMPILE",
+     "text": "INFO 10-18 13:54:31 [kv_cache_utils.py:2177] GPU KV cache size: 4,011,328 tokens",
+     "total": null
+    }
+   ],
+   "index": 240,
+   "line": "(EngineCore pid=252228) INFO 10-18 13:54:31 [kv_cache_utils.py:2177] GPU KV cache size: 4,011,328 tokens"
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 251,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:   0%|          | 0/21 [00:00<?, ?profile/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 253,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:   0%|          | 0/21 [00:00<?, ?profile/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 255,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:   0%|          | 0/21 [00:00<?, ?profile/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 257,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:   0%|          | 0/21 [00:00<?, ?profile/s]"
+  },
+  {
+   "events": [],
+   "index": 258,
+   "line": "(Worker_TP4_EP4 pid=252477) "
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 259,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:   0%|          | 0/21 [00:00<?, ?profile/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 261,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:   0%|          | 0/21 [00:00<?, ?profile/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 263,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:   0%|          | 0/21 [00:00<?, ?profile/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 265,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:   0%|          | 0/21 [00:00<?, ?profile/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 266,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:   5%|▍         | 1/21 [00:23<07:47, 23.37s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 267,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:   5%|▍         | 1/21 [00:30<10:18, 30.92s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 268,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:   5%|▍         | 1/21 [00:31<10:34, 31.73s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 269,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:   5%|▍         | 1/21 [00:32<10:50, 32.53s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 270,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:   5%|▍         | 1/21 [00:34<11:26, 34.34s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 271,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:   5%|▍         | 1/21 [00:34<11:29, 34.47s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 272,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:   5%|▍         | 1/21 [00:34<11:32, 34.63s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 273,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:   5%|▍         | 1/21 [00:34<11:30, 34.50s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 275,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  10%|▉         | 2/21 [00:55<09:06, 28.74s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 276,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  10%|▉         | 2/21 [00:56<08:44, 27.60s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 277,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  10%|▉         | 2/21 [00:57<08:52, 28.00s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 278,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  10%|▉         | 2/21 [01:01<09:46, 30.89s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 279,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  10%|▉         | 2/21 [01:04<10:04, 31.81s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 280,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  10%|▉         | 2/21 [01:06<10:25, 32.90s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 281,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  10%|▉         | 2/21 [01:06<10:32, 33.29s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 282,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  10%|▉         | 2/21 [01:06<10:32, 33.27s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 3,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 283,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  14%|█▍        | 3/21 [01:16<07:30, 25.00s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 3,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 284,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  14%|█▍        | 3/21 [01:17<07:26, 24.83s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 3,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 285,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  14%|█▍        | 3/21 [01:28<08:46, 29.23s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 3,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 286,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  14%|█▍        | 3/21 [01:36<09:26, 31.48s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 3,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 287,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  14%|█▍        | 3/21 [01:37<09:55, 33.08s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 3,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 288,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  14%|█▍        | 3/21 [01:38<09:53, 32.96s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 3,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 289,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  14%|█▍        | 3/21 [01:43<10:22, 34.56s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 3,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 290,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  14%|█▍        | 3/21 [01:43<10:23, 34.63s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 4,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 292,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  19%|█▉        | 4/21 [01:47<07:34, 26.76s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 4,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 293,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  19%|█▉        | 4/21 [01:51<08:10, 28.86s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 4,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 294,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  19%|█▉        | 4/21 [02:00<08:09, 28.79s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 4,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 295,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  19%|█▉        | 4/21 [02:01<08:41, 30.70s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 4,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 296,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  19%|█▉        | 4/21 [02:09<09:08, 32.25s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 4,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 297,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  19%|█▉        | 4/21 [02:10<09:19, 32.90s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 5,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 298,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  24%|██▍       | 5/21 [02:13<07:04, 26.50s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 4,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 299,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  19%|█▉        | 4/21 [02:15<09:33, 33.73s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 4,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 300,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  19%|█▉        | 4/21 [02:16<09:36, 33.93s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 5,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 301,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  24%|██▍       | 5/21 [02:28<08:29, 31.82s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 5,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 302,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  24%|██▍       | 5/21 [02:29<07:40, 28.77s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 5,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 303,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  24%|██▍       | 5/21 [02:38<08:50, 33.14s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 5,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 304,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  24%|██▍       | 5/21 [02:42<08:38, 32.39s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 6,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 305,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  29%|██▊       | 6/21 [02:44<07:00, 28.03s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 5,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 306,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  24%|██▍       | 5/21 [02:45<08:36, 32.31s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 5,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 307,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  24%|██▍       | 5/21 [02:47<09:10, 34.41s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 5,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 309,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  24%|██▍       | 5/21 [02:53<09:21, 35.12s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 6,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 310,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  29%|██▊       | 6/21 [03:00<07:24, 29.65s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 6,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 311,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  29%|██▊       | 6/21 [03:04<08:21, 33.43s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 6,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 312,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  29%|██▊       | 6/21 [03:10<07:26, 29.76s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 7,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 313,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  33%|███▎      | 7/21 [03:14<06:40, 28.59s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 6,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 314,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  29%|██▊       | 6/21 [03:15<08:36, 34.47s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 6,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 315,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  29%|██▊       | 6/21 [03:19<08:30, 34.04s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 6,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 316,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  29%|██▊       | 6/21 [03:26<09:01, 36.08s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 7,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 317,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  33%|███▎      | 7/21 [03:30<06:55, 29.69s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 6,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 318,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  29%|██▊       | 6/21 [03:32<09:09, 36.63s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 8,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 319,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  38%|███▊      | 8/21 [03:38<05:53, 27.18s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 7,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 320,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  33%|███▎      | 7/21 [03:43<07:11, 30.79s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 7,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 321,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  33%|███▎      | 7/21 [03:45<08:22, 35.92s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 8,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 323,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  38%|███▊      | 8/21 [03:54<06:00, 27.72s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 9,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 324,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  43%|████▎     | 9/21 [03:54<04:44, 23.73s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 10,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 325,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  48%|████▊     | 10/21 [03:56<03:04, 16.78s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 11,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 326,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  52%|█████▏    | 11/21 [03:56<01:57, 11.75s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 12,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 327,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  57%|█████▋    | 12/21 [03:56<01:14,  8.32s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 7,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 328,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  33%|███▎      | 7/21 [03:57<08:34, 36.78s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 13,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 329,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  62%|██████▏   | 13/21 [03:57<00:48,  6.02s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 14,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 330,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  67%|██████▋   | 14/21 [03:58<00:30,  4.34s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 15,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 331,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  71%|███████▏  | 15/21 [03:58<00:19,  3.20s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 7,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 332,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  33%|███▎      | 7/21 [03:58<08:17, 35.57s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 16,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 333,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  76%|███████▌  | 16/21 [03:58<00:11,  2.35s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 17,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 334,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  81%|████████  | 17/21 [03:59<00:06,  1.75s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 18,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 335,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  86%|████████▌ | 18/21 [03:59<00:03,  1.33s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 19,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 336,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  90%|█████████ | 19/21 [04:00<00:02,  1.16s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 20,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 337,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  95%|█████████▌| 20/21 [04:01<00:00,  1.01profile/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 21,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 338,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe: 100%|██████████| 21/21 [04:01<00:00,  1.23profile/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 21,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 339,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe: 100%|██████████| 21/21 [04:01<00:00, 11.50s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 7,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 340,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  33%|███▎      | 7/21 [04:04<08:32, 36.63s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 9,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 341,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  43%|████▎     | 9/21 [04:09<04:44, 23.73s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 10,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 342,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  48%|████▊     | 10/21 [04:10<03:06, 16.99s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 11,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 343,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  52%|█████▏    | 11/21 [04:11<01:58, 11.89s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 7,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 344,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  33%|███▎      | 7/21 [04:11<08:40, 37.18s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 12,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 345,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  57%|█████▋    | 12/21 [04:11<01:15,  8.36s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 13,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 346,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  62%|██████▏   | 13/21 [04:11<00:47,  5.92s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 8,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 347,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  38%|███▊      | 8/21 [04:11<06:31, 30.13s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 14,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 348,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  67%|██████▋   | 14/21 [04:12<00:29,  4.24s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 15,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 349,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  71%|███████▏  | 15/21 [04:12<00:18,  3.07s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 8,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 350,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  38%|███▊      | 8/21 [04:12<07:08, 32.98s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 16,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 351,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  76%|███████▌  | 16/21 [04:12<00:11,  2.24s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 17,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 352,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  81%|████████  | 17/21 [04:13<00:06,  1.75s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 18,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 353,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  86%|████████▌ | 18/21 [04:14<00:04,  1.42s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 19,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 354,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  90%|█████████ | 19/21 [04:14<00:02,  1.09s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 20,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 355,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  95%|█████████▌| 20/21 [04:14<00:00,  1.15profile/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 21,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 356,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe: 100%|██████████| 21/21 [04:15<00:00,  1.29profile/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 21,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 357,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe: 100%|██████████| 21/21 [04:15<00:00, 12.16s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 9,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 358,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  43%|████▎     | 9/21 [04:22<05:11, 25.92s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 9,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 359,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  43%|████▎     | 9/21 [04:26<05:02, 25.21s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 10,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 360,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  48%|████▊     | 10/21 [04:27<03:30, 19.18s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 11,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 361,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  52%|█████▏    | 11/21 [04:27<02:14, 13.42s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 12,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 362,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  57%|█████▋    | 12/21 [04:27<01:24,  9.44s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 10,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 363,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  48%|████▊     | 10/21 [04:27<03:17, 17.93s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 13,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 364,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  62%|██████▏   | 13/21 [04:28<00:53,  6.69s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 11,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 365,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  52%|█████▏    | 11/21 [04:28<02:06, 12.62s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 14,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 366,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  67%|██████▋   | 14/21 [04:28<00:34,  4.91s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 8,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 367,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  38%|███▊      | 8/21 [04:29<07:38, 35.25s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 12,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 368,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  57%|█████▋    | 12/21 [04:29<01:20,  8.99s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 15,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 369,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  71%|███████▏  | 15/21 [04:29<00:21,  3.59s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 13,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 370,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  62%|██████▏   | 13/21 [04:29<00:50,  6.37s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 16,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 371,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  76%|███████▌  | 16/21 [04:29<00:13,  2.61s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 14,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 372,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  67%|██████▋   | 14/21 [04:29<00:31,  4.56s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 17,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 373,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  81%|████████  | 17/21 [04:30<00:07,  1.93s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 15,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 374,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  71%|███████▏  | 15/21 [04:30<00:19,  3.30s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 18,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 375,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  86%|████████▌ | 18/21 [04:30<00:04,  1.46s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 16,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 376,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  76%|███████▌  | 16/21 [04:30<00:12,  2.41s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 19,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 377,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  90%|█████████ | 19/21 [04:30<00:02,  1.13s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 17,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 378,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  81%|████████  | 17/21 [04:30<00:07,  1.79s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 8,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 379,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  38%|███▊      | 8/21 [04:30<07:28, 34.52s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 20,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 380,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  95%|█████████▌| 20/21 [04:31<00:00,  1.11profile/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 18,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 381,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  86%|████████▌ | 18/21 [04:31<00:04,  1.45s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 21,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 382,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe: 100%|██████████| 21/21 [04:32<00:00,  1.09profile/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 21,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 383,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe: 100%|██████████| 21/21 [04:32<00:00, 12.96s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 19,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 384,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  90%|█████████ | 19/21 [04:32<00:02,  1.25s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 20,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 385,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  95%|█████████▌| 20/21 [04:32<00:00,  1.03profile/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 21,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 386,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe: 100%|██████████| 21/21 [04:32<00:00,  1.28profile/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 21,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 387,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe: 100%|██████████| 21/21 [04:32<00:00, 13.00s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 8,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 388,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  38%|███▊      | 8/21 [04:35<07:34, 35.00s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 9,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 389,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  43%|████▎     | 9/21 [04:41<05:39, 28.27s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 8,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 390,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  38%|███▊      | 8/21 [04:42<07:37, 35.21s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 10,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 391,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  48%|████▊     | 10/21 [04:43<03:39, 19.92s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 11,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 392,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  52%|█████▏    | 11/21 [04:43<02:19, 13.99s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 12,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 393,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  57%|█████▋    | 12/21 [04:44<01:28,  9.89s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 13,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 394,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  62%|██████▏   | 13/21 [04:44<00:55,  6.98s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 14,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 395,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  67%|██████▋   | 14/21 [04:44<00:34,  4.97s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 15,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 396,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  71%|███████▏  | 15/21 [04:45<00:21,  3.56s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 16,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 397,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  76%|███████▌  | 16/21 [04:45<00:12,  2.57s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 17,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 398,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  81%|████████  | 17/21 [04:45<00:07,  1.87s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 18,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 399,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  86%|████████▌ | 18/21 [04:45<00:04,  1.38s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 19,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 400,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  90%|█████████ | 19/21 [04:46<00:02,  1.04s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 9,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 401,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  43%|████▎     | 9/21 [04:46<05:42, 28.56s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 20,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 402,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  95%|█████████▌| 20/21 [04:46<00:00,  1.13profile/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 21,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 403,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe: 100%|██████████| 21/21 [04:47<00:00,  1.28profile/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 21,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 404,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe: 100%|██████████| 21/21 [04:47<00:00, 13.68s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 10,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 406,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  48%|████▊     | 10/21 [04:47<03:42, 20.20s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 11,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 407,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  52%|█████▏    | 11/21 [04:47<02:21, 14.10s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 12,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 408,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  57%|█████▋    | 12/21 [04:48<01:29,  9.90s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 13,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 409,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  62%|██████▏   | 13/21 [04:48<00:55,  6.99s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 14,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 410,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  67%|██████▋   | 14/21 [04:48<00:34,  5.00s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 15,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 411,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  71%|███████▏  | 15/21 [04:49<00:22,  3.69s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 16,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 412,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  76%|███████▌  | 16/21 [04:49<00:13,  2.67s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 17,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 413,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  81%|████████  | 17/21 [04:50<00:07,  1.96s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 9,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 414,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  43%|████▎     | 9/21 [04:50<05:43, 28.60s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 18,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 415,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  86%|████████▌ | 18/21 [04:50<00:04,  1.47s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 19,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 416,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  90%|█████████ | 19/21 [04:50<00:02,  1.12s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 20,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 417,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  95%|█████████▌| 20/21 [04:51<00:00,  1.13profile/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 10,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 418,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  48%|████▊     | 10/21 [04:51<03:41, 20.11s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 21,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 419,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe: 100%|██████████| 21/21 [04:51<00:00,  1.39profile/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 21,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 420,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe: 100%|██████████| 21/21 [04:51<00:00, 13.88s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 11,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 421,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  52%|█████▏    | 11/21 [04:51<02:20, 14.05s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 12,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 422,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  57%|█████▋    | 12/21 [04:52<01:29,  9.91s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 13,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 423,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  62%|██████▏   | 13/21 [04:52<00:56,  7.07s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 14,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 424,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  67%|██████▋   | 14/21 [04:53<00:35,  5.03s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 15,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 425,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  71%|███████▏  | 15/21 [04:53<00:21,  3.60s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 16,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 426,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  76%|███████▌  | 16/21 [04:53<00:12,  2.60s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 17,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 427,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  81%|████████  | 17/21 [04:53<00:07,  1.91s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 18,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 428,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  86%|████████▌ | 18/21 [04:54<00:04,  1.42s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 19,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 429,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  90%|█████████ | 19/21 [04:54<00:02,  1.08s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 20,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 430,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  95%|█████████▌| 20/21 [04:54<00:00,  1.10profile/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 21,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 431,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe: 100%|██████████| 21/21 [04:55<00:00,  1.27profile/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 21,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 432,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe: 100%|██████████| 21/21 [04:55<00:00, 14.07s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 9,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 433,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  43%|████▎     | 9/21 [04:56<05:44, 28.68s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 10,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 434,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  48%|████▊     | 10/21 [04:57<03:41, 20.13s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 11,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 435,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  52%|█████▏    | 11/21 [04:57<02:20, 14.09s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 12,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 436,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  57%|█████▋    | 12/21 [04:58<01:30, 10.01s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 13,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 437,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  62%|██████▏   | 13/21 [04:58<00:56,  7.06s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 14,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 438,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  67%|██████▋   | 14/21 [04:59<00:35,  5.02s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 15,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 439,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  71%|███████▏  | 15/21 [04:59<00:21,  3.59s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 16,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 440,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  76%|███████▌  | 16/21 [04:59<00:12,  2.60s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 17,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 441,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  81%|████████  | 17/21 [04:59<00:07,  1.90s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 18,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 442,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  86%|████████▌ | 18/21 [05:00<00:04,  1.42s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 19,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 443,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  90%|█████████ | 19/21 [05:00<00:02,  1.10s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 20,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 444,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  95%|█████████▌| 20/21 [05:01<00:00,  1.04profile/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 21,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 445,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe: 100%|██████████| 21/21 [05:01<00:00,  1.29profile/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 21,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "TUNE",
+     "text": "trtllm_fp4_block_scale_moe",
+     "total": 21
+    }
+   ],
+   "index": 446,
+   "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe: 100%|██████████| 21/21 [05:01<00:00, 14.36s/profile]"
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):   0%|          | 0/51 [00:00<?, ?it/s]",
+     "total": 51
+    }
+   ],
+   "index": 476,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):   0%|          | 0/51 [00:00<?, ?it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):   2%|▏         | 1/51 [00:01<01:09,  1.39s/it]",
+     "total": 51
+    }
+   ],
+   "index": 477,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):   2%|▏         | 1/51 [00:01<01:09,  1.39s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):   4%|▍         | 2/51 [00:02<00:54,  1.11s/it]",
+     "total": 51
+    }
+   ],
+   "index": 478,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):   4%|▍         | 2/51 [00:02<00:54,  1.11s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 3,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):   6%|▌         | 3/51 [00:03<00:48,  1.02s/it]",
+     "total": 51
+    }
+   ],
+   "index": 479,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):   6%|▌         | 3/51 [00:03<00:48,  1.02s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 4,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):   8%|▊         | 4/51 [00:04<00:54,  1.16s/it]",
+     "total": 51
+    }
+   ],
+   "index": 480,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):   8%|▊         | 4/51 [00:04<00:54,  1.16s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 5,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  10%|▉         | 5/51 [00:05<00:52,  1.14s/it]",
+     "total": 51
+    }
+   ],
+   "index": 481,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  10%|▉         | 5/51 [00:05<00:52,  1.14s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 6,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  12%|█▏        | 6/51 [00:06<00:48,  1.08s/it]",
+     "total": 51
+    }
+   ],
+   "index": 482,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  12%|█▏        | 6/51 [00:06<00:48,  1.08s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 7,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  14%|█▎        | 7/51 [00:07<00:46,  1.05s/it]",
+     "total": 51
+    }
+   ],
+   "index": 483,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  14%|█▎        | 7/51 [00:07<00:46,  1.05s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 8,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  16%|█▌        | 8/51 [00:09<01:00,  1.40s/it]",
+     "total": 51
+    }
+   ],
+   "index": 484,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  16%|█▌        | 8/51 [00:09<01:00,  1.40s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 9,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  18%|█▊        | 9/51 [00:12<01:14,  1.78s/it]",
+     "total": 51
+    }
+   ],
+   "index": 485,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  18%|█▊        | 9/51 [00:12<01:14,  1.78s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 10,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  20%|█▉        | 10/51 [00:13<01:07,  1.64s/it]",
+     "total": 51
+    }
+   ],
+   "index": 486,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  20%|█▉        | 10/51 [00:13<01:07,  1.64s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 11,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  22%|██▏       | 11/51 [00:14<00:59,  1.48s/it]",
+     "total": 51
+    }
+   ],
+   "index": 487,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  22%|██▏       | 11/51 [00:14<00:59,  1.48s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 12,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  24%|██▎       | 12/51 [00:16<00:55,  1.43s/it]",
+     "total": 51
+    }
+   ],
+   "index": 488,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  24%|██▎       | 12/51 [00:16<00:55,  1.43s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 13,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  25%|██▌       | 13/51 [00:17<00:47,  1.25s/it]",
+     "total": 51
+    }
+   ],
+   "index": 489,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  25%|██▌       | 13/51 [00:17<00:47,  1.25s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 14,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  27%|██▋       | 14/51 [00:17<00:41,  1.12s/it]",
+     "total": 51
+    }
+   ],
+   "index": 490,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  27%|██▋       | 14/51 [00:17<00:41,  1.12s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 15,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  29%|██▉       | 15/51 [00:18<00:39,  1.10s/it]",
+     "total": 51
+    }
+   ],
+   "index": 491,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  29%|██▉       | 15/51 [00:18<00:39,  1.10s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 16,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  31%|███▏      | 16/51 [00:19<00:37,  1.06s/it]",
+     "total": 51
+    }
+   ],
+   "index": 492,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  31%|███▏      | 16/51 [00:19<00:37,  1.06s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 17,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  33%|███▎      | 17/51 [00:20<00:34,  1.03s/it]",
+     "total": 51
+    }
+   ],
+   "index": 493,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  33%|███▎      | 17/51 [00:20<00:34,  1.03s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 18,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  35%|███▌      | 18/51 [00:21<00:35,  1.06s/it]",
+     "total": 51
+    }
+   ],
+   "index": 494,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  35%|███▌      | 18/51 [00:21<00:35,  1.06s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 19,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  37%|███▋      | 19/51 [00:23<00:38,  1.21s/it]",
+     "total": 51
+    }
+   ],
+   "index": 495,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  37%|███▋      | 19/51 [00:23<00:38,  1.21s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 20,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  39%|███▉      | 20/51 [00:24<00:34,  1.12s/it]",
+     "total": 51
+    }
+   ],
+   "index": 496,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  39%|███▉      | 20/51 [00:24<00:34,  1.12s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 21,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  41%|████      | 21/51 [00:25<00:31,  1.04s/it]",
+     "total": 51
+    }
+   ],
+   "index": 497,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  41%|████      | 21/51 [00:25<00:31,  1.04s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 22,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  43%|████▎     | 22/51 [00:26<00:29,  1.02s/it]",
+     "total": 51
+    }
+   ],
+   "index": 498,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  43%|████▎     | 22/51 [00:26<00:29,  1.02s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 23,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  45%|████▌     | 23/51 [00:27<00:32,  1.15s/it]",
+     "total": 51
+    }
+   ],
+   "index": 499,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  45%|████▌     | 23/51 [00:27<00:32,  1.15s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 24,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  47%|████▋     | 24/51 [00:28<00:28,  1.06s/it]",
+     "total": 51
+    }
+   ],
+   "index": 500,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  47%|████▋     | 24/51 [00:28<00:28,  1.06s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 25,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  49%|████▉     | 25/51 [00:29<00:25,  1.01it/s]",
+     "total": 51
+    }
+   ],
+   "index": 501,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  49%|████▉     | 25/51 [00:29<00:25,  1.01it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 26,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  51%|█████     | 26/51 [00:30<00:26,  1.08s/it]",
+     "total": 51
+    }
+   ],
+   "index": 502,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  51%|█████     | 26/51 [00:30<00:26,  1.08s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 27,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  53%|█████▎    | 27/51 [00:31<00:23,  1.01it/s]",
+     "total": 51
+    }
+   ],
+   "index": 503,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  53%|█████▎    | 27/51 [00:31<00:23,  1.01it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 28,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  55%|█████▍    | 28/51 [00:33<00:27,  1.21s/it]",
+     "total": 51
+    }
+   ],
+   "index": 505,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  55%|█████▍    | 28/51 [00:33<00:27,  1.21s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 29,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  57%|█████▋    | 29/51 [00:34<00:27,  1.25s/it]",
+     "total": 51
+    }
+   ],
+   "index": 506,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  57%|█████▋    | 29/51 [00:34<00:27,  1.25s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 30,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  59%|█████▉    | 30/51 [00:35<00:25,  1.19s/it]",
+     "total": 51
+    }
+   ],
+   "index": 507,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  59%|█████▉    | 30/51 [00:35<00:25,  1.19s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 31,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  61%|██████    | 31/51 [00:36<00:24,  1.22s/it]",
+     "total": 51
+    }
+   ],
+   "index": 508,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  61%|██████    | 31/51 [00:36<00:24,  1.22s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 32,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  63%|██████▎   | 32/51 [00:38<00:23,  1.22s/it]",
+     "total": 51
+    }
+   ],
+   "index": 509,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  63%|██████▎   | 32/51 [00:38<00:23,  1.22s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 33,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  65%|██████▍   | 33/51 [00:39<00:21,  1.20s/it]",
+     "total": 51
+    }
+   ],
+   "index": 510,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  65%|██████▍   | 33/51 [00:39<00:21,  1.20s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 34,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  67%|██████▋   | 34/51 [00:40<00:21,  1.26s/it]",
+     "total": 51
+    }
+   ],
+   "index": 511,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  67%|██████▋   | 34/51 [00:40<00:21,  1.26s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 35,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  69%|██████▊   | 35/51 [00:41<00:19,  1.23s/it]",
+     "total": 51
+    }
+   ],
+   "index": 512,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  69%|██████▊   | 35/51 [00:41<00:19,  1.23s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 36,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  71%|███████   | 36/51 [00:42<00:17,  1.18s/it]",
+     "total": 51
+    }
+   ],
+   "index": 513,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  71%|███████   | 36/51 [00:42<00:17,  1.18s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 37,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  73%|███████▎  | 37/51 [00:44<00:19,  1.37s/it]",
+     "total": 51
+    }
+   ],
+   "index": 514,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  73%|███████▎  | 37/51 [00:44<00:19,  1.37s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 38,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  75%|███████▍  | 38/51 [00:45<00:16,  1.27s/it]",
+     "total": 51
+    }
+   ],
+   "index": 515,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  75%|███████▍  | 38/51 [00:45<00:16,  1.27s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 39,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  76%|███████▋  | 39/51 [00:46<00:14,  1.23s/it]",
+     "total": 51
+    }
+   ],
+   "index": 516,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  76%|███████▋  | 39/51 [00:46<00:14,  1.23s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 40,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  78%|███████▊  | 40/51 [00:48<00:14,  1.29s/it]",
+     "total": 51
+    }
+   ],
+   "index": 517,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  78%|███████▊  | 40/51 [00:48<00:14,  1.29s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 41,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  80%|████████  | 41/51 [00:49<00:12,  1.22s/it]",
+     "total": 51
+    }
+   ],
+   "index": 518,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  80%|████████  | 41/51 [00:49<00:12,  1.22s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 42,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  82%|████████▏ | 42/51 [00:50<00:11,  1.23s/it]",
+     "total": 51
+    }
+   ],
+   "index": 519,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  82%|████████▏ | 42/51 [00:50<00:11,  1.23s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 43,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  84%|████████▍ | 43/51 [00:51<00:09,  1.23s/it]",
+     "total": 51
+    }
+   ],
+   "index": 520,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  84%|████████▍ | 43/51 [00:51<00:09,  1.23s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 44,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  86%|████████▋ | 44/51 [00:52<00:08,  1.18s/it]",
+     "total": 51
+    }
+   ],
+   "index": 521,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  86%|████████▋ | 44/51 [00:52<00:08,  1.18s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 45,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  88%|████████▊ | 45/51 [00:54<00:07,  1.28s/it]",
+     "total": 51
+    }
+   ],
+   "index": 522,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  88%|████████▊ | 45/51 [00:54<00:07,  1.28s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 46,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  90%|█████████ | 46/51 [00:55<00:06,  1.26s/it]",
+     "total": 51
+    }
+   ],
+   "index": 523,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  90%|█████████ | 46/51 [00:55<00:06,  1.26s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 47,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  92%|█████████▏| 47/51 [00:56<00:04,  1.21s/it]",
+     "total": 51
+    }
+   ],
+   "index": 524,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  92%|█████████▏| 47/51 [00:56<00:04,  1.21s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 48,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  94%|█████████▍| 48/51 [00:58<00:03,  1.31s/it]",
+     "total": 51
+    }
+   ],
+   "index": 525,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  94%|█████████▍| 48/51 [00:58<00:03,  1.31s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 49,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  96%|█████████▌| 49/51 [00:59<00:02,  1.24s/it]",
+     "total": 51
+    }
+   ],
+   "index": 526,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  96%|█████████▌| 49/51 [00:59<00:02,  1.24s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 50,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  98%|█████████▊| 50/51 [01:00<00:01,  1.33s/it]",
+     "total": 51
+    }
+   ],
+   "index": 527,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  98%|█████████▊| 50/51 [01:00<00:01,  1.33s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 51,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE): 100%|██████████| 51/51 [01:02<00:00,  1.46s/it]",
+     "total": 51
+    }
+   ],
+   "index": 528,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE): 100%|██████████| 51/51 [01:02<00:00,  1.46s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 51,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE): 100%|██████████| 51/51 [01:02<00:00,  1.23s/it]",
+     "total": 51
+    }
+   ],
+   "index": 529,
+   "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE): 100%|██████████| 51/51 [01:02<00:00,  1.23s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):   0%|          | 0/51 [00:00<?, ?it/s]",
+     "total": 51
+    }
+   ],
+   "index": 531,
+   "line": "Capturing CUDA graphs (decode, FULL):   0%|          | 0/51 [00:00<?, ?it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 1,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):   2%|▏         | 1/51 [00:00<00:30,  1.64it/s]",
+     "total": 51
+    }
+   ],
+   "index": 532,
+   "line": "Capturing CUDA graphs (decode, FULL):   2%|▏         | 1/51 [00:00<00:30,  1.64it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 2,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):   4%|▍         | 2/51 [00:01<00:28,  1.73it/s]",
+     "total": 51
+    }
+   ],
+   "index": 533,
+   "line": "Capturing CUDA graphs (decode, FULL):   4%|▍         | 2/51 [00:01<00:28,  1.73it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 3,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):   6%|▌         | 3/51 [00:03<01:03,  1.32s/it]",
+     "total": 51
+    }
+   ],
+   "index": 534,
+   "line": "Capturing CUDA graphs (decode, FULL):   6%|▌         | 3/51 [00:03<01:03,  1.32s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 4,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):   8%|▊         | 4/51 [00:03<00:48,  1.03s/it]",
+     "total": 51
+    }
+   ],
+   "index": 535,
+   "line": "Capturing CUDA graphs (decode, FULL):   8%|▊         | 4/51 [00:03<00:48,  1.03s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 5,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  10%|▉         | 5/51 [00:06<01:06,  1.44s/it]",
+     "total": 51
+    }
+   ],
+   "index": 536,
+   "line": "Capturing CUDA graphs (decode, FULL):  10%|▉         | 5/51 [00:06<01:06,  1.44s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 6,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  12%|█▏        | 6/51 [00:06<00:51,  1.14s/it]",
+     "total": 51
+    }
+   ],
+   "index": 537,
+   "line": "Capturing CUDA graphs (decode, FULL):  12%|█▏        | 6/51 [00:06<00:51,  1.14s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 7,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  14%|█▎        | 7/51 [00:08<01:04,  1.47s/it]",
+     "total": 51
+    }
+   ],
+   "index": 538,
+   "line": "Capturing CUDA graphs (decode, FULL):  14%|█▎        | 7/51 [00:08<01:04,  1.47s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 8,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  16%|█▌        | 8/51 [00:09<00:53,  1.26s/it]",
+     "total": 51
+    }
+   ],
+   "index": 539,
+   "line": "Capturing CUDA graphs (decode, FULL):  16%|█▌        | 8/51 [00:09<00:53,  1.26s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 9,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  18%|█▊        | 9/51 [00:11<01:04,  1.55s/it]",
+     "total": 51
+    }
+   ],
+   "index": 540,
+   "line": "Capturing CUDA graphs (decode, FULL):  18%|█▊        | 9/51 [00:11<01:04,  1.55s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 10,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  20%|█▉        | 10/51 [00:12<00:51,  1.25s/it]",
+     "total": 51
+    }
+   ],
+   "index": 541,
+   "line": "Capturing CUDA graphs (decode, FULL):  20%|█▉        | 10/51 [00:12<00:51,  1.25s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 11,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  22%|██▏       | 11/51 [00:14<01:01,  1.53s/it]",
+     "total": 51
+    }
+   ],
+   "index": 542,
+   "line": "Capturing CUDA graphs (decode, FULL):  22%|██▏       | 11/51 [00:14<01:01,  1.53s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 12,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  24%|██▎       | 12/51 [00:14<00:45,  1.18s/it]",
+     "total": 51
+    }
+   ],
+   "index": 543,
+   "line": "Capturing CUDA graphs (decode, FULL):  24%|██▎       | 12/51 [00:14<00:45,  1.18s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 13,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  25%|██▌       | 13/51 [00:16<00:53,  1.41s/it]",
+     "total": 51
+    }
+   ],
+   "index": 544,
+   "line": "Capturing CUDA graphs (decode, FULL):  25%|██▌       | 13/51 [00:16<00:53,  1.41s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 14,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  27%|██▋       | 14/51 [00:17<00:40,  1.10s/it]",
+     "total": 51
+    }
+   ],
+   "index": 545,
+   "line": "Capturing CUDA graphs (decode, FULL):  27%|██▋       | 14/51 [00:17<00:40,  1.10s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 15,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  29%|██▉       | 15/51 [00:19<00:49,  1.38s/it]",
+     "total": 51
+    }
+   ],
+   "index": 546,
+   "line": "Capturing CUDA graphs (decode, FULL):  29%|██▉       | 15/51 [00:19<00:49,  1.38s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 16,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  31%|███▏      | 16/51 [00:19<00:37,  1.08s/it]",
+     "total": 51
+    }
+   ],
+   "index": 547,
+   "line": "Capturing CUDA graphs (decode, FULL):  31%|███▏      | 16/51 [00:19<00:37,  1.08s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 17,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  33%|███▎      | 17/51 [00:22<00:49,  1.47s/it]",
+     "total": 51
+    }
+   ],
+   "index": 548,
+   "line": "Capturing CUDA graphs (decode, FULL):  33%|███▎      | 17/51 [00:22<00:49,  1.47s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 18,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  35%|███▌      | 18/51 [00:22<00:41,  1.25s/it]",
+     "total": 51
+    }
+   ],
+   "index": 549,
+   "line": "Capturing CUDA graphs (decode, FULL):  35%|███▌      | 18/51 [00:22<00:41,  1.25s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 19,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  37%|███▋      | 19/51 [00:23<00:34,  1.09s/it]",
+     "total": 51
+    }
+   ],
+   "index": 550,
+   "line": "Capturing CUDA graphs (decode, FULL):  37%|███▋      | 19/51 [00:23<00:34,  1.09s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 20,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  39%|███▉      | 20/51 [00:24<00:31,  1.03s/it]",
+     "total": 51
+    }
+   ],
+   "index": 551,
+   "line": "Capturing CUDA graphs (decode, FULL):  39%|███▉      | 20/51 [00:24<00:31,  1.03s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 21,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  41%|████      | 21/51 [00:26<00:42,  1.42s/it]",
+     "total": 51
+    }
+   ],
+   "index": 552,
+   "line": "Capturing CUDA graphs (decode, FULL):  41%|████      | 21/51 [00:26<00:42,  1.42s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 22,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  43%|████▎     | 22/51 [00:27<00:35,  1.21s/it]",
+     "total": 51
+    }
+   ],
+   "index": 553,
+   "line": "Capturing CUDA graphs (decode, FULL):  43%|████▎     | 22/51 [00:27<00:35,  1.21s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 23,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  45%|████▌     | 23/51 [00:28<00:29,  1.07s/it]",
+     "total": 51
+    }
+   ],
+   "index": 554,
+   "line": "Capturing CUDA graphs (decode, FULL):  45%|████▌     | 23/51 [00:28<00:29,  1.07s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 24,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  47%|████▋     | 24/51 [00:28<00:25,  1.04it/s]",
+     "total": 51
+    }
+   ],
+   "index": 555,
+   "line": "Capturing CUDA graphs (decode, FULL):  47%|████▋     | 24/51 [00:28<00:25,  1.04it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 25,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  49%|████▉     | 25/51 [00:29<00:22,  1.13it/s]",
+     "total": 51
+    }
+   ],
+   "index": 556,
+   "line": "Capturing CUDA graphs (decode, FULL):  49%|████▉     | 25/51 [00:29<00:22,  1.13it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 26,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  51%|█████     | 26/51 [00:30<00:20,  1.20it/s]",
+     "total": 51
+    }
+   ],
+   "index": 557,
+   "line": "Capturing CUDA graphs (decode, FULL):  51%|█████     | 26/51 [00:30<00:20,  1.20it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 27,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  53%|█████▎    | 27/51 [00:31<00:19,  1.25it/s]",
+     "total": 51
+    }
+   ],
+   "index": 559,
+   "line": "Capturing CUDA graphs (decode, FULL):  53%|█████▎    | 27/51 [00:31<00:19,  1.25it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 28,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  55%|█████▍    | 28/51 [00:32<00:22,  1.02it/s]",
+     "total": 51
+    }
+   ],
+   "index": 560,
+   "line": "Capturing CUDA graphs (decode, FULL):  55%|█████▍    | 28/51 [00:32<00:22,  1.02it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 29,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  57%|█████▋    | 29/51 [00:34<00:30,  1.39s/it]",
+     "total": 51
+    }
+   ],
+   "index": 561,
+   "line": "Capturing CUDA graphs (decode, FULL):  57%|█████▋    | 29/51 [00:34<00:30,  1.39s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 30,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  59%|█████▉    | 30/51 [00:35<00:25,  1.20s/it]",
+     "total": 51
+    }
+   ],
+   "index": 562,
+   "line": "Capturing CUDA graphs (decode, FULL):  59%|█████▉    | 30/51 [00:35<00:25,  1.20s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 31,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  61%|██████    | 31/51 [00:36<00:21,  1.07s/it]",
+     "total": 51
+    }
+   ],
+   "index": 563,
+   "line": "Capturing CUDA graphs (decode, FULL):  61%|██████    | 31/51 [00:36<00:21,  1.07s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 32,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  63%|██████▎   | 32/51 [00:37<00:18,  1.03it/s]",
+     "total": 51
+    }
+   ],
+   "index": 564,
+   "line": "Capturing CUDA graphs (decode, FULL):  63%|██████▎   | 32/51 [00:37<00:18,  1.03it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 33,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  65%|██████▍   | 33/51 [00:39<00:25,  1.42s/it]",
+     "total": 51
+    }
+   ],
+   "index": 565,
+   "line": "Capturing CUDA graphs (decode, FULL):  65%|██████▍   | 33/51 [00:39<00:25,  1.42s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 34,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  67%|██████▋   | 34/51 [00:40<00:21,  1.25s/it]",
+     "total": 51
+    }
+   ],
+   "index": 566,
+   "line": "Capturing CUDA graphs (decode, FULL):  67%|██████▋   | 34/51 [00:40<00:21,  1.25s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 35,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  69%|██████▊   | 35/51 [00:41<00:17,  1.10s/it]",
+     "total": 51
+    }
+   ],
+   "index": 567,
+   "line": "Capturing CUDA graphs (decode, FULL):  69%|██████▊   | 35/51 [00:41<00:17,  1.10s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 36,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  71%|███████   | 36/51 [00:41<00:14,  1.01it/s]",
+     "total": 51
+    }
+   ],
+   "index": 568,
+   "line": "Capturing CUDA graphs (decode, FULL):  71%|███████   | 36/51 [00:41<00:14,  1.01it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 37,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  73%|███████▎  | 37/51 [00:44<00:19,  1.39s/it]",
+     "total": 51
+    }
+   ],
+   "index": 569,
+   "line": "Capturing CUDA graphs (decode, FULL):  73%|███████▎  | 37/51 [00:44<00:19,  1.39s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 38,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  75%|███████▍  | 38/51 [00:44<00:15,  1.19s/it]",
+     "total": 51
+    }
+   ],
+   "index": 570,
+   "line": "Capturing CUDA graphs (decode, FULL):  75%|███████▍  | 38/51 [00:44<00:15,  1.19s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 39,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  76%|███████▋  | 39/51 [00:45<00:13,  1.10s/it]",
+     "total": 51
+    }
+   ],
+   "index": 571,
+   "line": "Capturing CUDA graphs (decode, FULL):  76%|███████▋  | 39/51 [00:45<00:13,  1.10s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 40,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  78%|███████▊  | 40/51 [00:46<00:11,  1.02s/it]",
+     "total": 51
+    }
+   ],
+   "index": 572,
+   "line": "Capturing CUDA graphs (decode, FULL):  78%|███████▊  | 40/51 [00:46<00:11,  1.02s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 41,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  80%|████████  | 41/51 [00:48<00:13,  1.40s/it]",
+     "total": 51
+    }
+   ],
+   "index": 573,
+   "line": "Capturing CUDA graphs (decode, FULL):  80%|████████  | 41/51 [00:48<00:13,  1.40s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 42,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  82%|████████▏ | 42/51 [00:49<00:10,  1.20s/it]",
+     "total": 51
+    }
+   ],
+   "index": 574,
+   "line": "Capturing CUDA graphs (decode, FULL):  82%|████████▏ | 42/51 [00:49<00:10,  1.20s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 43,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  84%|████████▍ | 43/51 [00:50<00:08,  1.05s/it]",
+     "total": 51
+    }
+   ],
+   "index": 575,
+   "line": "Capturing CUDA graphs (decode, FULL):  84%|████████▍ | 43/51 [00:50<00:08,  1.05s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 44,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  86%|████████▋ | 44/51 [00:51<00:06,  1.05it/s]",
+     "total": 51
+    }
+   ],
+   "index": 576,
+   "line": "Capturing CUDA graphs (decode, FULL):  86%|████████▋ | 44/51 [00:51<00:06,  1.05it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 45,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  88%|████████▊ | 45/51 [00:53<00:08,  1.34s/it]",
+     "total": 51
+    }
+   ],
+   "index": 577,
+   "line": "Capturing CUDA graphs (decode, FULL):  88%|████████▊ | 45/51 [00:53<00:08,  1.34s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 46,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  90%|█████████ | 46/51 [00:53<00:05,  1.15s/it]",
+     "total": 51
+    }
+   ],
+   "index": 578,
+   "line": "Capturing CUDA graphs (decode, FULL):  90%|█████████ | 46/51 [00:53<00:05,  1.15s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 47,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  92%|█████████▏| 47/51 [00:54<00:04,  1.02s/it]",
+     "total": 51
+    }
+   ],
+   "index": 579,
+   "line": "Capturing CUDA graphs (decode, FULL):  92%|█████████▏| 47/51 [00:54<00:04,  1.02s/it]"
+  },
+  {
+   "events": [
+    {
+     "count": 48,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  94%|█████████▍| 48/51 [00:55<00:02,  1.08it/s]",
+     "total": 51
+    }
+   ],
+   "index": 580,
+   "line": "Capturing CUDA graphs (decode, FULL):  94%|█████████▍| 48/51 [00:55<00:02,  1.08it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 49,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  96%|█████████▌| 49/51 [00:56<00:01,  1.08it/s]",
+     "total": 51
+    }
+   ],
+   "index": 581,
+   "line": "Capturing CUDA graphs (decode, FULL):  96%|█████████▌| 49/51 [00:56<00:01,  1.08it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 50,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL):  98%|█████████▊| 50/51 [00:57<00:00,  1.15it/s]",
+     "total": 51
+    }
+   ],
+   "index": 582,
+   "line": "Capturing CUDA graphs (decode, FULL):  98%|█████████▊| 50/51 [00:57<00:00,  1.15it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 51,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL): 100%|██████████| 51/51 [00:58<00:00,  1.04it/s]",
+     "total": 51
+    }
+   ],
+   "index": 586,
+   "line": "Capturing CUDA graphs (decode, FULL): 100%|██████████| 51/51 [00:58<00:00,  1.04it/s]"
+  },
+  {
+   "events": [
+    {
+     "count": 51,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "GRAPHS",
+     "text": "Capturing CUDA graphs (decode, FULL): 100%|██████████| 51/51 [00:58<00:00,  1.14s/it]",
+     "total": 51
+    }
+   ],
+   "index": 587,
+   "line": "Capturing CUDA graphs (decode, FULL): 100%|██████████| 51/51 [00:58<00:00,  1.14s/it]"
+  },
+  {
+   "events": [],
+   "index": 594,
+   "line": "(Worker_TP4_EP4 pid=252477) INFO 10-18 14:02:02 [gpu_worker.py:857] Free memory on device (265.32/267.69 GiB) on startup. Desired GPU memory utilization is (0.9, 240.92 GiB). Actual usage is 55.23 GiB for weight, 3.57 GiB for peak activation, 1.14 GiB for non-torch memory, and 3.1 GiB for CUDAGraph memory. Replace gpu_memory_utilization config with `--kv-cache-memory=190839798887` (177.73 GiB) to fit into requested memory, or `--kv-cache-memory=217039001088` (202.13 GiB) to fully utilize gpu memory. Current kv cache memory in use is 178.2 GiB."
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "Worker_TP0_EP0:252473",
+     "step": "GRAPHS",
+     "text": "INFO 10-18 14:02:02 [gpu_model_runner.py:6844] Graph capturing finished in 123 secs, took 3.10 GiB",
+     "total": null
+    }
+   ],
+   "index": 603,
+   "line": "(Worker_TP0_EP0 pid=252473) INFO 10-18 14:02:02 [gpu_model_runner.py:6844] Graph capturing finished in 123 secs, took 3.10 GiB"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "engine_ready",
+     "replica": "EngineCore",
+     "step": null,
+     "text": "INFO 10-18 14:02:04 [core.py:340] init engine (profile, create kv cache, warmup model) took 620.29 s (compilation: 118.04 s)",
+     "total": null
+    }
+   ],
+   "index": 620,
+   "line": "(EngineCore pid=252228) INFO 10-18 14:02:04 [core.py:340] init engine (profile, create kv cache, warmup model) took 620.29 s (compilation: 118.04 s)"
+  },
+  {
+   "events": [],
+   "index": 646,
+   "line": "(APIServer pid=251173) INFO 10-18 14:02:11 [launcher.py:46] Route: /v1/chat/completions/batch, Methods: POST"
+  }
+ ],
+ "log": "vllm-0.26.0-tp8-glm52-nvfp4-b300.log"
+}

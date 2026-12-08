@@ -391,6 +391,77 @@ def post_blocking(path: str, body: Any, *, timeout: float = CALL_TIMEOUT_S) -> R
     return call_raw_blocking("POST", path, body=body, timeout=timeout)
 
 
+# ---- the model table (lmw/src/engine/supervisor/api.rs) ----------------------
+#
+# ``GET models`` answers the whole table: ``{"models": {id: {run_id, port, host,
+# state, generation, meta, pid}}, "generations": {id: int}, "claims": {id:
+# holder}, "gpus": {"<idx>": id}}``. For startup, tests and the readers that are
+# not on the hot path; the proxy reads ``LmwSupervisor``'s mirror instead.
+
+MODELS_TIMEOUT_S = 10.0
+
+
+def _models_body(answer: RawAnswer) -> dict[str, Any]:
+    body = answer.body
+    if answer.status == 200 and isinstance(body, dict):
+        if all(isinstance(body.get(k), dict) for k in ("models", "generations", "claims", "gpus")):
+            return body
+    reason = "bad response" if answer.status == 200 else f"HTTP {answer.status}"
+    raise note_failure(f"model table: {reason}")
+
+
+async def models_snapshot(*, timeout: float = MODELS_TIMEOUT_S) -> dict[str, Any]:  # noqa: ASYNC109
+    """``GET models``: lmw's model table. Raises ``Unavailable`` on any failure."""
+    return _models_body(await call_raw("GET", "models", timeout=timeout))
+
+
+def models_snapshot_blocking(*, timeout: float = MODELS_TIMEOUT_S) -> dict[str, Any]:
+    """``models_snapshot`` for synchronous callers; blocks the calling thread."""
+    return _models_body(call_raw_blocking("GET", "models", timeout=timeout))
+
+
+# ---- load progress (lmw/src/engine/supervisor/api.rs) --------------------------
+#
+# Behind lmw the load runner and its progress registry live in lmw: ``GET
+# load-progress`` answers a list of raw snapshots (the MR4b-1 ``build_snapshot``
+# dict, ``layout`` and ``vitals.gpu_mem_total_mib`` null, plus the load's
+# ``generation`` and the tracker's ``dp_size``), ``GET load-progress/<id>`` one,
+# or 404 when the model has no active load. A UI poll and the 503 estimate read
+# them, so the timeout is short: their callers degrade to "no active load".
+
+PROGRESS_TIMEOUT_S = 2.0
+
+
+async def load_progress_all(*, timeout: float = PROGRESS_TIMEOUT_S) -> list[dict[str, Any]]:  # noqa: ASYNC109
+    """``GET load-progress``: the raw snapshots of every active load. Raises
+    ``Unavailable`` on any failure."""
+    answer = await call_raw("GET", "load-progress", timeout=timeout)
+    body = answer.body
+    if answer.status == 200 and isinstance(body, list) and all(isinstance(s, dict) for s in body):
+        return body
+    reason = "bad response" if answer.status == 200 else f"HTTP {answer.status}"
+    raise note_failure(f"load progress: {reason}")
+
+
+async def load_progress(
+    model_id: str,
+    *,
+    timeout: float = PROGRESS_TIMEOUT_S,  # noqa: ASYNC109
+) -> dict[str, Any] | None:
+    """``GET load-progress/<id>``: the raw snapshot of the model's active load,
+    ``None`` when it has none (404). Raises ``Unavailable`` on any failure."""
+    from urllib.parse import quote
+
+    answer = await call_raw("GET", f"load-progress/{quote(model_id, safe='')}", timeout=timeout)
+    body = answer.body
+    if answer.status == 200 and isinstance(body, dict):
+        return body
+    if answer.status == 404:
+        return None
+    reason = "bad response" if answer.status == 200 else f"HTTP {answer.status}"
+    raise note_failure(f"load progress of {model_id}: {reason}")
+
+
 # At import: the readers that use this module (gpu, gpu_nvml, system_info,
 # apple.memory) are imported by app.main before anything spawns a child.
 take_env()

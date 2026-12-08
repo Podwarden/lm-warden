@@ -1,0 +1,8399 @@
+{
+ "_about": "Replay of the log with a synthetic clock. lines = split_log_chunk(log bytes decoded UTF-8 with replacement); line i is fed alone at now = i * line_dt_s (a float multiply) through the backend's grammar: tracker.feed(parse(line), now, line). schedule items run in order; each runs after exactly lines_fed_before lines have been fed. A tick at `at`: add vitals_added (when not null), verdict = evaluate(tracker, at, policy), snapshot = build_snapshot(tracker, verdict, at, usual_total_s, usual_steps, now_wall), then record state. warmup/done call mark_warmup_started(at) / mark_done(at). After the schedule the remaining lines are fed, then final: verdict = evaluate(tracker, final.now, policy) and the snapshot with final.now / final.now_wall. checkpoints hold the state after every line that yielded events.",
+ "checkpoints": [
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": null
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 0.03,
+    "without_cpu": 0.03
+   },
+   "line_index": 3,
+   "now": 0.03,
+   "step_durations": {},
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     0,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 1.54,
+    "without_cpu": 1.54
+   },
+   "line_index": 154,
+   "now": 1.54,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     1,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 1.56,
+    "without_cpu": 1.56
+   },
+   "line_index": 156,
+   "now": 1.56,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     2,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 1.58,
+    "without_cpu": 1.58
+   },
+   "line_index": 158,
+   "now": 1.58,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     0,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 1.6,
+    "without_cpu": 1.6
+   },
+   "line_index": 160,
+   "now": 1.6,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     3,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 1.62,
+    "without_cpu": 1.62
+   },
+   "line_index": 162,
+   "now": 1.62,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     1,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 1.6400000000000001,
+    "without_cpu": 1.6400000000000001
+   },
+   "line_index": 164,
+   "now": 1.6400000000000001,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     4,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 1.6600000000000001,
+    "without_cpu": 1.6600000000000001
+   },
+   "line_index": 166,
+   "now": 1.6600000000000001,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     2,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 1.68,
+    "without_cpu": 1.68
+   },
+   "line_index": 168,
+   "now": 1.68,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     5,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 1.7,
+    "without_cpu": 1.7
+   },
+   "line_index": 170,
+   "now": 1.7,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     0,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 1.72,
+    "without_cpu": 1.72
+   },
+   "line_index": 172,
+   "now": 1.72,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     3,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 1.74,
+    "without_cpu": 1.74
+   },
+   "line_index": 174,
+   "now": 1.74,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     6,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 1.76,
+    "without_cpu": 1.76
+   },
+   "line_index": 176,
+   "now": 1.76,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     1,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 1.78,
+    "without_cpu": 1.78
+   },
+   "line_index": 178,
+   "now": 1.78,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     4,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 1.8,
+    "without_cpu": 1.8
+   },
+   "line_index": 180,
+   "now": 1.8,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     7,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 1.82,
+    "without_cpu": 1.82
+   },
+   "line_index": 182,
+   "now": 1.82,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     2,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 1.84,
+    "without_cpu": 1.84
+   },
+   "line_index": 184,
+   "now": 1.84,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     5,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 1.86,
+    "without_cpu": 1.86
+   },
+   "line_index": 186,
+   "now": 1.86,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     8,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 1.8800000000000001,
+    "without_cpu": 1.8800000000000001
+   },
+   "line_index": 188,
+   "now": 1.8800000000000001,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     3,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 1.9000000000000001,
+    "without_cpu": 1.9000000000000001
+   },
+   "line_index": 190,
+   "now": 1.9000000000000001,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     6,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 1.92,
+    "without_cpu": 1.92
+   },
+   "line_index": 192,
+   "now": 1.92,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     9,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 1.94,
+    "without_cpu": 1.94
+   },
+   "line_index": 194,
+   "now": 1.94,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     4,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 1.96,
+    "without_cpu": 1.96
+   },
+   "line_index": 196,
+   "now": 1.96,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     7,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 1.98,
+    "without_cpu": 1.98
+   },
+   "line_index": 198,
+   "now": 1.98,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     10,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.0,
+    "without_cpu": 2.0
+   },
+   "line_index": 200,
+   "now": 2.0,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     5,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.02,
+    "without_cpu": 2.02
+   },
+   "line_index": 202,
+   "now": 2.02,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     8,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.04,
+    "without_cpu": 2.04
+   },
+   "line_index": 204,
+   "now": 2.04,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     11,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.06,
+    "without_cpu": 2.06
+   },
+   "line_index": 206,
+   "now": 2.06,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     6,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.08,
+    "without_cpu": 2.08
+   },
+   "line_index": 208,
+   "now": 2.08,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     9,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.1,
+    "without_cpu": 2.1
+   },
+   "line_index": 210,
+   "now": 2.1,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     12,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.12,
+    "without_cpu": 2.12
+   },
+   "line_index": 212,
+   "now": 2.12,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     7,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.14,
+    "without_cpu": 2.14
+   },
+   "line_index": 214,
+   "now": 2.14,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     10,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.16,
+    "without_cpu": 2.16
+   },
+   "line_index": 216,
+   "now": 2.16,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     13,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.18,
+    "without_cpu": 2.18
+   },
+   "line_index": 218,
+   "now": 2.18,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     8,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.2,
+    "without_cpu": 2.2
+   },
+   "line_index": 220,
+   "now": 2.2,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     11,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.22,
+    "without_cpu": 2.22
+   },
+   "line_index": 222,
+   "now": 2.22,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     9,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.24,
+    "without_cpu": 2.24
+   },
+   "line_index": 224,
+   "now": 2.24,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     14,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.2600000000000002,
+    "without_cpu": 2.2600000000000002
+   },
+   "line_index": 226,
+   "now": 2.2600000000000002,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     12,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.2800000000000002,
+    "without_cpu": 2.2800000000000002
+   },
+   "line_index": 228,
+   "now": 2.2800000000000002,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     10,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.3000000000000003,
+    "without_cpu": 2.3000000000000003
+   },
+   "line_index": 230,
+   "now": 2.3000000000000003,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     15,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.32,
+    "without_cpu": 2.32
+   },
+   "line_index": 232,
+   "now": 2.32,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     13,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.34,
+    "without_cpu": 2.34
+   },
+   "line_index": 234,
+   "now": 2.34,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     11,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.36,
+    "without_cpu": 2.36
+   },
+   "line_index": 236,
+   "now": 2.36,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     16,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.38,
+    "without_cpu": 2.38
+   },
+   "line_index": 238,
+   "now": 2.38,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     14,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.4,
+    "without_cpu": 2.4
+   },
+   "line_index": 240,
+   "now": 2.4,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     12,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.42,
+    "without_cpu": 2.42
+   },
+   "line_index": 242,
+   "now": 2.42,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     17,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.44,
+    "without_cpu": 2.44
+   },
+   "line_index": 244,
+   "now": 2.44,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     15,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.46,
+    "without_cpu": 2.46
+   },
+   "line_index": 246,
+   "now": 2.46,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     13,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.48,
+    "without_cpu": 2.48
+   },
+   "line_index": 248,
+   "now": 2.48,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     18,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.5,
+    "without_cpu": 2.5
+   },
+   "line_index": 250,
+   "now": 2.5,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     16,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.52,
+    "without_cpu": 2.52
+   },
+   "line_index": 252,
+   "now": 2.52,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     14,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.54,
+    "without_cpu": 2.54
+   },
+   "line_index": 254,
+   "now": 2.54,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     19,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.56,
+    "without_cpu": 2.56
+   },
+   "line_index": 256,
+   "now": 2.56,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     17,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.58,
+    "without_cpu": 2.58
+   },
+   "line_index": 258,
+   "now": 2.58,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     15,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.6,
+    "without_cpu": 2.6
+   },
+   "line_index": 260,
+   "now": 2.6,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     20,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.62,
+    "without_cpu": 2.62
+   },
+   "line_index": 262,
+   "now": 2.62,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     18,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.64,
+    "without_cpu": 2.64
+   },
+   "line_index": 264,
+   "now": 2.64,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     16,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.66,
+    "without_cpu": 2.66
+   },
+   "line_index": 266,
+   "now": 2.66,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     21,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.68,
+    "without_cpu": 2.68
+   },
+   "line_index": 268,
+   "now": 2.68,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     19,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.7,
+    "without_cpu": 2.7
+   },
+   "line_index": 270,
+   "now": 2.7,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     17,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.72,
+    "without_cpu": 2.72
+   },
+   "line_index": 272,
+   "now": 2.72,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     20,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.74,
+    "without_cpu": 2.74
+   },
+   "line_index": 274,
+   "now": 2.74,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     22,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.7600000000000002,
+    "without_cpu": 2.7600000000000002
+   },
+   "line_index": 276,
+   "now": 2.7600000000000002,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     18,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.7800000000000002,
+    "without_cpu": 2.7800000000000002
+   },
+   "line_index": 278,
+   "now": 2.7800000000000002,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     23,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.8000000000000003,
+    "without_cpu": 2.8000000000000003
+   },
+   "line_index": 280,
+   "now": 2.8000000000000003,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     21,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.82,
+    "without_cpu": 2.82
+   },
+   "line_index": 282,
+   "now": 2.82,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     19,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.84,
+    "without_cpu": 2.84
+   },
+   "line_index": 284,
+   "now": 2.84,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     24,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.86,
+    "without_cpu": 2.86
+   },
+   "line_index": 286,
+   "now": 2.86,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     22,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.88,
+    "without_cpu": 2.88
+   },
+   "line_index": 288,
+   "now": 2.88,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     20,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.9,
+    "without_cpu": 2.9
+   },
+   "line_index": 290,
+   "now": 2.9,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     25,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.92,
+    "without_cpu": 2.92
+   },
+   "line_index": 292,
+   "now": 2.92,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     23,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.94,
+    "without_cpu": 2.94
+   },
+   "line_index": 294,
+   "now": 2.94,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     21,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.96,
+    "without_cpu": 2.96
+   },
+   "line_index": 296,
+   "now": 2.96,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     24,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 2.98,
+    "without_cpu": 2.98
+   },
+   "line_index": 298,
+   "now": 2.98,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     26,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.0,
+    "without_cpu": 3.0
+   },
+   "line_index": 300,
+   "now": 3.0,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     22,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.02,
+    "without_cpu": 3.02
+   },
+   "line_index": 302,
+   "now": 3.02,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     25,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.04,
+    "without_cpu": 3.04
+   },
+   "line_index": 304,
+   "now": 3.04,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     27,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.06,
+    "without_cpu": 3.06
+   },
+   "line_index": 306,
+   "now": 3.06,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     23,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.08,
+    "without_cpu": 3.08
+   },
+   "line_index": 308,
+   "now": 3.08,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     26,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.1,
+    "without_cpu": 3.1
+   },
+   "line_index": 310,
+   "now": 3.1,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     28,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.12,
+    "without_cpu": 3.12
+   },
+   "line_index": 312,
+   "now": 3.12,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     24,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.14,
+    "without_cpu": 3.14
+   },
+   "line_index": 314,
+   "now": 3.14,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     27,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.16,
+    "without_cpu": 3.16
+   },
+   "line_index": 316,
+   "now": 3.16,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     25,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.18,
+    "without_cpu": 3.18
+   },
+   "line_index": 318,
+   "now": 3.18,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     29,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.2,
+    "without_cpu": 3.2
+   },
+   "line_index": 320,
+   "now": 3.2,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     28,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.22,
+    "without_cpu": 3.22
+   },
+   "line_index": 322,
+   "now": 3.22,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     26,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.24,
+    "without_cpu": 3.24
+   },
+   "line_index": 324,
+   "now": 3.24,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     30,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.2600000000000002,
+    "without_cpu": 3.2600000000000002
+   },
+   "line_index": 326,
+   "now": 3.2600000000000002,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     27,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.2800000000000002,
+    "without_cpu": 3.2800000000000002
+   },
+   "line_index": 328,
+   "now": 3.2800000000000002,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     29,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.3000000000000003,
+    "without_cpu": 3.3000000000000003
+   },
+   "line_index": 330,
+   "now": 3.3000000000000003,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     31,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.3200000000000003,
+    "without_cpu": 3.3200000000000003
+   },
+   "line_index": 332,
+   "now": 3.3200000000000003,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     28,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.34,
+    "without_cpu": 3.34
+   },
+   "line_index": 334,
+   "now": 3.34,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     30,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.36,
+    "without_cpu": 3.36
+   },
+   "line_index": 336,
+   "now": 3.36,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     32,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.38,
+    "without_cpu": 3.38
+   },
+   "line_index": 338,
+   "now": 3.38,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     29,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.4,
+    "without_cpu": 3.4
+   },
+   "line_index": 340,
+   "now": 3.4,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     31,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.42,
+    "without_cpu": 3.42
+   },
+   "line_index": 342,
+   "now": 3.42,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     33,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.44,
+    "without_cpu": 3.44
+   },
+   "line_index": 344,
+   "now": 3.44,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     30,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.46,
+    "without_cpu": 3.46
+   },
+   "line_index": 346,
+   "now": 3.46,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     32,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.48,
+    "without_cpu": 3.48
+   },
+   "line_index": 348,
+   "now": 3.48,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     34,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.5,
+    "without_cpu": 3.5
+   },
+   "line_index": 350,
+   "now": 3.5,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     31,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.52,
+    "without_cpu": 3.52
+   },
+   "line_index": 352,
+   "now": 3.52,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     33,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.54,
+    "without_cpu": 3.54
+   },
+   "line_index": 354,
+   "now": 3.54,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     35,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.56,
+    "without_cpu": 3.56
+   },
+   "line_index": 356,
+   "now": 3.56,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     32,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.58,
+    "without_cpu": 3.58
+   },
+   "line_index": 358,
+   "now": 3.58,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     34,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.6,
+    "without_cpu": 3.6
+   },
+   "line_index": 360,
+   "now": 3.6,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     36,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.62,
+    "without_cpu": 3.62
+   },
+   "line_index": 362,
+   "now": 3.62,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     33,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.64,
+    "without_cpu": 3.64
+   },
+   "line_index": 364,
+   "now": 3.64,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     35,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.66,
+    "without_cpu": 3.66
+   },
+   "line_index": 366,
+   "now": 3.66,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     37,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.68,
+    "without_cpu": 3.68
+   },
+   "line_index": 368,
+   "now": 3.68,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     34,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.7,
+    "without_cpu": 3.7
+   },
+   "line_index": 370,
+   "now": 3.7,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     36,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.72,
+    "without_cpu": 3.72
+   },
+   "line_index": 372,
+   "now": 3.72,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     38,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.74,
+    "without_cpu": 3.74
+   },
+   "line_index": 374,
+   "now": 3.74,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     35,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.7600000000000002,
+    "without_cpu": 3.7600000000000002
+   },
+   "line_index": 376,
+   "now": 3.7600000000000002,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     37,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.7800000000000002,
+    "without_cpu": 3.7800000000000002
+   },
+   "line_index": 378,
+   "now": 3.7800000000000002,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     39,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.8000000000000003,
+    "without_cpu": 3.8000000000000003
+   },
+   "line_index": 380,
+   "now": 3.8000000000000003,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     36,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.8200000000000003,
+    "without_cpu": 3.8200000000000003
+   },
+   "line_index": 382,
+   "now": 3.8200000000000003,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     38,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.84,
+    "without_cpu": 3.84
+   },
+   "line_index": 384,
+   "now": 3.84,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     37,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.86,
+    "without_cpu": 3.86
+   },
+   "line_index": 386,
+   "now": 3.86,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     40,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.88,
+    "without_cpu": 3.88
+   },
+   "line_index": 388,
+   "now": 3.88,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     39,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.9,
+    "without_cpu": 3.9
+   },
+   "line_index": 390,
+   "now": 3.9,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     38,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.92,
+    "without_cpu": 3.92
+   },
+   "line_index": 392,
+   "now": 3.92,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     41,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.94,
+    "without_cpu": 3.94
+   },
+   "line_index": 394,
+   "now": 3.94,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     40,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.96,
+    "without_cpu": 3.96
+   },
+   "line_index": 396,
+   "now": 3.96,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     39,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 3.98,
+    "without_cpu": 3.98
+   },
+   "line_index": 398,
+   "now": 3.98,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     42,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.0,
+    "without_cpu": 4.0
+   },
+   "line_index": 400,
+   "now": 4.0,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     41,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.0200000000000005,
+    "without_cpu": 4.0200000000000005
+   },
+   "line_index": 402,
+   "now": 4.0200000000000005,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     40,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.04,
+    "without_cpu": 4.04
+   },
+   "line_index": 404,
+   "now": 4.04,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     43,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.0600000000000005,
+    "without_cpu": 4.0600000000000005
+   },
+   "line_index": 406,
+   "now": 4.0600000000000005,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     42,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.08,
+    "without_cpu": 4.08
+   },
+   "line_index": 408,
+   "now": 4.08,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     41,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.1,
+    "without_cpu": 4.1
+   },
+   "line_index": 410,
+   "now": 4.1,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     44,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.12,
+    "without_cpu": 4.12
+   },
+   "line_index": 412,
+   "now": 4.12,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     43,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.14,
+    "without_cpu": 4.14
+   },
+   "line_index": 414,
+   "now": 4.14,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     42,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.16,
+    "without_cpu": 4.16
+   },
+   "line_index": 416,
+   "now": 4.16,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     45,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.18,
+    "without_cpu": 4.18
+   },
+   "line_index": 418,
+   "now": 4.18,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     44,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.2,
+    "without_cpu": 4.2
+   },
+   "line_index": 420,
+   "now": 4.2,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     43,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.22,
+    "without_cpu": 4.22
+   },
+   "line_index": 422,
+   "now": 4.22,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     46,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.24,
+    "without_cpu": 4.24
+   },
+   "line_index": 424,
+   "now": 4.24,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     45,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.26,
+    "without_cpu": 4.26
+   },
+   "line_index": 426,
+   "now": 4.26,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     44,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.28,
+    "without_cpu": 4.28
+   },
+   "line_index": 428,
+   "now": 4.28,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     47,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.3,
+    "without_cpu": 4.3
+   },
+   "line_index": 430,
+   "now": 4.3,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     46,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.32,
+    "without_cpu": 4.32
+   },
+   "line_index": 432,
+   "now": 4.32,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     45,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.34,
+    "without_cpu": 4.34
+   },
+   "line_index": 434,
+   "now": 4.34,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     48,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.36,
+    "without_cpu": 4.36
+   },
+   "line_index": 436,
+   "now": 4.36,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     47,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.38,
+    "without_cpu": 4.38
+   },
+   "line_index": 438,
+   "now": 4.38,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     46,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.4,
+    "without_cpu": 4.4
+   },
+   "line_index": 440,
+   "now": 4.4,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     49,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.42,
+    "without_cpu": 4.42
+   },
+   "line_index": 442,
+   "now": 4.42,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     48,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.44,
+    "without_cpu": 4.44
+   },
+   "line_index": 444,
+   "now": 4.44,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     47,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.46,
+    "without_cpu": 4.46
+   },
+   "line_index": 446,
+   "now": 4.46,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     49,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.48,
+    "without_cpu": 4.48
+   },
+   "line_index": 448,
+   "now": 4.48,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     50,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.5,
+    "without_cpu": 4.5
+   },
+   "line_index": 450,
+   "now": 4.5,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     48,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.5200000000000005,
+    "without_cpu": 4.5200000000000005
+   },
+   "line_index": 452,
+   "now": 4.5200000000000005,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     50,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.54,
+    "without_cpu": 4.54
+   },
+   "line_index": 454,
+   "now": 4.54,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     51,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.5600000000000005,
+    "without_cpu": 4.5600000000000005
+   },
+   "line_index": 456,
+   "now": 4.5600000000000005,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     49,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.58,
+    "without_cpu": 4.58
+   },
+   "line_index": 458,
+   "now": 4.58,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     51,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.6000000000000005,
+    "without_cpu": 4.6000000000000005
+   },
+   "line_index": 460,
+   "now": 4.6000000000000005,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     52,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.62,
+    "without_cpu": 4.62
+   },
+   "line_index": 462,
+   "now": 4.62,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     50,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.64,
+    "without_cpu": 4.64
+   },
+   "line_index": 464,
+   "now": 4.64,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     52,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.66,
+    "without_cpu": 4.66
+   },
+   "line_index": 466,
+   "now": 4.66,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     53,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.68,
+    "without_cpu": 4.68
+   },
+   "line_index": 468,
+   "now": 4.68,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     51,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.7,
+    "without_cpu": 4.7
+   },
+   "line_index": 470,
+   "now": 4.7,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     53,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.72,
+    "without_cpu": 4.72
+   },
+   "line_index": 472,
+   "now": 4.72,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     52,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.74,
+    "without_cpu": 4.74
+   },
+   "line_index": 474,
+   "now": 4.74,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     54,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.76,
+    "without_cpu": 4.76
+   },
+   "line_index": 476,
+   "now": 4.76,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     53,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.78,
+    "without_cpu": 4.78
+   },
+   "line_index": 478,
+   "now": 4.78,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     54,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.8,
+    "without_cpu": 4.8
+   },
+   "line_index": 480,
+   "now": 4.8,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     55,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.82,
+    "without_cpu": 4.82
+   },
+   "line_index": 482,
+   "now": 4.82,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     54,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.84,
+    "without_cpu": 4.84
+   },
+   "line_index": 484,
+   "now": 4.84,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     55,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.86,
+    "without_cpu": 4.86
+   },
+   "line_index": 486,
+   "now": 4.86,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     56,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.88,
+    "without_cpu": 4.88
+   },
+   "line_index": 488,
+   "now": 4.88,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     55,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.9,
+    "without_cpu": 4.9
+   },
+   "line_index": 490,
+   "now": 4.9,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     56,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.92,
+    "without_cpu": 4.92
+   },
+   "line_index": 492,
+   "now": 4.92,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     57,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.94,
+    "without_cpu": 4.94
+   },
+   "line_index": 494,
+   "now": 4.94,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     56,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.96,
+    "without_cpu": 4.96
+   },
+   "line_index": 496,
+   "now": 4.96,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     57,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 4.98,
+    "without_cpu": 4.98
+   },
+   "line_index": 498,
+   "now": 4.98,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     58,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.0,
+    "without_cpu": 5.0
+   },
+   "line_index": 500,
+   "now": 5.0,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     57,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.0200000000000005,
+    "without_cpu": 5.0200000000000005
+   },
+   "line_index": 502,
+   "now": 5.0200000000000005,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     58,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.04,
+    "without_cpu": 5.04
+   },
+   "line_index": 504,
+   "now": 5.04,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     59,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.0600000000000005,
+    "without_cpu": 5.0600000000000005
+   },
+   "line_index": 506,
+   "now": 5.0600000000000005,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     58,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.08,
+    "without_cpu": 5.08
+   },
+   "line_index": 508,
+   "now": 5.08,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     59,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.1000000000000005,
+    "without_cpu": 5.1000000000000005
+   },
+   "line_index": 510,
+   "now": 5.1000000000000005,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     60,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.12,
+    "without_cpu": 5.12
+   },
+   "line_index": 512,
+   "now": 5.12,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     59,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.14,
+    "without_cpu": 5.14
+   },
+   "line_index": 514,
+   "now": 5.14,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     60,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.16,
+    "without_cpu": 5.16
+   },
+   "line_index": 516,
+   "now": 5.16,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     61,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.18,
+    "without_cpu": 5.18
+   },
+   "line_index": 518,
+   "now": 5.18,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     60,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.2,
+    "without_cpu": 5.2
+   },
+   "line_index": 520,
+   "now": 5.2,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     61,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.22,
+    "without_cpu": 5.22
+   },
+   "line_index": 522,
+   "now": 5.22,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     62,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.24,
+    "without_cpu": 5.24
+   },
+   "line_index": 524,
+   "now": 5.24,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     61,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.26,
+    "without_cpu": 5.26
+   },
+   "line_index": 526,
+   "now": 5.26,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     62,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.28,
+    "without_cpu": 5.28
+   },
+   "line_index": 528,
+   "now": 5.28,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     63,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.3,
+    "without_cpu": 5.3
+   },
+   "line_index": 530,
+   "now": 5.3,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     63,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.32,
+    "without_cpu": 5.32
+   },
+   "line_index": 532,
+   "now": 5.32,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     64,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.34,
+    "without_cpu": 5.34
+   },
+   "line_index": 534,
+   "now": 5.34,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     63,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.36,
+    "without_cpu": 5.36
+   },
+   "line_index": 536,
+   "now": 5.36,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.39,
+    "without_cpu": 5.39
+   },
+   "line_index": 539,
+   "now": 5.39,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.41,
+    "without_cpu": 5.41
+   },
+   "line_index": 541,
+   "now": 5.41,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.44,
+    "without_cpu": 5.44
+   },
+   "line_index": 544,
+   "now": 5.44,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.46,
+    "without_cpu": 5.46
+   },
+   "line_index": 546,
+   "now": 5.46,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.49,
+    "without_cpu": 5.49
+   },
+   "line_index": 549,
+   "now": 5.49,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.51,
+    "without_cpu": 5.51
+   },
+   "line_index": 551,
+   "now": 5.51,
+   "step_durations": {
+    "START": 1.54
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.53,
+    "without_cpu": 5.53
+   },
+   "line_index": 553,
+   "now": 5.53,
+   "step_durations": {
+    "START": 1.54,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     0,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.68,
+    "without_cpu": 5.68
+   },
+   "line_index": 568,
+   "now": 5.68,
+   "step_durations": {
+    "START": 1.54,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     65,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.7,
+    "without_cpu": 5.7
+   },
+   "line_index": 570,
+   "now": 5.7,
+   "step_durations": {
+    "START": 1.54,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     0,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.72,
+    "without_cpu": 5.72
+   },
+   "line_index": 572,
+   "now": 5.72,
+   "step_durations": {
+    "START": 1.54,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     65,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.74,
+    "without_cpu": 5.74
+   },
+   "line_index": 574,
+   "now": 5.74,
+   "step_durations": {
+    "START": 1.54,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     0,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.76,
+    "without_cpu": 5.76
+   },
+   "line_index": 576,
+   "now": 5.76,
+   "step_durations": {
+    "START": 1.54,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.78,
+    "without_cpu": 5.78
+   },
+   "line_index": 578,
+   "now": 5.78,
+   "step_durations": {
+    "START": 1.54,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     65,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.8100000000000005,
+    "without_cpu": 5.8100000000000005
+   },
+   "line_index": 581,
+   "now": 5.8100000000000005,
+   "step_durations": {
+    "START": 1.54,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     65,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.82,
+    "without_cpu": 5.82
+   },
+   "line_index": 582,
+   "now": 5.82,
+   "step_durations": {
+    "START": 1.54,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.8500000000000005,
+    "without_cpu": 5.8500000000000005
+   },
+   "line_index": 585,
+   "now": 5.8500000000000005,
+   "step_durations": {
+    "START": 1.54,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 5.88,
+    "without_cpu": 5.88
+   },
+   "line_index": 588,
+   "now": 5.88,
+   "step_durations": {
+    "START": 1.54,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 6.04,
+    "without_cpu": 6.04
+   },
+   "line_index": 604,
+   "now": 6.04,
+   "step_durations": {
+    "START": 1.54,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 6.17,
+    "without_cpu": 6.17
+   },
+   "line_index": 617,
+   "now": 6.17,
+   "step_durations": {
+    "START": 1.54,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 6.24,
+    "without_cpu": 6.24
+   },
+   "line_index": 624,
+   "now": 6.24,
+   "step_durations": {
+    "START": 1.54,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 6.33,
+    "without_cpu": 6.33
+   },
+   "line_index": 633,
+   "now": 6.33,
+   "step_durations": {
+    "START": 1.54,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 6.36,
+    "without_cpu": 6.36
+   },
+   "line_index": 636,
+   "now": 6.36,
+   "step_durations": {
+    "START": 1.54,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 6.5600000000000005,
+    "without_cpu": 6.5600000000000005
+   },
+   "line_index": 656,
+   "now": 6.5600000000000005,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "START": 1.54,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 6.62,
+    "without_cpu": 6.62
+   },
+   "line_index": 662,
+   "now": 6.62,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "START": 1.54,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 6.66,
+    "without_cpu": 6.66
+   },
+   "line_index": 666,
+   "now": 6.66,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 6.8100000000000005,
+    "without_cpu": 6.8100000000000005
+   },
+   "line_index": 681,
+   "now": 6.8100000000000005,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     0,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.08,
+    "without_cpu": 7.08
+   },
+   "line_index": 708,
+   "now": 7.08,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     1,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.1000000000000005,
+    "without_cpu": 7.1000000000000005
+   },
+   "line_index": 710,
+   "now": 7.1000000000000005,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     2,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.11,
+    "without_cpu": 7.11
+   },
+   "line_index": 711,
+   "now": 7.11,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     3,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.12,
+    "without_cpu": 7.12
+   },
+   "line_index": 712,
+   "now": 7.12,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     4,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.13,
+    "without_cpu": 7.13
+   },
+   "line_index": 713,
+   "now": 7.13,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     0,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.15,
+    "without_cpu": 7.15
+   },
+   "line_index": 715,
+   "now": 7.15,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     5,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.16,
+    "without_cpu": 7.16
+   },
+   "line_index": 716,
+   "now": 7.16,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     6,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.17,
+    "without_cpu": 7.17
+   },
+   "line_index": 717,
+   "now": 7.17,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     1,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.18,
+    "without_cpu": 7.18
+   },
+   "line_index": 718,
+   "now": 7.18,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     7,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.19,
+    "without_cpu": 7.19
+   },
+   "line_index": 719,
+   "now": 7.19,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     2,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.2,
+    "without_cpu": 7.2
+   },
+   "line_index": 720,
+   "now": 7.2,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     8,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.21,
+    "without_cpu": 7.21
+   },
+   "line_index": 721,
+   "now": 7.21,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     3,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.22,
+    "without_cpu": 7.22
+   },
+   "line_index": 722,
+   "now": 7.22,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     9,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.23,
+    "without_cpu": 7.23
+   },
+   "line_index": 723,
+   "now": 7.23,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     4,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.24,
+    "without_cpu": 7.24
+   },
+   "line_index": 724,
+   "now": 7.24,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     10,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.25,
+    "without_cpu": 7.25
+   },
+   "line_index": 725,
+   "now": 7.25,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     10,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.26,
+    "without_cpu": 7.26
+   },
+   "line_index": 726,
+   "now": 7.26,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     5,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.2700000000000005,
+    "without_cpu": 7.2700000000000005
+   },
+   "line_index": 727,
+   "now": 7.2700000000000005,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     6,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.28,
+    "without_cpu": 7.28
+   },
+   "line_index": 728,
+   "now": 7.28,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     7,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.29,
+    "without_cpu": 7.29
+   },
+   "line_index": 729,
+   "now": 7.29,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     8,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.3,
+    "without_cpu": 7.3
+   },
+   "line_index": 730,
+   "now": 7.3,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     9,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.33,
+    "without_cpu": 7.33
+   },
+   "line_index": 733,
+   "now": 7.33,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     10,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.36,
+    "without_cpu": 7.36
+   },
+   "line_index": 736,
+   "now": 7.36,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     10,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.37,
+    "without_cpu": 7.37
+   },
+   "line_index": 737,
+   "now": 7.37,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     10,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.42,
+    "without_cpu": 7.42
+   },
+   "line_index": 742,
+   "now": 7.42,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     10,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.47,
+    "without_cpu": 7.47
+   },
+   "line_index": 747,
+   "now": 7.47,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     0,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.49,
+    "without_cpu": 7.49
+   },
+   "line_index": 749,
+   "now": 7.49,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     1,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.53,
+    "without_cpu": 7.53
+   },
+   "line_index": 753,
+   "now": 7.53,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     2,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.54,
+    "without_cpu": 7.54
+   },
+   "line_index": 754,
+   "now": 7.54,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     3,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.55,
+    "without_cpu": 7.55
+   },
+   "line_index": 755,
+   "now": 7.55,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     4,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.5600000000000005,
+    "without_cpu": 7.5600000000000005
+   },
+   "line_index": 756,
+   "now": 7.5600000000000005,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     4,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.57,
+    "without_cpu": 7.57
+   },
+   "line_index": 757,
+   "now": 7.57,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     5,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.58,
+    "without_cpu": 7.58
+   },
+   "line_index": 758,
+   "now": 7.58,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     6,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.59,
+    "without_cpu": 7.59
+   },
+   "line_index": 759,
+   "now": 7.59,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     7,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.61,
+    "without_cpu": 7.61
+   },
+   "line_index": 761,
+   "now": 7.61,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     8,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.62,
+    "without_cpu": 7.62
+   },
+   "line_index": 762,
+   "now": 7.62,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     9,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.63,
+    "without_cpu": 7.63
+   },
+   "line_index": 763,
+   "now": 7.63,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     10,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.640000000000001,
+    "without_cpu": 7.640000000000001
+   },
+   "line_index": 764,
+   "now": 7.640000000000001,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     10,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.65,
+    "without_cpu": 7.65
+   },
+   "line_index": 765,
+   "now": 7.65,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     10,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "last_progress_at": {
+    "with_cpu": 7.72,
+    "without_cpu": 7.72
+   },
+   "line_index": 772,
+   "now": 7.72,
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "GRAPHS": 0.6399999999999997,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WEIGHTS": 3.99
+   },
+   "tune_detail": null
+  }
+ ],
+ "final": {
+  "now": 31.234567,
+  "now_wall": {
+   "iso": "2026-12-08T10:00:31.234567+00:00",
+   "unix": 1796724031.234567
+  },
+  "snapshot": {
+   "raw": {
+    "backend": "vllm",
+    "current_step": "Start engine",
+    "elapsed_s": 31.234567,
+    "give_up_at": "2026-12-08T10:00:33+00:00",
+    "hint": null,
+    "layout": null,
+    "model_id": "qwen-dp3-026",
+    "ready_eta": "2026-12-08T10:00:31.234567+00:00",
+    "reason": "no progress for 0 min",
+    "stalled_for_s": 10.234566999999998,
+    "state": "stalled",
+    "steps": [
+     {
+      "count": null,
+      "detail": null,
+      "duration_s": 1.54,
+      "elapsed_s": null,
+      "key": "START",
+      "label": "Start engine",
+      "status": "done",
+      "total": null,
+      "usual_s": 0.5
+     },
+     {
+      "count": 66,
+      "detail": null,
+      "duration_s": 3.99,
+      "elapsed_s": null,
+      "key": "WEIGHTS",
+      "label": "Load weights",
+      "status": "done",
+      "total": 66,
+      "usual_s": 2.0
+     },
+     {
+      "count": null,
+      "detail": null,
+      "duration_s": 0.39000000000000057,
+      "elapsed_s": null,
+      "key": "COMPILE",
+      "label": "Compile kernels",
+      "status": "done",
+      "total": null,
+      "usual_s": 1.5
+     },
+     {
+      "count": null,
+      "detail": null,
+      "duration_s": 0.2999999999999998,
+      "elapsed_s": null,
+      "key": "KV",
+      "label": "Size KV cache",
+      "status": "done",
+      "total": null,
+      "usual_s": 0.5
+     },
+     {
+      "count": null,
+      "detail": null,
+      "duration_s": 0.41999999999999993,
+      "elapsed_s": null,
+      "key": "TUNE",
+      "label": "Tune kernels",
+      "status": "skipped",
+      "total": null,
+      "usual_s": 1.0
+     },
+     {
+      "count": 10,
+      "detail": null,
+      "duration_s": 0.6399999999999997,
+      "elapsed_s": null,
+      "key": "GRAPHS",
+      "label": "Capture CUDA graphs",
+      "status": "done",
+      "total": 10,
+      "usual_s": 1.0
+     },
+     {
+      "count": null,
+      "detail": null,
+      "duration_s": 11.0,
+      "elapsed_s": null,
+      "key": "WARMUP",
+      "label": "Warm-up request",
+      "status": "done",
+      "total": null,
+      "usual_s": 1.0
+     }
+    ],
+    "usual_total_s": 14.5,
+    "vitals": {
+     "gpu_mem_supported": true,
+     "gpu_mem_total_mib": 196608,
+     "last_log_age_s": 21.974567,
+     "last_log_line": "(ApiServer_2 pid=929810) INFO:     Application startup complete.",
+     "log_quiet_normal": false,
+     "series": [
+      {
+       "cpu_cores": null,
+       "gpu_mem_mib": 2048,
+       "t_s": 5.0
+      },
+      {
+       "cpu_cores": 9.75,
+       "gpu_mem_mib": 98304,
+       "t_s": 10.0
+      },
+      {
+       "cpu_cores": 7.95,
+       "gpu_mem_mib": 151552,
+       "t_s": 15.0
+      },
+      {
+       "cpu_cores": 7.9,
+       "gpu_mem_mib": 151552,
+       "t_s": 20.0
+      },
+      {
+       "cpu_cores": null,
+       "gpu_mem_mib": null,
+       "t_s": 25.0
+      },
+      {
+       "cpu_cores": null,
+       "gpu_mem_mib": 151600,
+       "t_s": 30.0
+      }
+     ]
+    }
+   },
+   "wire_http": "{\"model_id\":\"qwen-dp3-026\",\"backend\":\"vllm\",\"layout\":null,\"elapsed_s\":31.234567,\"state\":\"stalled\",\"stalled_for_s\":10.234566999999998,\"give_up_at\":\"2026-12-08T10:00:33Z\",\"reason\":\"no progress for 0 min\",\"hint\":null,\"usual_total_s\":14.5,\"ready_eta\":\"2026-12-08T10:00:31.234567Z\",\"current_step\":\"Start engine\",\"steps\":[{\"key\":\"START\",\"label\":\"Start engine\",\"status\":\"done\",\"duration_s\":1.54,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"WEIGHTS\",\"label\":\"Load weights\",\"status\":\"done\",\"duration_s\":3.99,\"elapsed_s\":null,\"count\":66,\"total\":66,\"usual_s\":2.0,\"detail\":null},{\"key\":\"COMPILE\",\"label\":\"Compile kernels\",\"status\":\"done\",\"duration_s\":0.39000000000000057,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.5,\"detail\":null},{\"key\":\"KV\",\"label\":\"Size KV cache\",\"status\":\"done\",\"duration_s\":0.2999999999999998,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"TUNE\",\"label\":\"Tune kernels\",\"status\":\"skipped\",\"duration_s\":0.41999999999999993,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null},{\"key\":\"GRAPHS\",\"label\":\"Capture CUDA graphs\",\"status\":\"done\",\"duration_s\":0.6399999999999997,\"elapsed_s\":null,\"count\":10,\"total\":10,\"usual_s\":1.0,\"detail\":null},{\"key\":\"WARMUP\",\"label\":\"Warm-up request\",\"status\":\"done\",\"duration_s\":11.0,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null}],\"vitals\":{\"series\":[{\"t_s\":5.0,\"cpu_cores\":null,\"gpu_mem_mib\":2048},{\"t_s\":10.0,\"cpu_cores\":9.75,\"gpu_mem_mib\":98304},{\"t_s\":15.0,\"cpu_cores\":7.95,\"gpu_mem_mib\":151552},{\"t_s\":20.0,\"cpu_cores\":7.9,\"gpu_mem_mib\":151552},{\"t_s\":25.0,\"cpu_cores\":null,\"gpu_mem_mib\":null},{\"t_s\":30.0,\"cpu_cores\":null,\"gpu_mem_mib\":151600}],\"last_log_age_s\":21.974567,\"last_log_line\":\"(ApiServer_2 pid=929810) INFO:     Application startup complete.\",\"log_quiet_normal\":false,\"gpu_mem_total_mib\":196608,\"gpu_mem_supported\":true}}",
+   "wire_pydantic_json": "{\"model_id\":\"qwen-dp3-026\",\"backend\":\"vllm\",\"layout\":null,\"elapsed_s\":31.234567,\"state\":\"stalled\",\"stalled_for_s\":10.234566999999998,\"give_up_at\":\"2026-12-08T10:00:33Z\",\"reason\":\"no progress for 0 min\",\"hint\":null,\"usual_total_s\":14.5,\"ready_eta\":\"2026-12-08T10:00:31.234567Z\",\"current_step\":\"Start engine\",\"steps\":[{\"key\":\"START\",\"label\":\"Start engine\",\"status\":\"done\",\"duration_s\":1.54,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"WEIGHTS\",\"label\":\"Load weights\",\"status\":\"done\",\"duration_s\":3.99,\"elapsed_s\":null,\"count\":66,\"total\":66,\"usual_s\":2.0,\"detail\":null},{\"key\":\"COMPILE\",\"label\":\"Compile kernels\",\"status\":\"done\",\"duration_s\":0.39000000000000057,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.5,\"detail\":null},{\"key\":\"KV\",\"label\":\"Size KV cache\",\"status\":\"done\",\"duration_s\":0.2999999999999998,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"TUNE\",\"label\":\"Tune kernels\",\"status\":\"skipped\",\"duration_s\":0.41999999999999993,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null},{\"key\":\"GRAPHS\",\"label\":\"Capture CUDA graphs\",\"status\":\"done\",\"duration_s\":0.6399999999999997,\"elapsed_s\":null,\"count\":10,\"total\":10,\"usual_s\":1.0,\"detail\":null},{\"key\":\"WARMUP\",\"label\":\"Warm-up request\",\"status\":\"done\",\"duration_s\":11.0,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null}],\"vitals\":{\"series\":[{\"t_s\":5.0,\"cpu_cores\":null,\"gpu_mem_mib\":2048},{\"t_s\":10.0,\"cpu_cores\":9.75,\"gpu_mem_mib\":98304},{\"t_s\":15.0,\"cpu_cores\":7.95,\"gpu_mem_mib\":151552},{\"t_s\":20.0,\"cpu_cores\":7.9,\"gpu_mem_mib\":151552},{\"t_s\":25.0,\"cpu_cores\":null,\"gpu_mem_mib\":null},{\"t_s\":30.0,\"cpu_cores\":null,\"gpu_mem_mib\":151600}],\"last_log_age_s\":21.974567,\"last_log_line\":\"(ApiServer_2 pid=929810) INFO:     Application startup complete.\",\"log_quiet_normal\":false,\"gpu_mem_total_mib\":196608,\"gpu_mem_supported\":true}}"
+  },
+  "state": {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": [
+     10,
+     10
+    ],
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     66,
+     66
+    ]
+   },
+   "dp_size": 3,
+   "is_done": true,
+   "last_log_at": 9.26,
+   "last_log_line": "(ApiServer_2 pid=929810) INFO:     Application startup complete.",
+   "last_progress_at": {
+    "with_cpu": 21.0,
+    "without_cpu": 21.0
+   },
+   "step_durations": {
+    "COMPILE": 0.39000000000000057,
+    "GRAPHS": 0.6399999999999997,
+    "KV": 0.2999999999999998,
+    "START": 1.54,
+    "TUNE": 0.41999999999999993,
+    "WARMUP": 11.0,
+    "WEIGHTS": 3.99
+   },
+   "steps": {
+    "COMPILE": {
+     "done": true,
+     "ended_at": 6.5600000000000005,
+     "started": true,
+     "started_at": 6.17
+    },
+    "GRAPHS": {
+     "done": true,
+     "ended_at": 7.72,
+     "started": true,
+     "started_at": 7.08
+    },
+    "KV": {
+     "done": true,
+     "ended_at": 6.66,
+     "started": true,
+     "started_at": 6.36
+    },
+    "START": {
+     "done": true,
+     "ended_at": 1.54,
+     "started": true,
+     "started_at": 0.0
+    },
+    "TUNE": {
+     "done": true,
+     "ended_at": 7.08,
+     "started": false,
+     "started_at": 6.66
+    },
+    "WARMUP": {
+     "done": true,
+     "ended_at": 21.0,
+     "started": false,
+     "started_at": 10.0
+    },
+    "WEIGHTS": {
+     "done": true,
+     "ended_at": 5.53,
+     "started": true,
+     "started_at": 1.54
+    }
+   },
+   "tune_detail": null
+  },
+  "verdict": {
+   "fatal": false,
+   "give_up_at_s": 33.0,
+   "hint": null,
+   "reason": "no progress for 0 min",
+   "stalled_for_s": 10.234566999999998,
+   "state": "stalled"
+  }
+ },
+ "init": {
+  "backend": "vllm",
+  "dp_size": null,
+  "generation": 7,
+  "gpu_mem_supported": true,
+  "gpu_mem_total_mib": 196608,
+  "model_id": "qwen-dp3-026",
+  "started_at": 0.0,
+  "started_wall": {
+   "iso": "2026-12-08T10:00:00+00:00",
+   "unix": 1796724000.0
+  }
+ },
+ "line_count": 927,
+ "line_dt_s": 0.01,
+ "log": "vllm-0.26.0-dp3-tp2-fp8.log",
+ "policy": {
+  "give_up_s": 12.0,
+  "max_s": 3600.0,
+  "warn_s": 3.0
+ },
+ "schedule": [
+  {
+   "at": 5.0,
+   "kind": "tick",
+   "lines_fed_before": 500,
+   "now_wall": {
+    "iso": "2026-12-08T10:00:05+00:00",
+    "unix": 1796724005.0
+   },
+   "snapshot": {
+    "raw": {
+     "backend": "vllm",
+     "current_step": "Load weights",
+     "elapsed_s": 5.0,
+     "give_up_at": "2026-12-08T10:00:16.990000+00:00",
+     "hint": null,
+     "layout": null,
+     "model_id": "qwen-dp3-026",
+     "ready_eta": "2026-12-08T10:00:14.500000+00:00",
+     "reason": null,
+     "stalled_for_s": 0.009999999999999787,
+     "state": "progressing",
+     "steps": [
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 1.54,
+       "elapsed_s": null,
+       "key": "START",
+       "label": "Start engine",
+       "status": "done",
+       "total": null,
+       "usual_s": 0.5
+      },
+      {
+       "count": 57,
+       "detail": null,
+       "duration_s": null,
+       "elapsed_s": 3.46,
+       "key": "WEIGHTS",
+       "label": "Load weights",
+       "status": "running",
+       "total": 66,
+       "usual_s": 2.0
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": null,
+       "elapsed_s": null,
+       "key": "COMPILE",
+       "label": "Compile kernels",
+       "status": "pending",
+       "total": null,
+       "usual_s": 1.5
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": null,
+       "elapsed_s": null,
+       "key": "KV",
+       "label": "Size KV cache",
+       "status": "pending",
+       "total": null,
+       "usual_s": 0.5
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": null,
+       "elapsed_s": null,
+       "key": "TUNE",
+       "label": "Tune kernels",
+       "status": "pending",
+       "total": null,
+       "usual_s": 1.0
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": null,
+       "elapsed_s": null,
+       "key": "GRAPHS",
+       "label": "Capture CUDA graphs",
+       "status": "pending",
+       "total": null,
+       "usual_s": 1.0
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": null,
+       "elapsed_s": null,
+       "key": "WARMUP",
+       "label": "Warm-up request",
+       "status": "pending",
+       "total": null,
+       "usual_s": 1.0
+      }
+     ],
+     "usual_total_s": 14.5,
+     "vitals": {
+      "gpu_mem_supported": true,
+      "gpu_mem_total_mib": 196608,
+      "last_log_age_s": 0.009999999999999787,
+      "last_log_line": "(Worker_TP0 pid=931964) ",
+      "log_quiet_normal": false,
+      "series": [
+       {
+        "cpu_cores": null,
+        "gpu_mem_mib": 2048,
+        "t_s": 5.0
+       }
+      ]
+     }
+    },
+    "wire_http": "{\"model_id\":\"qwen-dp3-026\",\"backend\":\"vllm\",\"layout\":null,\"elapsed_s\":5.0,\"state\":\"progressing\",\"stalled_for_s\":0.009999999999999787,\"give_up_at\":\"2026-12-08T10:00:16.990000Z\",\"reason\":null,\"hint\":null,\"usual_total_s\":14.5,\"ready_eta\":\"2026-12-08T10:00:14.500000Z\",\"current_step\":\"Load weights\",\"steps\":[{\"key\":\"START\",\"label\":\"Start engine\",\"status\":\"done\",\"duration_s\":1.54,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"WEIGHTS\",\"label\":\"Load weights\",\"status\":\"running\",\"duration_s\":null,\"elapsed_s\":3.46,\"count\":57,\"total\":66,\"usual_s\":2.0,\"detail\":null},{\"key\":\"COMPILE\",\"label\":\"Compile kernels\",\"status\":\"pending\",\"duration_s\":null,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.5,\"detail\":null},{\"key\":\"KV\",\"label\":\"Size KV cache\",\"status\":\"pending\",\"duration_s\":null,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"TUNE\",\"label\":\"Tune kernels\",\"status\":\"pending\",\"duration_s\":null,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null},{\"key\":\"GRAPHS\",\"label\":\"Capture CUDA graphs\",\"status\":\"pending\",\"duration_s\":null,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null},{\"key\":\"WARMUP\",\"label\":\"Warm-up request\",\"status\":\"pending\",\"duration_s\":null,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null}],\"vitals\":{\"series\":[{\"t_s\":5.0,\"cpu_cores\":null,\"gpu_mem_mib\":2048}],\"last_log_age_s\":0.009999999999999787,\"last_log_line\":\"(Worker_TP0 pid=931964) \",\"log_quiet_normal\":false,\"gpu_mem_total_mib\":196608,\"gpu_mem_supported\":true}}",
+    "wire_pydantic_json": "{\"model_id\":\"qwen-dp3-026\",\"backend\":\"vllm\",\"layout\":null,\"elapsed_s\":5.0,\"state\":\"progressing\",\"stalled_for_s\":0.009999999999999787,\"give_up_at\":\"2026-12-08T10:00:16.990000Z\",\"reason\":null,\"hint\":null,\"usual_total_s\":14.5,\"ready_eta\":\"2026-12-08T10:00:14.500000Z\",\"current_step\":\"Load weights\",\"steps\":[{\"key\":\"START\",\"label\":\"Start engine\",\"status\":\"done\",\"duration_s\":1.54,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"WEIGHTS\",\"label\":\"Load weights\",\"status\":\"running\",\"duration_s\":null,\"elapsed_s\":3.46,\"count\":57,\"total\":66,\"usual_s\":2.0,\"detail\":null},{\"key\":\"COMPILE\",\"label\":\"Compile kernels\",\"status\":\"pending\",\"duration_s\":null,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.5,\"detail\":null},{\"key\":\"KV\",\"label\":\"Size KV cache\",\"status\":\"pending\",\"duration_s\":null,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"TUNE\",\"label\":\"Tune kernels\",\"status\":\"pending\",\"duration_s\":null,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null},{\"key\":\"GRAPHS\",\"label\":\"Capture CUDA graphs\",\"status\":\"pending\",\"duration_s\":null,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null},{\"key\":\"WARMUP\",\"label\":\"Warm-up request\",\"status\":\"pending\",\"duration_s\":null,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null}],\"vitals\":{\"series\":[{\"t_s\":5.0,\"cpu_cores\":null,\"gpu_mem_mib\":2048}],\"last_log_age_s\":0.009999999999999787,\"last_log_line\":\"(Worker_TP0 pid=931964) \",\"log_quiet_normal\":false,\"gpu_mem_total_mib\":196608,\"gpu_mem_supported\":true}}"
+   },
+   "state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": [
+      57,
+      66
+     ]
+    },
+    "dp_size": 3,
+    "is_done": false,
+    "last_log_at": 4.99,
+    "last_log_line": "(Worker_TP0 pid=931964) ",
+    "last_progress_at": {
+     "with_cpu": 4.99,
+     "without_cpu": 4.99
+    },
+    "step_durations": {
+     "START": 1.54
+    },
+    "steps": {
+     "COMPILE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "GRAPHS": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "KV": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "START": {
+      "done": true,
+      "ended_at": 1.54,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": false,
+      "ended_at": null,
+      "started": true,
+      "started_at": 1.54
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 16.990000000000002,
+    "hint": null,
+    "reason": null,
+    "stalled_for_s": 0.009999999999999787,
+    "state": "progressing"
+   },
+   "vitals_added": {
+    "at": 5.0,
+    "cpu_seconds": 12.5,
+    "gpu_mem_mib": 2048,
+    "read_bytes": 3221225472
+   }
+  },
+  {
+   "at": 10.0,
+   "kind": "tick",
+   "lines_fed_before": 927,
+   "now_wall": {
+    "iso": "2026-12-08T10:00:10+00:00",
+    "unix": 1796724010.0
+   },
+   "snapshot": {
+    "raw": {
+     "backend": "vllm",
+     "current_step": "Start engine",
+     "elapsed_s": 10.0,
+     "give_up_at": "2026-12-08T10:00:22+00:00",
+     "hint": null,
+     "layout": null,
+     "model_id": "qwen-dp3-026",
+     "ready_eta": "2026-12-08T10:00:14.500000+00:00",
+     "reason": null,
+     "stalled_for_s": 0.0,
+     "state": "progressing",
+     "steps": [
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 1.54,
+       "elapsed_s": null,
+       "key": "START",
+       "label": "Start engine",
+       "status": "done",
+       "total": null,
+       "usual_s": 0.5
+      },
+      {
+       "count": 66,
+       "detail": null,
+       "duration_s": 3.99,
+       "elapsed_s": null,
+       "key": "WEIGHTS",
+       "label": "Load weights",
+       "status": "done",
+       "total": 66,
+       "usual_s": 2.0
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 0.39000000000000057,
+       "elapsed_s": null,
+       "key": "COMPILE",
+       "label": "Compile kernels",
+       "status": "done",
+       "total": null,
+       "usual_s": 1.5
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 0.2999999999999998,
+       "elapsed_s": null,
+       "key": "KV",
+       "label": "Size KV cache",
+       "status": "done",
+       "total": null,
+       "usual_s": 0.5
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 0.41999999999999993,
+       "elapsed_s": null,
+       "key": "TUNE",
+       "label": "Tune kernels",
+       "status": "skipped",
+       "total": null,
+       "usual_s": 1.0
+      },
+      {
+       "count": 10,
+       "detail": null,
+       "duration_s": 0.6399999999999997,
+       "elapsed_s": null,
+       "key": "GRAPHS",
+       "label": "Capture CUDA graphs",
+       "status": "done",
+       "total": 10,
+       "usual_s": 1.0
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": null,
+       "elapsed_s": null,
+       "key": "WARMUP",
+       "label": "Warm-up request",
+       "status": "running",
+       "total": null,
+       "usual_s": 1.0
+      }
+     ],
+     "usual_total_s": 14.5,
+     "vitals": {
+      "gpu_mem_supported": true,
+      "gpu_mem_total_mib": 196608,
+      "last_log_age_s": 0.7400000000000002,
+      "last_log_line": "(ApiServer_2 pid=929810) INFO:     Application startup complete.",
+      "log_quiet_normal": false,
+      "series": [
+       {
+        "cpu_cores": null,
+        "gpu_mem_mib": 2048,
+        "t_s": 5.0
+       },
+       {
+        "cpu_cores": 9.75,
+        "gpu_mem_mib": 98304,
+        "t_s": 10.0
+       }
+      ]
+     }
+    },
+    "wire_http": "{\"model_id\":\"qwen-dp3-026\",\"backend\":\"vllm\",\"layout\":null,\"elapsed_s\":10.0,\"state\":\"progressing\",\"stalled_for_s\":0.0,\"give_up_at\":\"2026-12-08T10:00:22Z\",\"reason\":null,\"hint\":null,\"usual_total_s\":14.5,\"ready_eta\":\"2026-12-08T10:00:14.500000Z\",\"current_step\":\"Start engine\",\"steps\":[{\"key\":\"START\",\"label\":\"Start engine\",\"status\":\"done\",\"duration_s\":1.54,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"WEIGHTS\",\"label\":\"Load weights\",\"status\":\"done\",\"duration_s\":3.99,\"elapsed_s\":null,\"count\":66,\"total\":66,\"usual_s\":2.0,\"detail\":null},{\"key\":\"COMPILE\",\"label\":\"Compile kernels\",\"status\":\"done\",\"duration_s\":0.39000000000000057,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.5,\"detail\":null},{\"key\":\"KV\",\"label\":\"Size KV cache\",\"status\":\"done\",\"duration_s\":0.2999999999999998,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"TUNE\",\"label\":\"Tune kernels\",\"status\":\"skipped\",\"duration_s\":0.41999999999999993,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null},{\"key\":\"GRAPHS\",\"label\":\"Capture CUDA graphs\",\"status\":\"done\",\"duration_s\":0.6399999999999997,\"elapsed_s\":null,\"count\":10,\"total\":10,\"usual_s\":1.0,\"detail\":null},{\"key\":\"WARMUP\",\"label\":\"Warm-up request\",\"status\":\"running\",\"duration_s\":null,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null}],\"vitals\":{\"series\":[{\"t_s\":5.0,\"cpu_cores\":null,\"gpu_mem_mib\":2048},{\"t_s\":10.0,\"cpu_cores\":9.75,\"gpu_mem_mib\":98304}],\"last_log_age_s\":0.7400000000000002,\"last_log_line\":\"(ApiServer_2 pid=929810) INFO:     Application startup complete.\",\"log_quiet_normal\":false,\"gpu_mem_total_mib\":196608,\"gpu_mem_supported\":true}}",
+    "wire_pydantic_json": "{\"model_id\":\"qwen-dp3-026\",\"backend\":\"vllm\",\"layout\":null,\"elapsed_s\":10.0,\"state\":\"progressing\",\"stalled_for_s\":0.0,\"give_up_at\":\"2026-12-08T10:00:22Z\",\"reason\":null,\"hint\":null,\"usual_total_s\":14.5,\"ready_eta\":\"2026-12-08T10:00:14.500000Z\",\"current_step\":\"Start engine\",\"steps\":[{\"key\":\"START\",\"label\":\"Start engine\",\"status\":\"done\",\"duration_s\":1.54,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"WEIGHTS\",\"label\":\"Load weights\",\"status\":\"done\",\"duration_s\":3.99,\"elapsed_s\":null,\"count\":66,\"total\":66,\"usual_s\":2.0,\"detail\":null},{\"key\":\"COMPILE\",\"label\":\"Compile kernels\",\"status\":\"done\",\"duration_s\":0.39000000000000057,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.5,\"detail\":null},{\"key\":\"KV\",\"label\":\"Size KV cache\",\"status\":\"done\",\"duration_s\":0.2999999999999998,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"TUNE\",\"label\":\"Tune kernels\",\"status\":\"skipped\",\"duration_s\":0.41999999999999993,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null},{\"key\":\"GRAPHS\",\"label\":\"Capture CUDA graphs\",\"status\":\"done\",\"duration_s\":0.6399999999999997,\"elapsed_s\":null,\"count\":10,\"total\":10,\"usual_s\":1.0,\"detail\":null},{\"key\":\"WARMUP\",\"label\":\"Warm-up request\",\"status\":\"running\",\"duration_s\":null,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null}],\"vitals\":{\"series\":[{\"t_s\":5.0,\"cpu_cores\":null,\"gpu_mem_mib\":2048},{\"t_s\":10.0,\"cpu_cores\":9.75,\"gpu_mem_mib\":98304}],\"last_log_age_s\":0.7400000000000002,\"last_log_line\":\"(ApiServer_2 pid=929810) INFO:     Application startup complete.\",\"log_quiet_normal\":false,\"gpu_mem_total_mib\":196608,\"gpu_mem_supported\":true}}"
+   },
+   "state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": [
+      10,
+      10
+     ],
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": [
+      66,
+      66
+     ]
+    },
+    "dp_size": 3,
+    "is_done": false,
+    "last_log_at": 9.26,
+    "last_log_line": "(ApiServer_2 pid=929810) INFO:     Application startup complete.",
+    "last_progress_at": {
+     "with_cpu": 10.0,
+     "without_cpu": 10.0
+    },
+    "step_durations": {
+     "COMPILE": 0.39000000000000057,
+     "GRAPHS": 0.6399999999999997,
+     "KV": 0.2999999999999998,
+     "START": 1.54,
+     "TUNE": 0.41999999999999993,
+     "WEIGHTS": 3.99
+    },
+    "steps": {
+     "COMPILE": {
+      "done": true,
+      "ended_at": 6.5600000000000005,
+      "started": true,
+      "started_at": 6.17
+     },
+     "GRAPHS": {
+      "done": true,
+      "ended_at": 7.72,
+      "started": true,
+      "started_at": 7.08
+     },
+     "KV": {
+      "done": true,
+      "ended_at": 6.66,
+      "started": true,
+      "started_at": 6.36
+     },
+     "START": {
+      "done": true,
+      "ended_at": 1.54,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": true,
+      "ended_at": 7.08,
+      "started": false,
+      "started_at": 6.66
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": null
+     },
+     "WEIGHTS": {
+      "done": true,
+      "ended_at": 5.53,
+      "started": true,
+      "started_at": 1.54
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 22.0,
+    "hint": null,
+    "reason": null,
+    "stalled_for_s": 0.0,
+    "state": "progressing"
+   },
+   "vitals_added": {
+    "at": 10.0,
+    "cpu_seconds": 61.25,
+    "gpu_mem_mib": 98304,
+    "read_bytes": 44023414784
+   }
+  },
+  {
+   "at": 10.0,
+   "is_done": false,
+   "kind": "warmup",
+   "lines_fed_before": 927
+  },
+  {
+   "at": 15.0,
+   "kind": "tick",
+   "lines_fed_before": 927,
+   "now_wall": {
+    "iso": "2026-12-08T10:00:15+00:00",
+    "unix": 1796724015.0
+   },
+   "snapshot": {
+    "raw": {
+     "backend": "vllm",
+     "current_step": "Warm-up request",
+     "elapsed_s": 15.0,
+     "give_up_at": "2026-12-08T10:00:27+00:00",
+     "hint": null,
+     "layout": null,
+     "model_id": "qwen-dp3-026",
+     "ready_eta": "2026-12-08T10:00:15+00:00",
+     "reason": null,
+     "stalled_for_s": 0.0,
+     "state": "progressing",
+     "steps": [
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 1.54,
+       "elapsed_s": null,
+       "key": "START",
+       "label": "Start engine",
+       "status": "done",
+       "total": null,
+       "usual_s": 0.5
+      },
+      {
+       "count": 66,
+       "detail": null,
+       "duration_s": 3.99,
+       "elapsed_s": null,
+       "key": "WEIGHTS",
+       "label": "Load weights",
+       "status": "done",
+       "total": 66,
+       "usual_s": 2.0
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 0.39000000000000057,
+       "elapsed_s": null,
+       "key": "COMPILE",
+       "label": "Compile kernels",
+       "status": "done",
+       "total": null,
+       "usual_s": 1.5
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 0.2999999999999998,
+       "elapsed_s": null,
+       "key": "KV",
+       "label": "Size KV cache",
+       "status": "done",
+       "total": null,
+       "usual_s": 0.5
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 0.41999999999999993,
+       "elapsed_s": null,
+       "key": "TUNE",
+       "label": "Tune kernels",
+       "status": "skipped",
+       "total": null,
+       "usual_s": 1.0
+      },
+      {
+       "count": 10,
+       "detail": null,
+       "duration_s": 0.6399999999999997,
+       "elapsed_s": null,
+       "key": "GRAPHS",
+       "label": "Capture CUDA graphs",
+       "status": "done",
+       "total": 10,
+       "usual_s": 1.0
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": null,
+       "elapsed_s": 5.0,
+       "key": "WARMUP",
+       "label": "Warm-up request",
+       "status": "running",
+       "total": null,
+       "usual_s": 1.0
+      }
+     ],
+     "usual_total_s": 14.5,
+     "vitals": {
+      "gpu_mem_supported": true,
+      "gpu_mem_total_mib": 196608,
+      "last_log_age_s": 5.74,
+      "last_log_line": "(ApiServer_2 pid=929810) INFO:     Application startup complete.",
+      "log_quiet_normal": false,
+      "series": [
+       {
+        "cpu_cores": null,
+        "gpu_mem_mib": 2048,
+        "t_s": 5.0
+       },
+       {
+        "cpu_cores": 9.75,
+        "gpu_mem_mib": 98304,
+        "t_s": 10.0
+       },
+       {
+        "cpu_cores": 7.95,
+        "gpu_mem_mib": 151552,
+        "t_s": 15.0
+       }
+      ]
+     }
+    },
+    "wire_http": "{\"model_id\":\"qwen-dp3-026\",\"backend\":\"vllm\",\"layout\":null,\"elapsed_s\":15.0,\"state\":\"progressing\",\"stalled_for_s\":0.0,\"give_up_at\":\"2026-12-08T10:00:27Z\",\"reason\":null,\"hint\":null,\"usual_total_s\":14.5,\"ready_eta\":\"2026-12-08T10:00:15Z\",\"current_step\":\"Warm-up request\",\"steps\":[{\"key\":\"START\",\"label\":\"Start engine\",\"status\":\"done\",\"duration_s\":1.54,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"WEIGHTS\",\"label\":\"Load weights\",\"status\":\"done\",\"duration_s\":3.99,\"elapsed_s\":null,\"count\":66,\"total\":66,\"usual_s\":2.0,\"detail\":null},{\"key\":\"COMPILE\",\"label\":\"Compile kernels\",\"status\":\"done\",\"duration_s\":0.39000000000000057,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.5,\"detail\":null},{\"key\":\"KV\",\"label\":\"Size KV cache\",\"status\":\"done\",\"duration_s\":0.2999999999999998,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"TUNE\",\"label\":\"Tune kernels\",\"status\":\"skipped\",\"duration_s\":0.41999999999999993,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null},{\"key\":\"GRAPHS\",\"label\":\"Capture CUDA graphs\",\"status\":\"done\",\"duration_s\":0.6399999999999997,\"elapsed_s\":null,\"count\":10,\"total\":10,\"usual_s\":1.0,\"detail\":null},{\"key\":\"WARMUP\",\"label\":\"Warm-up request\",\"status\":\"running\",\"duration_s\":null,\"elapsed_s\":5.0,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null}],\"vitals\":{\"series\":[{\"t_s\":5.0,\"cpu_cores\":null,\"gpu_mem_mib\":2048},{\"t_s\":10.0,\"cpu_cores\":9.75,\"gpu_mem_mib\":98304},{\"t_s\":15.0,\"cpu_cores\":7.95,\"gpu_mem_mib\":151552}],\"last_log_age_s\":5.74,\"last_log_line\":\"(ApiServer_2 pid=929810) INFO:     Application startup complete.\",\"log_quiet_normal\":false,\"gpu_mem_total_mib\":196608,\"gpu_mem_supported\":true}}",
+    "wire_pydantic_json": "{\"model_id\":\"qwen-dp3-026\",\"backend\":\"vllm\",\"layout\":null,\"elapsed_s\":15.0,\"state\":\"progressing\",\"stalled_for_s\":0.0,\"give_up_at\":\"2026-12-08T10:00:27Z\",\"reason\":null,\"hint\":null,\"usual_total_s\":14.5,\"ready_eta\":\"2026-12-08T10:00:15Z\",\"current_step\":\"Warm-up request\",\"steps\":[{\"key\":\"START\",\"label\":\"Start engine\",\"status\":\"done\",\"duration_s\":1.54,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"WEIGHTS\",\"label\":\"Load weights\",\"status\":\"done\",\"duration_s\":3.99,\"elapsed_s\":null,\"count\":66,\"total\":66,\"usual_s\":2.0,\"detail\":null},{\"key\":\"COMPILE\",\"label\":\"Compile kernels\",\"status\":\"done\",\"duration_s\":0.39000000000000057,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.5,\"detail\":null},{\"key\":\"KV\",\"label\":\"Size KV cache\",\"status\":\"done\",\"duration_s\":0.2999999999999998,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"TUNE\",\"label\":\"Tune kernels\",\"status\":\"skipped\",\"duration_s\":0.41999999999999993,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null},{\"key\":\"GRAPHS\",\"label\":\"Capture CUDA graphs\",\"status\":\"done\",\"duration_s\":0.6399999999999997,\"elapsed_s\":null,\"count\":10,\"total\":10,\"usual_s\":1.0,\"detail\":null},{\"key\":\"WARMUP\",\"label\":\"Warm-up request\",\"status\":\"running\",\"duration_s\":null,\"elapsed_s\":5.0,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null}],\"vitals\":{\"series\":[{\"t_s\":5.0,\"cpu_cores\":null,\"gpu_mem_mib\":2048},{\"t_s\":10.0,\"cpu_cores\":9.75,\"gpu_mem_mib\":98304},{\"t_s\":15.0,\"cpu_cores\":7.95,\"gpu_mem_mib\":151552}],\"last_log_age_s\":5.74,\"last_log_line\":\"(ApiServer_2 pid=929810) INFO:     Application startup complete.\",\"log_quiet_normal\":false,\"gpu_mem_total_mib\":196608,\"gpu_mem_supported\":true}}"
+   },
+   "state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": [
+      10,
+      10
+     ],
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": [
+      66,
+      66
+     ]
+    },
+    "dp_size": 3,
+    "is_done": false,
+    "last_log_at": 9.26,
+    "last_log_line": "(ApiServer_2 pid=929810) INFO:     Application startup complete.",
+    "last_progress_at": {
+     "with_cpu": 15.0,
+     "without_cpu": 15.0
+    },
+    "step_durations": {
+     "COMPILE": 0.39000000000000057,
+     "GRAPHS": 0.6399999999999997,
+     "KV": 0.2999999999999998,
+     "START": 1.54,
+     "TUNE": 0.41999999999999993,
+     "WEIGHTS": 3.99
+    },
+    "steps": {
+     "COMPILE": {
+      "done": true,
+      "ended_at": 6.5600000000000005,
+      "started": true,
+      "started_at": 6.17
+     },
+     "GRAPHS": {
+      "done": true,
+      "ended_at": 7.72,
+      "started": true,
+      "started_at": 7.08
+     },
+     "KV": {
+      "done": true,
+      "ended_at": 6.66,
+      "started": true,
+      "started_at": 6.36
+     },
+     "START": {
+      "done": true,
+      "ended_at": 1.54,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": true,
+      "ended_at": 7.08,
+      "started": false,
+      "started_at": 6.66
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": 10.0
+     },
+     "WEIGHTS": {
+      "done": true,
+      "ended_at": 5.53,
+      "started": true,
+      "started_at": 1.54
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 27.0,
+    "hint": null,
+    "reason": null,
+    "stalled_for_s": 0.0,
+    "state": "progressing"
+   },
+   "vitals_added": {
+    "at": 15.0,
+    "cpu_seconds": 101.0,
+    "gpu_mem_mib": 151552,
+    "read_bytes": 44023414784
+   }
+  },
+  {
+   "at": 20.0,
+   "kind": "tick",
+   "lines_fed_before": 927,
+   "now_wall": {
+    "iso": "2026-12-08T10:00:20+00:00",
+    "unix": 1796724020.0
+   },
+   "snapshot": {
+    "raw": {
+     "backend": "vllm",
+     "current_step": "Warm-up request",
+     "elapsed_s": 20.0,
+     "give_up_at": "2026-12-08T10:00:32+00:00",
+     "hint": "CPU busy but nothing else moving",
+     "layout": null,
+     "model_id": "qwen-dp3-026",
+     "ready_eta": "2026-12-08T10:00:20+00:00",
+     "reason": "no progress for 0 min",
+     "stalled_for_s": 5.0,
+     "state": "stalled",
+     "steps": [
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 1.54,
+       "elapsed_s": null,
+       "key": "START",
+       "label": "Start engine",
+       "status": "done",
+       "total": null,
+       "usual_s": 0.5
+      },
+      {
+       "count": 66,
+       "detail": null,
+       "duration_s": 3.99,
+       "elapsed_s": null,
+       "key": "WEIGHTS",
+       "label": "Load weights",
+       "status": "done",
+       "total": 66,
+       "usual_s": 2.0
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 0.39000000000000057,
+       "elapsed_s": null,
+       "key": "COMPILE",
+       "label": "Compile kernels",
+       "status": "done",
+       "total": null,
+       "usual_s": 1.5
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 0.2999999999999998,
+       "elapsed_s": null,
+       "key": "KV",
+       "label": "Size KV cache",
+       "status": "done",
+       "total": null,
+       "usual_s": 0.5
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 0.41999999999999993,
+       "elapsed_s": null,
+       "key": "TUNE",
+       "label": "Tune kernels",
+       "status": "skipped",
+       "total": null,
+       "usual_s": 1.0
+      },
+      {
+       "count": 10,
+       "detail": null,
+       "duration_s": 0.6399999999999997,
+       "elapsed_s": null,
+       "key": "GRAPHS",
+       "label": "Capture CUDA graphs",
+       "status": "done",
+       "total": 10,
+       "usual_s": 1.0
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": null,
+       "elapsed_s": 10.0,
+       "key": "WARMUP",
+       "label": "Warm-up request",
+       "status": "stalled",
+       "total": null,
+       "usual_s": 1.0
+      }
+     ],
+     "usual_total_s": 14.5,
+     "vitals": {
+      "gpu_mem_supported": true,
+      "gpu_mem_total_mib": 196608,
+      "last_log_age_s": 10.74,
+      "last_log_line": "(ApiServer_2 pid=929810) INFO:     Application startup complete.",
+      "log_quiet_normal": false,
+      "series": [
+       {
+        "cpu_cores": null,
+        "gpu_mem_mib": 2048,
+        "t_s": 5.0
+       },
+       {
+        "cpu_cores": 9.75,
+        "gpu_mem_mib": 98304,
+        "t_s": 10.0
+       },
+       {
+        "cpu_cores": 7.95,
+        "gpu_mem_mib": 151552,
+        "t_s": 15.0
+       },
+       {
+        "cpu_cores": 7.9,
+        "gpu_mem_mib": 151552,
+        "t_s": 20.0
+       }
+      ]
+     }
+    },
+    "wire_http": "{\"model_id\":\"qwen-dp3-026\",\"backend\":\"vllm\",\"layout\":null,\"elapsed_s\":20.0,\"state\":\"stalled\",\"stalled_for_s\":5.0,\"give_up_at\":\"2026-12-08T10:00:32Z\",\"reason\":\"no progress for 0 min\",\"hint\":\"CPU busy but nothing else moving\",\"usual_total_s\":14.5,\"ready_eta\":\"2026-12-08T10:00:20Z\",\"current_step\":\"Warm-up request\",\"steps\":[{\"key\":\"START\",\"label\":\"Start engine\",\"status\":\"done\",\"duration_s\":1.54,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"WEIGHTS\",\"label\":\"Load weights\",\"status\":\"done\",\"duration_s\":3.99,\"elapsed_s\":null,\"count\":66,\"total\":66,\"usual_s\":2.0,\"detail\":null},{\"key\":\"COMPILE\",\"label\":\"Compile kernels\",\"status\":\"done\",\"duration_s\":0.39000000000000057,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.5,\"detail\":null},{\"key\":\"KV\",\"label\":\"Size KV cache\",\"status\":\"done\",\"duration_s\":0.2999999999999998,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"TUNE\",\"label\":\"Tune kernels\",\"status\":\"skipped\",\"duration_s\":0.41999999999999993,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null},{\"key\":\"GRAPHS\",\"label\":\"Capture CUDA graphs\",\"status\":\"done\",\"duration_s\":0.6399999999999997,\"elapsed_s\":null,\"count\":10,\"total\":10,\"usual_s\":1.0,\"detail\":null},{\"key\":\"WARMUP\",\"label\":\"Warm-up request\",\"status\":\"stalled\",\"duration_s\":null,\"elapsed_s\":10.0,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null}],\"vitals\":{\"series\":[{\"t_s\":5.0,\"cpu_cores\":null,\"gpu_mem_mib\":2048},{\"t_s\":10.0,\"cpu_cores\":9.75,\"gpu_mem_mib\":98304},{\"t_s\":15.0,\"cpu_cores\":7.95,\"gpu_mem_mib\":151552},{\"t_s\":20.0,\"cpu_cores\":7.9,\"gpu_mem_mib\":151552}],\"last_log_age_s\":10.74,\"last_log_line\":\"(ApiServer_2 pid=929810) INFO:     Application startup complete.\",\"log_quiet_normal\":false,\"gpu_mem_total_mib\":196608,\"gpu_mem_supported\":true}}",
+    "wire_pydantic_json": "{\"model_id\":\"qwen-dp3-026\",\"backend\":\"vllm\",\"layout\":null,\"elapsed_s\":20.0,\"state\":\"stalled\",\"stalled_for_s\":5.0,\"give_up_at\":\"2026-12-08T10:00:32Z\",\"reason\":\"no progress for 0 min\",\"hint\":\"CPU busy but nothing else moving\",\"usual_total_s\":14.5,\"ready_eta\":\"2026-12-08T10:00:20Z\",\"current_step\":\"Warm-up request\",\"steps\":[{\"key\":\"START\",\"label\":\"Start engine\",\"status\":\"done\",\"duration_s\":1.54,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"WEIGHTS\",\"label\":\"Load weights\",\"status\":\"done\",\"duration_s\":3.99,\"elapsed_s\":null,\"count\":66,\"total\":66,\"usual_s\":2.0,\"detail\":null},{\"key\":\"COMPILE\",\"label\":\"Compile kernels\",\"status\":\"done\",\"duration_s\":0.39000000000000057,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.5,\"detail\":null},{\"key\":\"KV\",\"label\":\"Size KV cache\",\"status\":\"done\",\"duration_s\":0.2999999999999998,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"TUNE\",\"label\":\"Tune kernels\",\"status\":\"skipped\",\"duration_s\":0.41999999999999993,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null},{\"key\":\"GRAPHS\",\"label\":\"Capture CUDA graphs\",\"status\":\"done\",\"duration_s\":0.6399999999999997,\"elapsed_s\":null,\"count\":10,\"total\":10,\"usual_s\":1.0,\"detail\":null},{\"key\":\"WARMUP\",\"label\":\"Warm-up request\",\"status\":\"stalled\",\"duration_s\":null,\"elapsed_s\":10.0,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null}],\"vitals\":{\"series\":[{\"t_s\":5.0,\"cpu_cores\":null,\"gpu_mem_mib\":2048},{\"t_s\":10.0,\"cpu_cores\":9.75,\"gpu_mem_mib\":98304},{\"t_s\":15.0,\"cpu_cores\":7.95,\"gpu_mem_mib\":151552},{\"t_s\":20.0,\"cpu_cores\":7.9,\"gpu_mem_mib\":151552}],\"last_log_age_s\":10.74,\"last_log_line\":\"(ApiServer_2 pid=929810) INFO:     Application startup complete.\",\"log_quiet_normal\":false,\"gpu_mem_total_mib\":196608,\"gpu_mem_supported\":true}}"
+   },
+   "state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": [
+      10,
+      10
+     ],
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": [
+      66,
+      66
+     ]
+    },
+    "dp_size": 3,
+    "is_done": false,
+    "last_log_at": 9.26,
+    "last_log_line": "(ApiServer_2 pid=929810) INFO:     Application startup complete.",
+    "last_progress_at": {
+     "with_cpu": 20.0,
+     "without_cpu": 15.0
+    },
+    "step_durations": {
+     "COMPILE": 0.39000000000000057,
+     "GRAPHS": 0.6399999999999997,
+     "KV": 0.2999999999999998,
+     "START": 1.54,
+     "TUNE": 0.41999999999999993,
+     "WEIGHTS": 3.99
+    },
+    "steps": {
+     "COMPILE": {
+      "done": true,
+      "ended_at": 6.5600000000000005,
+      "started": true,
+      "started_at": 6.17
+     },
+     "GRAPHS": {
+      "done": true,
+      "ended_at": 7.72,
+      "started": true,
+      "started_at": 7.08
+     },
+     "KV": {
+      "done": true,
+      "ended_at": 6.66,
+      "started": true,
+      "started_at": 6.36
+     },
+     "START": {
+      "done": true,
+      "ended_at": 1.54,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": true,
+      "ended_at": 7.08,
+      "started": false,
+      "started_at": 6.66
+     },
+     "WARMUP": {
+      "done": false,
+      "ended_at": null,
+      "started": false,
+      "started_at": 10.0
+     },
+     "WEIGHTS": {
+      "done": true,
+      "ended_at": 5.53,
+      "started": true,
+      "started_at": 1.54
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 32.0,
+    "hint": "CPU busy but nothing else moving",
+    "reason": "no progress for 0 min",
+    "stalled_for_s": 5.0,
+    "state": "stalled"
+   },
+   "vitals_added": {
+    "at": 20.0,
+    "cpu_seconds": 140.5,
+    "gpu_mem_mib": 151552,
+    "read_bytes": 44023414784
+   }
+  },
+  {
+   "at": 21.0,
+   "is_done": true,
+   "kind": "done",
+   "lines_fed_before": 927
+  },
+  {
+   "at": 25.0,
+   "kind": "tick",
+   "lines_fed_before": 927,
+   "now_wall": {
+    "iso": "2026-12-08T10:00:25+00:00",
+    "unix": 1796724025.0
+   },
+   "snapshot": {
+    "raw": {
+     "backend": "vllm",
+     "current_step": "Start engine",
+     "elapsed_s": 25.0,
+     "give_up_at": "2026-12-08T10:00:33+00:00",
+     "hint": null,
+     "layout": null,
+     "model_id": "qwen-dp3-026",
+     "ready_eta": "2026-12-08T10:00:25+00:00",
+     "reason": "no progress for 0 min",
+     "stalled_for_s": 4.0,
+     "state": "stalled",
+     "steps": [
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 1.54,
+       "elapsed_s": null,
+       "key": "START",
+       "label": "Start engine",
+       "status": "done",
+       "total": null,
+       "usual_s": 0.5
+      },
+      {
+       "count": 66,
+       "detail": null,
+       "duration_s": 3.99,
+       "elapsed_s": null,
+       "key": "WEIGHTS",
+       "label": "Load weights",
+       "status": "done",
+       "total": 66,
+       "usual_s": 2.0
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 0.39000000000000057,
+       "elapsed_s": null,
+       "key": "COMPILE",
+       "label": "Compile kernels",
+       "status": "done",
+       "total": null,
+       "usual_s": 1.5
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 0.2999999999999998,
+       "elapsed_s": null,
+       "key": "KV",
+       "label": "Size KV cache",
+       "status": "done",
+       "total": null,
+       "usual_s": 0.5
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 0.41999999999999993,
+       "elapsed_s": null,
+       "key": "TUNE",
+       "label": "Tune kernels",
+       "status": "skipped",
+       "total": null,
+       "usual_s": 1.0
+      },
+      {
+       "count": 10,
+       "detail": null,
+       "duration_s": 0.6399999999999997,
+       "elapsed_s": null,
+       "key": "GRAPHS",
+       "label": "Capture CUDA graphs",
+       "status": "done",
+       "total": 10,
+       "usual_s": 1.0
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 11.0,
+       "elapsed_s": null,
+       "key": "WARMUP",
+       "label": "Warm-up request",
+       "status": "done",
+       "total": null,
+       "usual_s": 1.0
+      }
+     ],
+     "usual_total_s": 14.5,
+     "vitals": {
+      "gpu_mem_supported": true,
+      "gpu_mem_total_mib": 196608,
+      "last_log_age_s": 15.74,
+      "last_log_line": "(ApiServer_2 pid=929810) INFO:     Application startup complete.",
+      "log_quiet_normal": false,
+      "series": [
+       {
+        "cpu_cores": null,
+        "gpu_mem_mib": 2048,
+        "t_s": 5.0
+       },
+       {
+        "cpu_cores": 9.75,
+        "gpu_mem_mib": 98304,
+        "t_s": 10.0
+       },
+       {
+        "cpu_cores": 7.95,
+        "gpu_mem_mib": 151552,
+        "t_s": 15.0
+       },
+       {
+        "cpu_cores": 7.9,
+        "gpu_mem_mib": 151552,
+        "t_s": 20.0
+       },
+       {
+        "cpu_cores": null,
+        "gpu_mem_mib": null,
+        "t_s": 25.0
+       }
+      ]
+     }
+    },
+    "wire_http": "{\"model_id\":\"qwen-dp3-026\",\"backend\":\"vllm\",\"layout\":null,\"elapsed_s\":25.0,\"state\":\"stalled\",\"stalled_for_s\":4.0,\"give_up_at\":\"2026-12-08T10:00:33Z\",\"reason\":\"no progress for 0 min\",\"hint\":null,\"usual_total_s\":14.5,\"ready_eta\":\"2026-12-08T10:00:25Z\",\"current_step\":\"Start engine\",\"steps\":[{\"key\":\"START\",\"label\":\"Start engine\",\"status\":\"done\",\"duration_s\":1.54,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"WEIGHTS\",\"label\":\"Load weights\",\"status\":\"done\",\"duration_s\":3.99,\"elapsed_s\":null,\"count\":66,\"total\":66,\"usual_s\":2.0,\"detail\":null},{\"key\":\"COMPILE\",\"label\":\"Compile kernels\",\"status\":\"done\",\"duration_s\":0.39000000000000057,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.5,\"detail\":null},{\"key\":\"KV\",\"label\":\"Size KV cache\",\"status\":\"done\",\"duration_s\":0.2999999999999998,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"TUNE\",\"label\":\"Tune kernels\",\"status\":\"skipped\",\"duration_s\":0.41999999999999993,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null},{\"key\":\"GRAPHS\",\"label\":\"Capture CUDA graphs\",\"status\":\"done\",\"duration_s\":0.6399999999999997,\"elapsed_s\":null,\"count\":10,\"total\":10,\"usual_s\":1.0,\"detail\":null},{\"key\":\"WARMUP\",\"label\":\"Warm-up request\",\"status\":\"done\",\"duration_s\":11.0,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null}],\"vitals\":{\"series\":[{\"t_s\":5.0,\"cpu_cores\":null,\"gpu_mem_mib\":2048},{\"t_s\":10.0,\"cpu_cores\":9.75,\"gpu_mem_mib\":98304},{\"t_s\":15.0,\"cpu_cores\":7.95,\"gpu_mem_mib\":151552},{\"t_s\":20.0,\"cpu_cores\":7.9,\"gpu_mem_mib\":151552},{\"t_s\":25.0,\"cpu_cores\":null,\"gpu_mem_mib\":null}],\"last_log_age_s\":15.74,\"last_log_line\":\"(ApiServer_2 pid=929810) INFO:     Application startup complete.\",\"log_quiet_normal\":false,\"gpu_mem_total_mib\":196608,\"gpu_mem_supported\":true}}",
+    "wire_pydantic_json": "{\"model_id\":\"qwen-dp3-026\",\"backend\":\"vllm\",\"layout\":null,\"elapsed_s\":25.0,\"state\":\"stalled\",\"stalled_for_s\":4.0,\"give_up_at\":\"2026-12-08T10:00:33Z\",\"reason\":\"no progress for 0 min\",\"hint\":null,\"usual_total_s\":14.5,\"ready_eta\":\"2026-12-08T10:00:25Z\",\"current_step\":\"Start engine\",\"steps\":[{\"key\":\"START\",\"label\":\"Start engine\",\"status\":\"done\",\"duration_s\":1.54,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"WEIGHTS\",\"label\":\"Load weights\",\"status\":\"done\",\"duration_s\":3.99,\"elapsed_s\":null,\"count\":66,\"total\":66,\"usual_s\":2.0,\"detail\":null},{\"key\":\"COMPILE\",\"label\":\"Compile kernels\",\"status\":\"done\",\"duration_s\":0.39000000000000057,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.5,\"detail\":null},{\"key\":\"KV\",\"label\":\"Size KV cache\",\"status\":\"done\",\"duration_s\":0.2999999999999998,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"TUNE\",\"label\":\"Tune kernels\",\"status\":\"skipped\",\"duration_s\":0.41999999999999993,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null},{\"key\":\"GRAPHS\",\"label\":\"Capture CUDA graphs\",\"status\":\"done\",\"duration_s\":0.6399999999999997,\"elapsed_s\":null,\"count\":10,\"total\":10,\"usual_s\":1.0,\"detail\":null},{\"key\":\"WARMUP\",\"label\":\"Warm-up request\",\"status\":\"done\",\"duration_s\":11.0,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null}],\"vitals\":{\"series\":[{\"t_s\":5.0,\"cpu_cores\":null,\"gpu_mem_mib\":2048},{\"t_s\":10.0,\"cpu_cores\":9.75,\"gpu_mem_mib\":98304},{\"t_s\":15.0,\"cpu_cores\":7.95,\"gpu_mem_mib\":151552},{\"t_s\":20.0,\"cpu_cores\":7.9,\"gpu_mem_mib\":151552},{\"t_s\":25.0,\"cpu_cores\":null,\"gpu_mem_mib\":null}],\"last_log_age_s\":15.74,\"last_log_line\":\"(ApiServer_2 pid=929810) INFO:     Application startup complete.\",\"log_quiet_normal\":false,\"gpu_mem_total_mib\":196608,\"gpu_mem_supported\":true}}"
+   },
+   "state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": [
+      10,
+      10
+     ],
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": [
+      66,
+      66
+     ]
+    },
+    "dp_size": 3,
+    "is_done": true,
+    "last_log_at": 9.26,
+    "last_log_line": "(ApiServer_2 pid=929810) INFO:     Application startup complete.",
+    "last_progress_at": {
+     "with_cpu": 21.0,
+     "without_cpu": 21.0
+    },
+    "step_durations": {
+     "COMPILE": 0.39000000000000057,
+     "GRAPHS": 0.6399999999999997,
+     "KV": 0.2999999999999998,
+     "START": 1.54,
+     "TUNE": 0.41999999999999993,
+     "WARMUP": 11.0,
+     "WEIGHTS": 3.99
+    },
+    "steps": {
+     "COMPILE": {
+      "done": true,
+      "ended_at": 6.5600000000000005,
+      "started": true,
+      "started_at": 6.17
+     },
+     "GRAPHS": {
+      "done": true,
+      "ended_at": 7.72,
+      "started": true,
+      "started_at": 7.08
+     },
+     "KV": {
+      "done": true,
+      "ended_at": 6.66,
+      "started": true,
+      "started_at": 6.36
+     },
+     "START": {
+      "done": true,
+      "ended_at": 1.54,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": true,
+      "ended_at": 7.08,
+      "started": false,
+      "started_at": 6.66
+     },
+     "WARMUP": {
+      "done": true,
+      "ended_at": 21.0,
+      "started": false,
+      "started_at": 10.0
+     },
+     "WEIGHTS": {
+      "done": true,
+      "ended_at": 5.53,
+      "started": true,
+      "started_at": 1.54
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 33.0,
+    "hint": null,
+    "reason": "no progress for 0 min",
+    "stalled_for_s": 4.0,
+    "state": "stalled"
+   },
+   "vitals_added": {
+    "at": 25.0,
+    "cpu_seconds": null,
+    "gpu_mem_mib": null,
+    "read_bytes": null
+   }
+  },
+  {
+   "at": 30.0,
+   "kind": "tick",
+   "lines_fed_before": 927,
+   "now_wall": {
+    "iso": "2026-12-08T10:00:30+00:00",
+    "unix": 1796724030.0
+   },
+   "snapshot": {
+    "raw": {
+     "backend": "vllm",
+     "current_step": "Start engine",
+     "elapsed_s": 30.0,
+     "give_up_at": "2026-12-08T10:00:33+00:00",
+     "hint": null,
+     "layout": null,
+     "model_id": "qwen-dp3-026",
+     "ready_eta": "2026-12-08T10:00:30+00:00",
+     "reason": "no progress for 0 min",
+     "stalled_for_s": 9.0,
+     "state": "stalled",
+     "steps": [
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 1.54,
+       "elapsed_s": null,
+       "key": "START",
+       "label": "Start engine",
+       "status": "done",
+       "total": null,
+       "usual_s": 0.5
+      },
+      {
+       "count": 66,
+       "detail": null,
+       "duration_s": 3.99,
+       "elapsed_s": null,
+       "key": "WEIGHTS",
+       "label": "Load weights",
+       "status": "done",
+       "total": 66,
+       "usual_s": 2.0
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 0.39000000000000057,
+       "elapsed_s": null,
+       "key": "COMPILE",
+       "label": "Compile kernels",
+       "status": "done",
+       "total": null,
+       "usual_s": 1.5
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 0.2999999999999998,
+       "elapsed_s": null,
+       "key": "KV",
+       "label": "Size KV cache",
+       "status": "done",
+       "total": null,
+       "usual_s": 0.5
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 0.41999999999999993,
+       "elapsed_s": null,
+       "key": "TUNE",
+       "label": "Tune kernels",
+       "status": "skipped",
+       "total": null,
+       "usual_s": 1.0
+      },
+      {
+       "count": 10,
+       "detail": null,
+       "duration_s": 0.6399999999999997,
+       "elapsed_s": null,
+       "key": "GRAPHS",
+       "label": "Capture CUDA graphs",
+       "status": "done",
+       "total": 10,
+       "usual_s": 1.0
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 11.0,
+       "elapsed_s": null,
+       "key": "WARMUP",
+       "label": "Warm-up request",
+       "status": "done",
+       "total": null,
+       "usual_s": 1.0
+      }
+     ],
+     "usual_total_s": 14.5,
+     "vitals": {
+      "gpu_mem_supported": true,
+      "gpu_mem_total_mib": 196608,
+      "last_log_age_s": 20.740000000000002,
+      "last_log_line": "(ApiServer_2 pid=929810) INFO:     Application startup complete.",
+      "log_quiet_normal": false,
+      "series": [
+       {
+        "cpu_cores": null,
+        "gpu_mem_mib": 2048,
+        "t_s": 5.0
+       },
+       {
+        "cpu_cores": 9.75,
+        "gpu_mem_mib": 98304,
+        "t_s": 10.0
+       },
+       {
+        "cpu_cores": 7.95,
+        "gpu_mem_mib": 151552,
+        "t_s": 15.0
+       },
+       {
+        "cpu_cores": 7.9,
+        "gpu_mem_mib": 151552,
+        "t_s": 20.0
+       },
+       {
+        "cpu_cores": null,
+        "gpu_mem_mib": null,
+        "t_s": 25.0
+       },
+       {
+        "cpu_cores": null,
+        "gpu_mem_mib": 151600,
+        "t_s": 30.0
+       }
+      ]
+     }
+    },
+    "wire_http": "{\"model_id\":\"qwen-dp3-026\",\"backend\":\"vllm\",\"layout\":null,\"elapsed_s\":30.0,\"state\":\"stalled\",\"stalled_for_s\":9.0,\"give_up_at\":\"2026-12-08T10:00:33Z\",\"reason\":\"no progress for 0 min\",\"hint\":null,\"usual_total_s\":14.5,\"ready_eta\":\"2026-12-08T10:00:30Z\",\"current_step\":\"Start engine\",\"steps\":[{\"key\":\"START\",\"label\":\"Start engine\",\"status\":\"done\",\"duration_s\":1.54,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"WEIGHTS\",\"label\":\"Load weights\",\"status\":\"done\",\"duration_s\":3.99,\"elapsed_s\":null,\"count\":66,\"total\":66,\"usual_s\":2.0,\"detail\":null},{\"key\":\"COMPILE\",\"label\":\"Compile kernels\",\"status\":\"done\",\"duration_s\":0.39000000000000057,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.5,\"detail\":null},{\"key\":\"KV\",\"label\":\"Size KV cache\",\"status\":\"done\",\"duration_s\":0.2999999999999998,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"TUNE\",\"label\":\"Tune kernels\",\"status\":\"skipped\",\"duration_s\":0.41999999999999993,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null},{\"key\":\"GRAPHS\",\"label\":\"Capture CUDA graphs\",\"status\":\"done\",\"duration_s\":0.6399999999999997,\"elapsed_s\":null,\"count\":10,\"total\":10,\"usual_s\":1.0,\"detail\":null},{\"key\":\"WARMUP\",\"label\":\"Warm-up request\",\"status\":\"done\",\"duration_s\":11.0,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null}],\"vitals\":{\"series\":[{\"t_s\":5.0,\"cpu_cores\":null,\"gpu_mem_mib\":2048},{\"t_s\":10.0,\"cpu_cores\":9.75,\"gpu_mem_mib\":98304},{\"t_s\":15.0,\"cpu_cores\":7.95,\"gpu_mem_mib\":151552},{\"t_s\":20.0,\"cpu_cores\":7.9,\"gpu_mem_mib\":151552},{\"t_s\":25.0,\"cpu_cores\":null,\"gpu_mem_mib\":null},{\"t_s\":30.0,\"cpu_cores\":null,\"gpu_mem_mib\":151600}],\"last_log_age_s\":20.740000000000002,\"last_log_line\":\"(ApiServer_2 pid=929810) INFO:     Application startup complete.\",\"log_quiet_normal\":false,\"gpu_mem_total_mib\":196608,\"gpu_mem_supported\":true}}",
+    "wire_pydantic_json": "{\"model_id\":\"qwen-dp3-026\",\"backend\":\"vllm\",\"layout\":null,\"elapsed_s\":30.0,\"state\":\"stalled\",\"stalled_for_s\":9.0,\"give_up_at\":\"2026-12-08T10:00:33Z\",\"reason\":\"no progress for 0 min\",\"hint\":null,\"usual_total_s\":14.5,\"ready_eta\":\"2026-12-08T10:00:30Z\",\"current_step\":\"Start engine\",\"steps\":[{\"key\":\"START\",\"label\":\"Start engine\",\"status\":\"done\",\"duration_s\":1.54,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"WEIGHTS\",\"label\":\"Load weights\",\"status\":\"done\",\"duration_s\":3.99,\"elapsed_s\":null,\"count\":66,\"total\":66,\"usual_s\":2.0,\"detail\":null},{\"key\":\"COMPILE\",\"label\":\"Compile kernels\",\"status\":\"done\",\"duration_s\":0.39000000000000057,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.5,\"detail\":null},{\"key\":\"KV\",\"label\":\"Size KV cache\",\"status\":\"done\",\"duration_s\":0.2999999999999998,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":0.5,\"detail\":null},{\"key\":\"TUNE\",\"label\":\"Tune kernels\",\"status\":\"skipped\",\"duration_s\":0.41999999999999993,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null},{\"key\":\"GRAPHS\",\"label\":\"Capture CUDA graphs\",\"status\":\"done\",\"duration_s\":0.6399999999999997,\"elapsed_s\":null,\"count\":10,\"total\":10,\"usual_s\":1.0,\"detail\":null},{\"key\":\"WARMUP\",\"label\":\"Warm-up request\",\"status\":\"done\",\"duration_s\":11.0,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":1.0,\"detail\":null}],\"vitals\":{\"series\":[{\"t_s\":5.0,\"cpu_cores\":null,\"gpu_mem_mib\":2048},{\"t_s\":10.0,\"cpu_cores\":9.75,\"gpu_mem_mib\":98304},{\"t_s\":15.0,\"cpu_cores\":7.95,\"gpu_mem_mib\":151552},{\"t_s\":20.0,\"cpu_cores\":7.9,\"gpu_mem_mib\":151552},{\"t_s\":25.0,\"cpu_cores\":null,\"gpu_mem_mib\":null},{\"t_s\":30.0,\"cpu_cores\":null,\"gpu_mem_mib\":151600}],\"last_log_age_s\":20.740000000000002,\"last_log_line\":\"(ApiServer_2 pid=929810) INFO:     Application startup complete.\",\"log_quiet_normal\":false,\"gpu_mem_total_mib\":196608,\"gpu_mem_supported\":true}}"
+   },
+   "state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": [
+      10,
+      10
+     ],
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": [
+      66,
+      66
+     ]
+    },
+    "dp_size": 3,
+    "is_done": true,
+    "last_log_at": 9.26,
+    "last_log_line": "(ApiServer_2 pid=929810) INFO:     Application startup complete.",
+    "last_progress_at": {
+     "with_cpu": 21.0,
+     "without_cpu": 21.0
+    },
+    "step_durations": {
+     "COMPILE": 0.39000000000000057,
+     "GRAPHS": 0.6399999999999997,
+     "KV": 0.2999999999999998,
+     "START": 1.54,
+     "TUNE": 0.41999999999999993,
+     "WARMUP": 11.0,
+     "WEIGHTS": 3.99
+    },
+    "steps": {
+     "COMPILE": {
+      "done": true,
+      "ended_at": 6.5600000000000005,
+      "started": true,
+      "started_at": 6.17
+     },
+     "GRAPHS": {
+      "done": true,
+      "ended_at": 7.72,
+      "started": true,
+      "started_at": 7.08
+     },
+     "KV": {
+      "done": true,
+      "ended_at": 6.66,
+      "started": true,
+      "started_at": 6.36
+     },
+     "START": {
+      "done": true,
+      "ended_at": 1.54,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": true,
+      "ended_at": 7.08,
+      "started": false,
+      "started_at": 6.66
+     },
+     "WARMUP": {
+      "done": true,
+      "ended_at": 21.0,
+      "started": false,
+      "started_at": 10.0
+     },
+     "WEIGHTS": {
+      "done": true,
+      "ended_at": 5.53,
+      "started": true,
+      "started_at": 1.54
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 33.0,
+    "hint": null,
+    "reason": "no progress for 0 min",
+    "stalled_for_s": 9.0,
+    "state": "stalled"
+   },
+   "vitals_added": {
+    "at": 30.0,
+    "cpu_seconds": 190.75,
+    "gpu_mem_mib": 151600,
+    "read_bytes": 44023414784
+   }
+  }
+ ],
+ "tick_s": 5.0,
+ "usual_steps": {
+  "COMPILE": 1.5,
+  "GRAPHS": 1.0,
+  "KV": 0.5,
+  "START": 0.5,
+  "TUNE": 1.0,
+  "WARMUP": 1.0,
+  "WEIGHTS": 2.0
+ },
+ "usual_total_s": 14.5
+}

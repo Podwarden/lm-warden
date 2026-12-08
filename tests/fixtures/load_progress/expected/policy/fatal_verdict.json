@@ -1,0 +1,194 @@
+{
+ "_about": "The watcher's fatal give-up (MLX fail-fast), from the REAL watch_load run for one tick: a follower stand-in returns chunk once, the clock returns now, and on_give_up records the verdict. The watcher splits chunk (split_log_chunk) and quotes the first line fatal_mlx_load_line accepts; verdict is Verdict(state='give_up', stalled_for_s=0.0, give_up_at_s=max(0.0, now - started_at), reason='engine load failed and the engine will not recover (<fatal>)', hint=None, fatal=True).",
+ "cases": [
+  {
+   "chunk": "2026-10-21 01:20:50,414 - ERROR - mlx_lm.server generation thread died: Model type frobnicator not supported.\nTraceback (most recent call last):\nValueError: Model type frobnicator not supported.\n",
+   "init": {
+    "backend": "mlx",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 100.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "captured_unsupported_arch",
+   "note": "the M1 capture's fatal line, then its traceback",
+   "now": 112.5,
+   "verdict": {
+    "fatal": true,
+    "give_up_at_s": 12.5,
+    "hint": null,
+    "reason": "engine load failed and the engine will not recover (mlx_lm.server generation thread died: Model type frobnicator not supported.)",
+    "stalled_for_s": 0.0,
+    "state": "give_up"
+   }
+  },
+  {
+   "chunk": "mlx_lm.server generation thread died: boom\n",
+   "init": {
+    "backend": "mlx",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 100.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "now_equals_started",
+   "note": "give_up_at_s is max(0, 0.0)",
+   "now": 100.0,
+   "verdict": {
+    "fatal": true,
+    "give_up_at_s": 0.0,
+    "hint": null,
+    "reason": "engine load failed and the engine will not recover (mlx_lm.server generation thread died: boom)",
+    "stalled_for_s": 0.0,
+    "state": "give_up"
+   }
+  },
+  {
+   "chunk": "mlx_lm.server generation thread died: boom\n",
+   "init": {
+    "backend": "mlx",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 100.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "now_before_started",
+   "note": "a clock behind the tracker clamps to 0.0",
+   "now": 99.75,
+   "verdict": {
+    "fatal": true,
+    "give_up_at_s": 0.0,
+    "hint": null,
+    "reason": "engine load failed and the engine will not recover (mlx_lm.server generation thread died: boom)",
+    "stalled_for_s": 0.0,
+    "state": "give_up"
+   }
+  },
+  {
+   "chunk": "mlx_lm.server generation thread died: x\n",
+   "init": {
+    "backend": "mlx",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 0.1,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "float_subtraction",
+   "note": "now - started_at as IEEE doubles: 0.30000000000000004 - 0.1",
+   "now": 0.30000000000000004,
+   "verdict": {
+    "fatal": true,
+    "give_up_at_s": 0.20000000000000004,
+    "hint": null,
+    "reason": "engine load failed and the engine will not recover (mlx_lm.server generation thread died: x)",
+    "stalled_for_s": 0.0,
+    "state": "give_up"
+   }
+  },
+  {
+   "chunk": "INFO loading\n2026-10-21 - ERROR - mlx_lm.server generation thread died: first\nmlx_lm.server generation thread died: second\n",
+   "init": {
+    "backend": "mlx",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 5.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "first_fatal_line_wins",
+   "note": "two fatal lines in one read: the first is quoted",
+   "now": 65.0,
+   "verdict": {
+    "fatal": true,
+    "give_up_at_s": 60.0,
+    "hint": null,
+    "reason": "engine load failed and the engine will not recover (mlx_lm.server generation thread died: first)",
+    "stalled_for_s": 0.0,
+    "state": "give_up"
+   }
+  },
+  {
+   "chunk": "Fetching 9 files: 50%\rmlx_lm.server generation thread died: cut   \rFetching 9 files: 100%\n",
+   "init": {
+    "backend": "mlx",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 5.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "fatal_inside_cr_progress",
+   "note": "tqdm \\r-separated segments are lines to the watcher",
+   "now": 6.0,
+   "verdict": {
+    "fatal": true,
+    "give_up_at_s": 1.0,
+    "hint": null,
+    "reason": "engine load failed and the engine will not recover (mlx_lm.server generation thread died: cut)",
+    "stalled_for_s": 0.0,
+    "state": "give_up"
+   }
+  },
+  {
+   "chunk": "mlx_lm.server generation thread died: é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀\n",
+   "init": {
+    "backend": "mlx",
+    "dp_size": null,
+    "generation": 1,
+    "gpu_mem_supported": true,
+    "gpu_mem_total_mib": null,
+    "model_id": "m1",
+    "started_at": 1.0,
+    "started_wall": {
+     "iso": "2026-12-08T10:00:00+00:00",
+     "unix": 1796724000.0
+    }
+   },
+   "name": "long_non_ascii",
+   "note": "the quoted line is cut at 300 chars plus an ellipsis",
+   "now": 2.0,
+   "verdict": {
+    "fatal": true,
+    "give_up_at_s": 1.0,
+    "hint": null,
+    "reason": "engine load failed and the engine will not recover (mlx_lm.server generation thread died: é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é日😀é…)",
+    "stalled_for_s": 0.0,
+    "state": "give_up"
+   }
+  }
+ ]
+}

@@ -20,6 +20,7 @@ use axum::Router;
 
 use crate::config::Config;
 use crate::edition::Edition;
+use crate::edition_context::EditionContext;
 use crate::forward::{forward, Upstream};
 use crate::redirects::redirect_for;
 use crate::webui::{add_hsts, forwarded_https, webui_router, WebUi};
@@ -41,16 +42,36 @@ const API_HEADERS: [(&str, &str); 5] = [
     ),
 ];
 
-/// Builds the public router. Errs when the web UI export is configured but unusable (the
-/// caller exits 1, as `mount_webui` refuses to start).
-pub fn build_router(cfg: &Config, up: Upstream, edition: &dyn Edition) -> io::Result<Router> {
-    let ui = match &cfg.webui_dir {
+/// The web UI export the config names: the directory, else the embedded one, if any.
+fn web_ui(cfg: &Config) -> Option<WebUi> {
+    match &cfg.webui_dir {
         Some(dir) => Some(WebUi::Dir(dir.clone())),
         #[cfg(feature = "embed-ui")]
         None => Some(WebUi::Embedded),
         #[cfg(not(feature = "embed-ui"))]
         None => None,
-    };
+    }
+}
+
+/// Errs as [`build_router`] would on the web UI export, without building the rest: for a
+/// check before anything is started.
+pub fn check_webui(cfg: &Config) -> io::Result<()> {
+    match web_ui(cfg) {
+        Some(ui) => webui_router(ui).map(drop),
+        None => Ok(()),
+    }
+}
+
+/// Builds the public router, with the edition's routes when there is a context for them
+/// (none: their paths go to the app). Errs when the web UI export is configured but
+/// unusable (the caller exits 1, as `mount_webui` refuses to start).
+pub fn build_router(
+    cfg: &Config,
+    up: Upstream,
+    edition: &dyn Edition,
+    ctx: Option<&EditionContext>,
+) -> io::Result<Router> {
+    let ui = web_ui(cfg);
 
     let with_ui = ui.is_some();
     let mut router = Router::new();
@@ -67,7 +88,13 @@ pub fn build_router(cfg: &Config, up: Upstream, edition: &dyn Edition) -> io::Re
             ),
         );
     }
-    let router = router.merge(edition.routes()).fallback(
+    let router = match ctx {
+        Some(ctx) => router.merge(edition.routes(ctx)),
+        None => router,
+    };
+    #[cfg(feature = "test-helpers")]
+    let router = router.merge(crate::auth::test_route::router(cfg.data_dir.clone()));
+    let router = router.fallback(
         move |ConnectInfo(peer): ConnectInfo<SocketAddr>, req: Request| async move {
             forward(&up, peer, req).await
         },
@@ -162,7 +189,11 @@ mod tests {
     use hyper_util::rt::TokioExecutor;
     use tokio::net::TcpListener;
 
+    use std::sync::Arc;
+
+    use crate::auth::{Need, Verifier};
     use crate::edition::Community;
+    use crate::edition_context::EditionContext;
 
     fn fixture_dir() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/contract/webui_fixture")
@@ -200,9 +231,50 @@ mod tests {
         addr
     }
 
-    async fn front(webui: Option<PathBuf>, edition: &dyn Edition) -> SocketAddr {
+    /// The front door over a stand-in app, and the data dir of its edition context: keep the
+    /// dir while the front door is called.
+    async fn front(
+        webui: Option<PathBuf>,
+        edition: &dyn Edition,
+    ) -> (SocketAddr, tempfile::TempDir) {
         let up = Upstream::new(upstream().await);
-        serve(build_router(&config(webui), up, edition).unwrap()).await
+        let (dir, ctx) = edition_context(up.clone());
+        let addr = serve(build_router(&config(webui), up, edition, Some(&ctx)).unwrap()).await;
+        (addr, dir)
+    }
+
+    const JWT_SECRET: &str = "jwt-secret-jwt-secret-jwt-secret-jwt-secret";
+    const COOKIE_SECRET: &str = "cookie-secret-cookie-secret-cookie-secret";
+
+    /// A data dir with the sign-in tables and one admin token, `vwa_t1` (user `admin`), and
+    /// the edition context over it. Keep the dir while the verifier is used.
+    fn edition_context(up: Upstream) -> (tempfile::TempDir, EditionContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open_db(&dir.path().join("vllm-warden.db")).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE api_tokens (id TEXT, hash TEXT, scope TEXT, created_by TEXT, \
+             expires_at TEXT, revoked_at TEXT, paused_at TEXT);
+             CREATE TABLE auth_sessions (sid TEXT PRIMARY KEY, kind TEXT NOT NULL, \
+             subject TEXT NOT NULL, created_at REAL NOT NULL, revoked_at REAL);",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO api_tokens VALUES ('t1', ?1, 'admin', 'admin', NULL, NULL, NULL)",
+            [crate::auth::tokens::hash_token("vwa_t1")],
+        )
+        .unwrap();
+        let verifier = Verifier::open_with(dir.path(), &|k| match k {
+            "VW_JWT_SECRET" => Some(JWT_SECRET.into()),
+            "VW_COOKIE_SECRET" => Some(COOKIE_SECRET.into()),
+            _ => None,
+        })
+        .unwrap();
+        let ctx = EditionContext {
+            verifier: Arc::new(verifier),
+            upstream: up,
+            data_dir: dir.path().to_path_buf(),
+        };
+        (dir, ctx)
     }
 
     async fn call(addr: SocketAddr, method: &str, path: &str) -> (StatusCode, HeaderMap, String) {
@@ -239,7 +311,7 @@ mod tests {
 
     #[tokio::test]
     async fn get_and_head_redirect_with_the_api_headers() {
-        let addr = front(Some(fixture_dir()), &Community).await;
+        let (addr, _dir) = front(Some(fixture_dir()), &Community).await;
         for method in ["GET", "HEAD"] {
             let (status, headers, body) = call(addr, method, "/login/a%20b?x=1").await;
             assert_eq!(status, StatusCode::PERMANENT_REDIRECT, "{method}");
@@ -260,7 +332,7 @@ mod tests {
 
     #[tokio::test]
     async fn redirect_hsts_only_when_forwarded_proto_is_https() {
-        let addr = front(Some(fixture_dir()), &Community).await;
+        let (addr, _dir) = front(Some(fixture_dir()), &Community).await;
         let (_, headers, _) = call(addr, "GET", "/models").await;
         assert!(!headers.contains_key("strict-transport-security"));
         let (status, headers, _) =
@@ -278,7 +350,7 @@ mod tests {
 
     #[tokio::test]
     async fn other_methods_are_forwarded() {
-        let addr = front(Some(fixture_dir()), &Community).await;
+        let (addr, _dir) = front(Some(fixture_dir()), &Community).await;
         let (status, headers, body) = call(addr, "POST", "/login").await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(headers["x-up"], "1");
@@ -287,7 +359,7 @@ mod tests {
 
     #[tokio::test]
     async fn ui_is_served_and_the_rest_forwarded() {
-        let addr = front(Some(fixture_dir()), &Community).await;
+        let (addr, _dir) = front(Some(fixture_dir()), &Community).await;
         let (status, headers, body) = call(addr, "GET", "/ui/").await;
         assert_eq!(status, StatusCode::OK);
         assert!(!headers.contains_key("x-up"));
@@ -302,7 +374,7 @@ mod tests {
 
     #[tokio::test]
     async fn ui_healthz_is_the_apps_healthz() {
-        let addr = front(Some(fixture_dir()), &Community).await;
+        let (addr, _dir) = front(Some(fixture_dir()), &Community).await;
         let (status, headers, body) = call(addr, "GET", "/ui/healthz?a=1").await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(headers["x-up"], "1");
@@ -311,7 +383,7 @@ mod tests {
 
     #[tokio::test]
     async fn without_a_ui_the_ui_paths_are_forwarded() {
-        let addr = front(None, &Community).await;
+        let (addr, _dir) = front(None, &Community).await;
         let (_, headers, body) = call(addr, "GET", "/ui/").await;
         if cfg!(feature = "embed-ui") {
             assert!(!headers.contains_key("x-up"));
@@ -337,7 +409,9 @@ mod tests {
     async fn missing_ui_dir_is_an_error() {
         let up = Upstream::new(1);
         let cfg = config(Some(PathBuf::from("/nonexistent/webui")));
-        assert!(build_router(&cfg, up, &Community).is_err());
+        assert!(build_router(&cfg, up, &Community, None).is_err());
+        assert!(check_webui(&cfg).is_err());
+        assert!(check_webui(&config(Some(fixture_dir()))).is_ok());
     }
 
     struct WithRoute;
@@ -345,14 +419,94 @@ mod tests {
         fn name(&self) -> &'static str {
             "test"
         }
-        fn routes(&self) -> Router {
+        fn routes(&self, _ctx: &EditionContext) -> Router {
             Router::new().route("/api/edition", get(|| async { "edition" }))
         }
     }
 
+    /// An edition whose routes use each part of the context: the verifier (off the async
+    /// workers, as `check` blocks on SQLite), the upstream and the data dir.
+    struct UsesContext;
+    impl Edition for UsesContext {
+        fn name(&self) -> &'static str {
+            "test"
+        }
+        fn routes(&self, ctx: &EditionContext) -> Router {
+            let verifier = Arc::clone(&ctx.verifier);
+            let up = ctx.upstream.clone();
+            let data_dir = ctx.data_dir.display().to_string();
+            Router::new()
+                .route(
+                    "/api/edition/whoami",
+                    get(
+                        move |ConnectInfo(peer): ConnectInfo<SocketAddr>, req: Request| async move {
+                            let (parts, _) = req.into_parts();
+                            let checked = tokio::task::spawn_blocking(move || {
+                                verifier.check(&parts, peer.ip(), Need::Any)
+                            })
+                            .await
+                            .unwrap();
+                            match checked {
+                                Ok(admin) => format!("{} {}", admin.user, admin.principal),
+                                Err(refusal) => format!("refused {}", refusal.status.as_u16()),
+                            }
+                        },
+                    ),
+                )
+                .route(
+                    "/api/edition/app",
+                    get(
+                        move |ConnectInfo(peer): ConnectInfo<SocketAddr>, req: Request| async move {
+                            forward(&up, peer, req).await
+                        },
+                    ),
+                )
+                .route(
+                    "/api/edition/data-dir",
+                    get(move || async move { data_dir }),
+                )
+        }
+    }
+
+    #[tokio::test]
+    async fn edition_routes_get_the_context() {
+        let up = Upstream::new(upstream().await);
+        let (dir, ctx) = edition_context(up.clone());
+        let router = build_router(&config(None), up, &UsesContext, Some(&ctx)).unwrap();
+        let addr = serve(router).await;
+
+        let (_, _, body) = call_with(
+            addr,
+            "GET",
+            "/api/edition/whoami",
+            &[("authorization", "Bearer vwa_t1")],
+        )
+        .await;
+        assert_eq!(body, "admin admin_token:t1");
+        let (_, _, body) = call(addr, "GET", "/api/edition/whoami").await;
+        assert_eq!(body, "refused 401");
+
+        let (_, headers, body) = call(addr, "GET", "/api/edition/app").await;
+        assert_eq!(headers["x-up"], "1");
+        assert_eq!(body, "up GET /api/edition/app");
+
+        let (_, _, body) = call(addr, "GET", "/api/edition/data-dir").await;
+        assert_eq!(body, dir.path().display().to_string());
+    }
+
+    #[tokio::test]
+    async fn without_a_context_there_are_no_edition_routes() {
+        // run() builds without a context when the verifier would not open: the app still
+        // answers everything, the edition's paths included.
+        let up = Upstream::new(upstream().await);
+        let addr = serve(build_router(&config(None), up, &WithRoute, None).unwrap()).await;
+        let (_, _, body) = call(addr, "GET", "/api/edition").await;
+        assert_eq!(body, "up GET /api/edition");
+    }
+
     #[tokio::test]
     async fn edition_routes_come_before_the_fallback() {
-        let addr = front(Some(fixture_dir()), &WithRoute).await;
+        let (addr, _dir) = front(Some(fixture_dir()), &WithRoute).await;
         let (_, _, body) = call(addr, "GET", "/api/edition").await;
         assert_eq!(body, "edition");
         let (_, _, body) = call(addr, "GET", "/api/other").await;

@@ -15,8 +15,8 @@
 // guidance through an opt-in "Suggest values" affordance on the settings
 // page (see plan §S3+S4).
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
 import {
   Activity,
@@ -36,7 +36,9 @@ import {
   Shield,
 } from 'lucide-react';
 import { authFetch, authFetchJSON } from '@/lib/auth-fetch';
-import { useEdition } from '@/lib/edition';
+import { hasFeature, useEdition } from '@/lib/edition';
+import ee from '@/lib/extensions';
+import type { EeNavItem } from '@/lib/ext/types';
 import { isKeyAreaPath, keyMode } from '@/lib/sessions/key-token';
 
 import { PROMPT_LENS_STATUS, usePromptLensStatus } from '@/components/prompt-lens/prompt-lens-view';
@@ -120,6 +122,76 @@ const MENU_ITEMS: readonly MenuItem[] = [
   { href: '/sessions', label: 'Sessions', Icon: GitBranch },
   { href: '/settings', label: 'Settings', Icon: Settings },
 ];
+
+/** Whether an extension item's href is the page on screen: the same path and every
+ *  query parameter of the href (`/enterprise?view=x` is active on that view only). */
+export function isActiveExtensionHref(
+  href: string,
+  path: string,
+  search: { get(name: string): string | null } | null,
+): boolean {
+  const at = href.indexOf('?');
+  const hrefPath = at < 0 ? href : href.slice(0, at);
+  const query = at < 0 ? '' : href.slice(at + 1);
+  const trim = (p: string) => (p.length > 1 && p.endsWith('/') ? p.slice(0, -1) : p);
+  if (trim(hrefPath) !== trim(path)) return false;
+  for (const [k, v] of new URLSearchParams(query)) {
+    if (search?.get(k) !== v) return false;
+  }
+  return true;
+}
+
+function ExtensionNavList({
+  items,
+  isActive,
+}: {
+  items: readonly EeNavItem[];
+  isActive: (href: string) => boolean;
+}) {
+  return (
+    <>
+      {items.map(({ href, label, icon: Icon }) => {
+        const active = isActive(href);
+        return (
+          <li key={href}>
+            <Link
+              href={href}
+              role="menuitem"
+              className={`flex items-center gap-3 px-4 py-2 text-sm transition-colors ${
+                active
+                  ? 'text-emerald-400 bg-slate-800'
+                  : 'text-slate-200 hover:bg-slate-800 hover:text-emerald-300'
+              }`}
+              aria-current={active ? 'page' : undefined}
+            >
+              <Icon className="h-4 w-4" aria-hidden="true" />
+              <span>{label}</span>
+            </Link>
+          </li>
+        );
+      })}
+    </>
+  );
+}
+
+function ActiveExtensionNavList({ items, path }: { items: readonly EeNavItem[]; path: string }) {
+  const search = useSearchParams();
+  return (
+    <ExtensionNavList items={items} isActive={(href) => isActiveExtensionHref(href, path, search)} />
+  );
+}
+
+/** Extension items, highlighted like the core ones. Their hrefs can carry a query
+ *  (`?view=`), so the active check reads the search params, which in a static export
+ *  need their own Suspense boundary (until they resolve nothing is highlighted). */
+function ExtensionNavItems({ items, path }: { items: readonly EeNavItem[]; path: string }) {
+  if (items.length === 0) return null;
+  return (
+    <Suspense fallback={<ExtensionNavList items={items} isActive={() => false} />}>
+      <ActiveExtensionNavList items={items} path={path} />
+    </Suspense>
+  );
+}
 
 interface VersionResponse {
   version: string;
@@ -305,6 +377,12 @@ export function NavBar() {
                       </li>
                     );
                   })}
+                  {/* Extension nav items: shown only while /api/edition lists
+                      the item's feature. */}
+                  <ExtensionNavItems
+                    path={path}
+                    items={ee.navItems.filter((n) => hasFeature(edition, n.feature))}
+                  />
                   {/* Extension pages (spec 2026-11-20). An extension serves its own
                       page; core only asks it (as the signed-in admin) for a
                       one-time URL and opens it -- a navigation cannot carry the

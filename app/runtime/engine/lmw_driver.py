@@ -53,6 +53,8 @@ SWEEP_TIMEOUT_S = 30.0
 # Client timeout above lmw's own: the long poll, or the terminate's grace.
 WAIT_SLACK_S = 10.0
 TERMINATE_SLACK_S = 30.0
+# The text every spawn failure through lmw starts with.
+SPAWN_PREFIX = "lmw could not spawn the engine"
 # A docker run's stats: lmw's Docker client gives up after 60 s, as docker-py's.
 STATS_TIMEOUT_S = 70.0
 
@@ -157,12 +159,19 @@ async def _spawn(body: dict[str, Any], *, docker: bool) -> tuple[str, int | None
     image (minutes for a vLLM image; docker-py's pull has no timeout either),
     and lmw bounds each of its other Docker calls at 60 s itself.
     """
-    prefix = "lmw could not spawn the engine"
     timeout = None if docker else SPAWN_TIMEOUT_S
     try:
         answer = await lmw_internal.post("engines", body, timeout=timeout)
     except lmw_internal.Unavailable as e:
-        raise lmw_internal.Unavailable(f"{prefix}: {e.reason}") from None
+        raise lmw_internal.Unavailable(f"{SPAWN_PREFIX}: {e.reason}") from None
+    return spawn_result(answer, docker=docker)
+
+
+def spawn_result(answer: lmw_internal.RawAnswer, *, docker: bool) -> tuple[str, int | None, Any]:
+    """Read a spawn's answer (``POST engines``, or the spawn inside ``POST
+    models/<id>/load``): the run id, the pid and the body, or the error ``_spawn``
+    documents."""
+    prefix = SPAWN_PREFIX
     got = answer.body
     if answer.status == 200 and isinstance(got, dict):
         run_id, pid = got.get("run_id"), got.get("pid")
@@ -225,15 +234,19 @@ class LmwSubprocessDriver:
         ``OSError`` it raised in Python (a missing binary is the same
         ``FileNotFoundError``); any other failure raises
         ``lmw_internal.Unavailable``."""
-        body = {
+        run_id, pid, _ = await _spawn(self.spawn_body(spec), docker=False)
+        return LmwHandle(run_id=run_id, pid=pid)
+
+    def spawn_body(self, spec: EngineSpec) -> dict[str, Any]:
+        """The spawn JSON for ``spec``: what ``POST engines`` takes, and the
+        ``spawn`` part of ``POST models/<id>/load``."""
+        return {
             "model_id": spec.model_id,
             "argv": list(spec.argv),
             "env": dict(spec.env),
             "log_dir": self._log_dir,
             "log_max_bytes": self._log_max_bytes,
         }
-        run_id, pid, _ = await _spawn(body, docker=False)
-        return LmwHandle(run_id=run_id, pid=pid)
 
     def engine_host(self, model_id: str) -> str:
         # The engine shares the container's network namespace.
@@ -303,7 +316,17 @@ class LmwDockerDriver:
         ``lmw_internal.Unavailable`` with ``docker: <status> <message>``; an
         unreachable socket the connect's ``OSError``; any other failure
         ``Unavailable``."""
-        body = {
+        run_id, pid, got = await _spawn(self.spawn_body(spec), docker=True)
+        host = got.get("host")
+        if not isinstance(host, str) or not host:
+            raise lmw_internal.Unavailable("lmw could not spawn the engine: bad response")
+        self._names[spec.model_id] = host
+        return LmwHandle(run_id=run_id, pid=pid)
+
+    def spawn_body(self, spec: EngineSpec) -> dict[str, Any]:
+        """The spawn JSON for ``spec``: what ``POST engines`` takes, and the
+        ``spawn`` part of ``POST models/<id>/load``."""
+        return {
             "driver": "docker",
             "model_id": spec.model_id,
             "argv": list(spec.argv),
@@ -318,12 +341,6 @@ class LmwDockerDriver:
             "ipc_mode": self._knobs.ipc_mode,
             "network": self._knobs.network,
         }
-        run_id, pid, got = await _spawn(body, docker=True)
-        host = got.get("host")
-        if not isinstance(host, str) or not host:
-            raise lmw_internal.Unavailable("lmw could not spawn the engine: bad response")
-        self._names[spec.model_id] = host
-        return LmwHandle(run_id=run_id, pid=pid)
 
     async def terminate(self, handle: LmwHandle, *, grace_s: float) -> None:
         """``docker stop`` with ``int(grace_s)``, the exit code, then remove;

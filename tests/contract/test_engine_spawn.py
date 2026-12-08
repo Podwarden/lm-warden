@@ -32,6 +32,7 @@ import pytest
 
 from tests.contract.conftest import (
     EngineServer,
+    Server,
     contract_target,
     start_engine_server,
 )
@@ -150,15 +151,15 @@ class Engines:
             method, f"{self.base}{path}", headers=self.es.headers, timeout=TIMEOUT_S, **kw
         )
 
-    def model(self, *, shim: bool = True, **knobs: Any) -> FakeModel:
-        """A ``pulled`` row on GPU 0, pinned to a fresh shim with ``knobs`` unless
-        ``shim=False``."""
+    def model(self, *, shim: bool = True, gpus: tuple[int, ...] = (0,), **knobs: Any) -> FakeModel:
+        """A ``pulled`` row on ``gpus`` (GPU 0 by default), pinned to a fresh shim with
+        ``knobs`` unless ``shim=False``."""
         name = f"fake-{uuid.uuid4().hex[:10]}"
         shim_path = knob_file = None
         body: dict[str, Any] = {
             "served_model_name": name,
             "hf_repo": f"contract/{name}",
-            "gpu_indices": [0],
+            "gpu_indices": list(gpus),
             "backend": "vllm",
         }
         if shim:
@@ -374,7 +375,7 @@ def test_unload_stops_the_whole_group(engines: Engines) -> None:
     assert _group(pid) == [], [(p, _cmdline(p)) for p in _group(pid)]
 
 
-def test_missing_engine_binary(engines: Engines) -> None:
+def test_spawn_missing_binary(engines: Engines) -> None:
     # Review Focus 3. An unpinned row launches plain `vllm` on the engine's fixed PATH,
     # which in the contract image has none (the shim is only reachable by its pin).
     present = [d for d in ENGINE_PATH.split(":") if Path(d, "vllm").exists()]
@@ -534,3 +535,164 @@ def test_log_rotated_at_spawn(own_engine_server: Callable[..., Engines]) -> None
     assert fresh is not None and fresh.group(1) != first.group(1)
     engines.unload(m)
     engines.wait_status(m, "pulled")
+
+
+# --- GPU, port and unload behaviour (slice 1 MR4: lmw owns the table, ports and GPUs) ---
+
+#: app/runtime/gpu_ownership.py conflict_message's tail.
+GPU_CONFLICT_TAIL = (
+    " — unload it first, or load this model on a free GPU. LM Warden runs one loaded model per GPU."
+)
+
+
+def test_gpu_conflict_message(engines: Engines) -> None:
+    # Review Focus 3: a second model on a GPU another model holds fails with today's
+    # GpuConflict text, single and plural, and the loser leaks nothing.
+    a = engines.model()
+    b = engines.model()
+    engines.load(a)
+    engines.start_load(b)
+    row = engines.wait_status(b, "failed")
+    assert row["last_error"] == f"GPU 0 is already serving '{a.name}'{GPU_CONFLICT_TAIL}", row
+    assert engines.row(a)["status"] == "loaded"
+    engines.unload(a)
+    engines.wait_status(a, "pulled")
+
+    both = engines.model(gpus=(0, 1))
+    other = engines.model(gpus=(0, 1))
+    engines.load(both)
+    engines.start_load(other)
+    row = engines.wait_status(other, "failed")
+    want = (
+        f"GPUs 0 ('{both.name}'), 1 ('{both.name}') are already serving other models"
+        f"{GPU_CONFLICT_TAIL}"
+    )
+    assert row["last_error"] == want, row
+    engines.unload(both)
+    engines.wait_status(both, "pulled")
+
+    # The refused loads claimed nothing: with the GPUs free, both load.
+    engines.load(b)
+    engines.unload(b)
+    engines.wait_status(b, "pulled")
+    engines.load(other)
+    engines.unload(other)
+    engines.wait_status(other, "pulled")
+
+
+def test_unload_refused_text(engines: Engines) -> None:
+    # Review Focus 4: an unload without force while the model loads is refused with
+    # today's 409 detail, and the load goes on undisturbed.
+    m = engines.model(start_delay_s=3)
+    engines.start_load(m)
+    pid = engines.engine_pid(m)
+    assert engines.row(m)["status"] == "loading"
+    r = engines._req("POST", f"/api/models/{m.id}/unload", params={"force": "false"})
+    assert r.status_code == 409, (r.status_code, r.text)
+    assert r.json() == {"detail": "cannot unload from status 'loading'"}, r.text
+    engines.wait_status(m, "loaded")
+    assert engines.engine_pid(m) == pid
+    engines.unload(m)
+    engines.wait_status(m, "pulled")
+
+
+def test_exit_frees_gpu_for_reload(engines: Engines) -> None:
+    # Review Focus 1: an engine that exits by itself frees its GPU and port at once; another
+    # model loads on the same GPU (and port), and the first loads again as a new engine.
+    a = engines.model()
+    port = engines.load(a)
+    pid = engines.engine_pid(a)
+    os.kill(pid, signal.SIGKILL)
+    engines.wait_status(a, "failed", timeout_s=10.0)
+
+    b = engines.model()
+    assert engines.load(b) == port
+    engines.unload(b)
+    engines.wait_status(b, "pulled")
+    engines.load(a)
+    assert engines.engine_pid(a) != pid
+    engines.unload(a)
+    engines.wait_status(a, "pulled")
+
+
+def test_port_reused_lifo(engines: Engines) -> None:
+    # The pool hands out the most recently released port first (LIFO), not the lowest.
+    a = engines.model(gpus=(0,))
+    b = engines.model(gpus=(1,))
+    pa = engines.load(a)
+    pb = engines.load(b)
+    assert pa != pb
+    engines.unload(a)
+    engines.wait_status(a, "pulled")
+    engines.unload(b)
+    engines.wait_status(b, "pulled")
+
+    c = engines.model(gpus=(0,))
+    d = engines.model(gpus=(1,))
+    assert engines.load(c) == pb
+    assert engines.load(d) == pa
+    for m in (c, d):
+        engines.unload(m)
+        engines.wait_status(m, "pulled")
+
+
+def test_force_unload_while_loading_leaves_no_engine(engines: Engines) -> None:
+    # A load cancelled by a force unload while its engine is still coming up: the engine
+    # is stopped, and its port and GPU are free for the next load.
+    m = engines.model(start_delay_s=60)
+    port = engines.start_load(m)
+    pid = engines.engine_pid(m)
+    assert engines.row(m)["status"] == "loading"
+    engines.unload(m, force=True)
+    engines.wait_status(m, "pulled")
+    _wait(lambda: not _alive(pid), f"engine {pid} to be gone", 10.0)
+
+    n = engines.model()
+    assert engines.load(n) == port
+    engines.unload(n)
+    engines.wait_status(n, "pulled")
+    # Nothing came back for the cancelled load meanwhile.
+    assert engines.row(m)["status"] == "pulled"
+    assert m.shim is not None and _pids_running(str(m.shim)) == []
+
+
+def _internal_models(lmw: Server) -> dict[str, Any]:
+    """``GET /internal/v1/models`` of a running lmw, with the per-boot secret its app
+    child was given (read from the child's /proc environ, as the same user)."""
+    raw = Path(f"/proc/{_app_pid(lmw.proc.pid)}/environ").read_bytes()
+    env = dict(e.split("=", 1) for e in raw.decode().split("\0") if "=" in e)
+    r = httpx.get(
+        f"{env['LMW_INTERNAL_URL']}/internal/v1/models",
+        headers={"Authorization": f"Bearer {env['LMW_INTERNAL_SECRET']}"},
+        timeout=10.0,
+    )
+    assert r.status_code == 200, (r.status_code, r.text)
+    got: dict[str, Any] = r.json()
+    return got
+
+
+def test_rollback_uses_python_supervisor(
+    engines: Engines, own_engine_server: Callable[..., Engines]
+) -> None:
+    # The rollback lever also selects the Python supervisor: with VW_ENGINE_SPAWN=python,
+    # lmw's model table stays empty while the API reports the model loaded. By default the
+    # same load is in lmw's table (the control).
+    if contract_target() != "lmw":
+        pytest.skip("lmw target only: VW_ENGINE_SPAWN is read only behind lmw")
+    m = engines.model()
+    engines.load(m)
+    table = _internal_models(engines.es.server)
+    assert list(table["models"]) == [m.id], table
+    assert table["models"][m.id]["state"] == "ready", table
+    assert table["gpus"] == {"0": m.id}, table
+    engines.unload(m)
+    engines.wait_status(m, "pulled")
+
+    rollback = own_engine_server(VW_ENGINE_SPAWN="python")
+    r = rollback.model()
+    rollback.load(r)
+    assert rollback.row(r)["status"] == "loaded"
+    table = _internal_models(rollback.es.server)
+    assert table["models"] == {} and table["gpus"] == {} and table["generations"] == {}, table
+    rollback.unload(r)
+    rollback.wait_status(r, "pulled")

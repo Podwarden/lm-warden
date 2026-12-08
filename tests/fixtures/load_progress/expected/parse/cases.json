@@ -1,0 +1,987 @@
+{
+ "_about": "Hand-written chunks: split_log_chunk(chunk) and, for every split line, parse_vllm_line and parse_llamacpp_line.",
+ "cases": [
+  {
+   "chunk": "",
+   "lines": [],
+   "name": "empty_chunk",
+   "split": []
+  },
+  {
+   "chunk": "\r\n\r\r\n\n",
+   "lines": [],
+   "name": "only_separators",
+   "split": []
+  },
+  {
+   "chunk": "INFO a\r\nINFO b\rINFO c\n\nINFO d",
+   "lines": [
+    {
+     "line": "INFO a",
+     "llamacpp": [],
+     "vllm": []
+    },
+    {
+     "line": "INFO b",
+     "llamacpp": [],
+     "vllm": []
+    },
+    {
+     "line": "INFO c",
+     "llamacpp": [],
+     "vllm": []
+    },
+    {
+     "line": "INFO d",
+     "llamacpp": [],
+     "vllm": []
+    }
+   ],
+   "name": "crlf_and_cr",
+   "split": [
+    "INFO a",
+    "INFO b",
+    "INFO c",
+    "INFO d"
+   ]
+  },
+  {
+   "chunk": "Loading safetensors checkpoint shards:  50% Completed | 1/2 [00:01<00:01,  1.71it/s](Worker_TP1 pid=932055) INFO 10-05 13:55:04 [default_loader.py:291] Loading weights took 12.31 seconds\n",
+   "lines": [
+    {
+     "line": "Loading safetensors checkpoint shards:  50% Completed | 1/2 [00:01<00:01,  1.71it/s]",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": 1,
+       "dp_size": null,
+       "kind": "counter",
+       "replica": "",
+       "step": "WEIGHTS",
+       "text": "Loading safetensors checkpoint shards:  50% Completed | 1/2 [00:01<00:01,  1.71it/s]",
+       "total": 2
+      }
+     ]
+    },
+    {
+     "line": "(Worker_TP1 pid=932055) INFO 10-05 13:55:04 [default_loader.py:291] Loading weights took 12.31 seconds",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "step_end",
+       "replica": "Worker_TP1:932055",
+       "step": "WEIGHTS",
+       "text": "INFO 10-05 13:55:04 [default_loader.py:291] Loading weights took 12.31 seconds",
+       "total": null
+      }
+     ]
+    }
+   ],
+   "name": "tqdm_glued_worker_prefix",
+   "split": [
+    "Loading safetensors checkpoint shards:  50% Completed | 1/2 [00:01<00:01,  1.71it/s]",
+    "(Worker_TP1 pid=932055) INFO 10-05 13:55:04 [default_loader.py:291] Loading weights took 12.31 seconds"
+   ]
+  },
+  {
+   "chunk": "x(Worker pid=9) a(Worker_TP0_EP0 pid=357962) b(Worker_EP1 pid=5) c(EngineCore pid=3) d(EngineCore_DP2 pid=4) e(ApiServer_1 pid=6) f(APIServer pid=7) g(MainProcess pid=8) h",
+   "lines": [
+    {
+     "line": "x(Worker pid=9) a",
+     "llamacpp": [],
+     "vllm": []
+    },
+    {
+     "line": "(Worker_TP0_EP0 pid=357962) b",
+     "llamacpp": [],
+     "vllm": []
+    },
+    {
+     "line": "(Worker_EP1 pid=5) c",
+     "llamacpp": [],
+     "vllm": []
+    },
+    {
+     "line": "(EngineCore pid=3) d",
+     "llamacpp": [],
+     "vllm": []
+    },
+    {
+     "line": "(EngineCore_DP2 pid=4) e",
+     "llamacpp": [],
+     "vllm": []
+    },
+    {
+     "line": "(ApiServer_1 pid=6) f",
+     "llamacpp": [],
+     "vllm": []
+    },
+    {
+     "line": "(APIServer pid=7) g",
+     "llamacpp": [],
+     "vllm": []
+    },
+    {
+     "line": "(MainProcess pid=8) h",
+     "llamacpp": [],
+     "vllm": []
+    }
+   ],
+   "name": "glued_prefix_variants",
+   "split": [
+    "x(Worker pid=9) a",
+    "(Worker_TP0_EP0 pid=357962) b",
+    "(Worker_EP1 pid=5) c",
+    "(EngineCore pid=3) d",
+    "(EngineCore_DP2 pid=4) e",
+    "(ApiServer_1 pid=6) f",
+    "(APIServer pid=7) g",
+    "(MainProcess pid=8) h"
+   ]
+  },
+  {
+   "chunk": "a(EngineCoreX pid=1) b(APIServerZ pid=2) c(MainProcessY pid=3) d(Workers pid=4) e(ApiServer pid=5)",
+   "lines": [
+    {
+     "line": "a(EngineCoreX pid=1) b(APIServerZ pid=2) c(MainProcessY pid=3) d(Workers pid=4) e(ApiServer pid=5)",
+     "llamacpp": [],
+     "vllm": []
+    }
+   ],
+   "name": "no_split_without_word_boundary",
+   "split": [
+    "a(EngineCoreX pid=1) b(APIServerZ pid=2) c(MainProcessY pid=3) d(Workers pid=4) e(ApiServer pid=5)"
+   ]
+  },
+  {
+   "chunk": "(EngineCore_DP0 pid=11) INFO Graph capturing finished in 6 secs, took 0.43 GiB",
+   "lines": [
+    {
+     "line": "(EngineCore_DP0 pid=11) INFO Graph capturing finished in 6 secs, took 0.43 GiB",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "step_end",
+       "replica": "EngineCore_DP0",
+       "step": "GRAPHS",
+       "text": "INFO Graph capturing finished in 6 secs, took 0.43 GiB",
+       "total": null
+      }
+     ]
+    }
+   ],
+   "name": "prefix_at_start_no_empty_segment",
+   "split": [
+    "(EngineCore_DP0 pid=11) INFO Graph capturing finished in 6 secs, took 0.43 GiB"
+   ]
+  },
+  {
+   "chunk": "Loading safetensors checkpoint shards:   2% Completed | 1/47 [00:00<00:26,  1.71it/s]",
+   "lines": [
+    {
+     "line": "Loading safetensors checkpoint shards:   2% Completed | 1/47 [00:00<00:26,  1.71it/s]",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": 1,
+       "dp_size": null,
+       "kind": "counter",
+       "replica": "",
+       "step": "WEIGHTS",
+       "text": "Loading safetensors checkpoint shards:   2% Completed | 1/47 [00:00<00:26,  1.71it/s]",
+       "total": 47
+      }
+     ]
+    }
+   ],
+   "name": "unprefixed_tqdm_weights",
+   "split": [
+    "Loading safetensors checkpoint shards:   2% Completed | 1/47 [00:00<00:26,  1.71it/s]"
+   ]
+  },
+  {
+   "chunk": "Loading safetensors checkpoint shards: 100% Completed | 47/47",
+   "lines": [
+    {
+     "line": "Loading safetensors checkpoint shards: 100% Completed | 47/47",
+     "llamacpp": [],
+     "vllm": []
+    }
+   ],
+   "name": "weights_counter_no_space_after",
+   "split": [
+    "Loading safetensors checkpoint shards: 100% Completed | 47/47"
+   ]
+  },
+  {
+   "chunk": "Loading safetensors checkpoint shards:  50% Completed | ٣/٦ [00:01<00:01]",
+   "lines": [
+    {
+     "line": "Loading safetensors checkpoint shards:  50% Completed | ٣/٦ [00:01<00:01]",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": 3,
+       "dp_size": null,
+       "kind": "counter",
+       "replica": "",
+       "step": "WEIGHTS",
+       "text": "Loading safetensors checkpoint shards:  50% Completed | ٣/٦ [00:01<00:01]",
+       "total": 6
+      }
+     ]
+    }
+   ],
+   "name": "weights_counter_unicode_digits",
+   "split": [
+    "Loading safetensors checkpoint shards:  50% Completed | ٣/٦ [00:01<00:01]"
+   ]
+  },
+  {
+   "chunk": "(Worker_TP0 pid=1) Loading safetensors checkpoint shards: １２/４７ x",
+   "lines": [
+    {
+     "line": "(Worker_TP0 pid=1) Loading safetensors checkpoint shards: １２/４７ x",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": 12,
+       "dp_size": null,
+       "kind": "counter",
+       "replica": "Worker_TP0:1",
+       "step": "WEIGHTS",
+       "text": "Loading safetensors checkpoint shards: １２/４７ x",
+       "total": 47
+      }
+     ]
+    }
+   ],
+   "name": "weights_counter_fullwidth_digits",
+   "split": [
+    "(Worker_TP0 pid=1) Loading safetensors checkpoint shards: １２/４７ x"
+   ]
+  },
+  {
+   "chunk": "(Worker_TP0 pid=931964) INFO 10-05 13:55:04 [default_loader.py:291] Loading weights took 12.31 seconds\n(EngineCore_DP0 pid=931800) INFO 10-05 13:55:05 [gpu_model_runner.py:3104] Model loading took 13.6 GiB and 14.2 seconds",
+   "lines": [
+    {
+     "line": "(Worker_TP0 pid=931964) INFO 10-05 13:55:04 [default_loader.py:291] Loading weights took 12.31 seconds",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "step_end",
+       "replica": "Worker_TP0:931964",
+       "step": "WEIGHTS",
+       "text": "INFO 10-05 13:55:04 [default_loader.py:291] Loading weights took 12.31 seconds",
+       "total": null
+      }
+     ]
+    },
+    {
+     "line": "(EngineCore_DP0 pid=931800) INFO 10-05 13:55:05 [gpu_model_runner.py:3104] Model loading took 13.6 GiB and 14.2 seconds",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "step_end",
+       "replica": "EngineCore_DP0",
+       "step": "WEIGHTS",
+       "text": "INFO 10-05 13:55:05 [gpu_model_runner.py:3104] Model loading took 13.6 GiB and 14.2 seconds",
+       "total": null
+      }
+     ]
+    }
+   ],
+   "name": "weights_done_variants",
+   "split": [
+    "(Worker_TP0 pid=931964) INFO 10-05 13:55:04 [default_loader.py:291] Loading weights took 12.31 seconds",
+    "(EngineCore_DP0 pid=931800) INFO 10-05 13:55:05 [gpu_model_runner.py:3104] Model loading took 13.6 GiB and 14.2 seconds"
+   ]
+  },
+  {
+   "chunk": "(Worker_TP0 pid=1) INFO Dynamo bytecode transform time: 7.12 s\n(Worker_TP1 pid=2) INFO torch.compile takes 21.3 s in total\n(EngineCore pid=3) INFO torch.compile took 21.3 s in total",
+   "lines": [
+    {
+     "line": "(Worker_TP0 pid=1) INFO Dynamo bytecode transform time: 7.12 s",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "step_start",
+       "replica": "Worker_TP0:1",
+       "step": "COMPILE",
+       "text": "INFO Dynamo bytecode transform time: 7.12 s",
+       "total": null
+      }
+     ]
+    },
+    {
+     "line": "(Worker_TP1 pid=2) INFO torch.compile takes 21.3 s in total",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "step_start",
+       "replica": "Worker_TP1:2",
+       "step": "COMPILE",
+       "text": "INFO torch.compile takes 21.3 s in total",
+       "total": null
+      }
+     ]
+    },
+    {
+     "line": "(EngineCore pid=3) INFO torch.compile took 21.3 s in total",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "step_start",
+       "replica": "EngineCore",
+       "step": "COMPILE",
+       "text": "INFO torch.compile took 21.3 s in total",
+       "total": null
+      }
+     ]
+    }
+   ],
+   "name": "compile_start_variants",
+   "split": [
+    "(Worker_TP0 pid=1) INFO Dynamo bytecode transform time: 7.12 s",
+    "(Worker_TP1 pid=2) INFO torch.compile takes 21.3 s in total",
+    "(EngineCore pid=3) INFO torch.compile took 21.3 s in total"
+   ]
+  },
+  {
+   "chunk": "(EngineCore_DP1 pid=931801) INFO 10-05 13:55:40 [gpu_worker.py:298] Available KV cache memory: 14.51 GiB\n(EngineCore_DP1 pid=931801) INFO 10-05 13:55:41 [kv_cache_utils.py:1087] GPU KV cache size: 190,224 tokens",
+   "lines": [
+    {
+     "line": "(EngineCore_DP1 pid=931801) INFO 10-05 13:55:40 [gpu_worker.py:298] Available KV cache memory: 14.51 GiB",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "step_end",
+       "replica": "EngineCore_DP1",
+       "step": "KV",
+       "text": "INFO 10-05 13:55:40 [gpu_worker.py:298] Available KV cache memory: 14.51 GiB",
+       "total": null
+      },
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "step_end",
+       "replica": "EngineCore_DP1",
+       "step": "COMPILE",
+       "text": "INFO 10-05 13:55:40 [gpu_worker.py:298] Available KV cache memory: 14.51 GiB",
+       "total": null
+      }
+     ]
+    },
+    {
+     "line": "(EngineCore_DP1 pid=931801) INFO 10-05 13:55:41 [kv_cache_utils.py:1087] GPU KV cache size: 190,224 tokens",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "step_end",
+       "replica": "EngineCore_DP1",
+       "step": "KV",
+       "text": "INFO 10-05 13:55:41 [kv_cache_utils.py:1087] GPU KV cache size: 190,224 tokens",
+       "total": null
+      },
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "step_end",
+       "replica": "EngineCore_DP1",
+       "step": "COMPILE",
+       "text": "INFO 10-05 13:55:41 [kv_cache_utils.py:1087] GPU KV cache size: 190,224 tokens",
+       "total": null
+      }
+     ]
+    }
+   ],
+   "name": "kv_end_variants",
+   "split": [
+    "(EngineCore_DP1 pid=931801) INFO 10-05 13:55:40 [gpu_worker.py:298] Available KV cache memory: 14.51 GiB",
+    "(EngineCore_DP1 pid=931801) INFO 10-05 13:55:41 [kv_cache_utils.py:1087] GPU KV cache size: 190,224 tokens"
+   ]
+  },
+  {
+   "chunk": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  48%|████▊     | 10/21 [00:03<00:03,  3.1profile/s](Worker_TP2_EP2 pid=252475) INFO x",
+   "lines": [
+    {
+     "line": "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  48%|████▊     | 10/21 [00:03<00:03,  3.1profile/s]",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": 10,
+       "dp_size": null,
+       "kind": "counter",
+       "replica": "",
+       "step": "TUNE",
+       "text": "trtllm_fp4_block_scale_moe",
+       "total": 21
+      }
+     ]
+    },
+    {
+     "line": "(Worker_TP2_EP2 pid=252475) INFO x",
+     "llamacpp": [],
+     "vllm": []
+    }
+   ],
+   "name": "autotuner_flashinfer",
+   "split": [
+    "[AutoTuner]: Tuning flashinfer::trtllm_fp4_block_scale_moe:  48%|████▊     | 10/21 [00:03<00:03,  3.1profile/s]",
+    "(Worker_TP2_EP2 pid=252475) INFO x"
+   ]
+  },
+  {
+   "chunk": "[AutoTuner]: Tuning fused_moe::stage:  0%|          | 0/7 [00:00<?, ?profile/s]\n[AutoTuner]: Tuning flashinfer::flashinfer::double:  100%|##| 7/7 [00:01<00:00]",
+   "lines": [
+    {
+     "line": "[AutoTuner]: Tuning fused_moe::stage:  0%|          | 0/7 [00:00<?, ?profile/s]",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": 0,
+       "dp_size": null,
+       "kind": "counter",
+       "replica": "",
+       "step": "TUNE",
+       "text": "fused_moe::stage",
+       "total": 7
+      }
+     ]
+    },
+    {
+     "line": "[AutoTuner]: Tuning flashinfer::flashinfer::double:  100%|##| 7/7 [00:01<00:00]",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": 7,
+       "dp_size": null,
+       "kind": "counter",
+       "replica": "",
+       "step": "TUNE",
+       "text": "flashinfer::double",
+       "total": 7
+      }
+     ]
+    }
+   ],
+   "name": "autotuner_plain_op_and_nested_colons",
+   "split": [
+    "[AutoTuner]: Tuning fused_moe::stage:  0%|          | 0/7 [00:00<?, ?profile/s]",
+    "[AutoTuner]: Tuning flashinfer::flashinfer::double:  100%|##| 7/7 [00:01<00:00]"
+   ]
+  },
+  {
+   "chunk": "[AutoTuner]: Tuning started for 3 ops\n[AutoTuner]: cache hit, no Tuning needed",
+   "lines": [
+    {
+     "line": "[AutoTuner]: Tuning started for 3 ops",
+     "llamacpp": [],
+     "vllm": []
+    },
+    {
+     "line": "[AutoTuner]: cache hit, no Tuning needed",
+     "llamacpp": [],
+     "vllm": []
+    }
+   ],
+   "name": "autotuner_without_counter",
+   "split": [
+    "[AutoTuner]: Tuning started for 3 ops",
+    "[AutoTuner]: cache hit, no Tuning needed"
+   ]
+  },
+  {
+   "chunk": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  10%|█         | 1/10 [00:00<00:02,  4.40it/s]\nCapturing CUDA graphs (decode, FULL): 100%|██████████| 67/67 [00:05<00:00, 12.3it/s]\n(Worker_TP0 pid=9) INFO Graph capturing finished in 6 secs, took 0.43 GiB\nCapturing CUDA graphs: no counter here",
+   "lines": [
+    {
+     "line": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  10%|█         | 1/10 [00:00<00:02,  4.40it/s]",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": 1,
+       "dp_size": null,
+       "kind": "counter",
+       "replica": "",
+       "step": "GRAPHS",
+       "text": "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  10%|█         | 1/10 [00:00<00:02,  4.40it/s]",
+       "total": 10
+      }
+     ]
+    },
+    {
+     "line": "Capturing CUDA graphs (decode, FULL): 100%|██████████| 67/67 [00:05<00:00, 12.3it/s]",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": 67,
+       "dp_size": null,
+       "kind": "counter",
+       "replica": "",
+       "step": "GRAPHS",
+       "text": "Capturing CUDA graphs (decode, FULL): 100%|██████████| 67/67 [00:05<00:00, 12.3it/s]",
+       "total": 67
+      }
+     ]
+    },
+    {
+     "line": "(Worker_TP0 pid=9) INFO Graph capturing finished in 6 secs, took 0.43 GiB",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "step_end",
+       "replica": "Worker_TP0:9",
+       "step": "GRAPHS",
+       "text": "INFO Graph capturing finished in 6 secs, took 0.43 GiB",
+       "total": null
+      }
+     ]
+    },
+    {
+     "line": "Capturing CUDA graphs: no counter here",
+     "llamacpp": [],
+     "vllm": []
+    }
+   ],
+   "name": "graphs_counter_and_finish",
+   "split": [
+    "Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  10%|█         | 1/10 [00:00<00:02,  4.40it/s]",
+    "Capturing CUDA graphs (decode, FULL): 100%|██████████| 67/67 [00:05<00:00, 12.3it/s]",
+    "(Worker_TP0 pid=9) INFO Graph capturing finished in 6 secs, took 0.43 GiB",
+    "Capturing CUDA graphs: no counter here"
+   ]
+  },
+  {
+   "chunk": "(EngineCore_DP2 pid=931802) INFO 10-05 13:56:20 [core.py:243] init engine (profile, create kv cache, warmup model) took 95.21 seconds",
+   "lines": [
+    {
+     "line": "(EngineCore_DP2 pid=931802) INFO 10-05 13:56:20 [core.py:243] init engine (profile, create kv cache, warmup model) took 95.21 seconds",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "engine_ready",
+       "replica": "EngineCore_DP2",
+       "step": null,
+       "text": "INFO 10-05 13:56:20 [core.py:243] init engine (profile, create kv cache, warmup model) took 95.21 seconds",
+       "total": null
+      }
+     ]
+    }
+   ],
+   "name": "engine_ready",
+   "split": [
+    "(EngineCore_DP2 pid=931802) INFO 10-05 13:56:20 [core.py:243] init engine (profile, create kv cache, warmup model) took 95.21 seconds"
+   ]
+  },
+  {
+   "chunk": "INFO 10-05 13:49:11 [api_utils.py:273] non-default args: {'model_tag': 'Qwen/Qwen3.8-27B-FP8', 'data_parallel_size': 3, 'tensor_parallel_size': 2}\n(APIServer pid=251173) INFO non-default args: {'model_tag': 'nvidia/GLM-5.2-NVFP4', 'tensor_parallel_size': 8}\n(MainProcess pid=77) INFO non-default args: {'data_parallel_size':12}",
+   "lines": [
+    {
+     "line": "INFO 10-05 13:49:11 [api_utils.py:273] non-default args: {'model_tag': 'Qwen/Qwen3.8-27B-FP8', 'data_parallel_size': 3, 'tensor_parallel_size': 2}",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": null,
+       "dp_size": 3,
+       "kind": "layout",
+       "replica": "",
+       "step": null,
+       "text": "INFO 10-05 13:49:11 [api_utils.py:273] non-default args: {'model_tag': 'Qwen/Qwen3.8-27B-FP8', 'data_parallel_size': 3, 'tensor_parallel_size': 2}",
+       "total": null
+      }
+     ]
+    },
+    {
+     "line": "(APIServer pid=251173) INFO non-default args: {'model_tag': 'nvidia/GLM-5.2-NVFP4', 'tensor_parallel_size': 8}",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": null,
+       "dp_size": 1,
+       "kind": "layout",
+       "replica": "APIServer",
+       "step": null,
+       "text": "INFO non-default args: {'model_tag': 'nvidia/GLM-5.2-NVFP4', 'tensor_parallel_size': 8}",
+       "total": null
+      }
+     ]
+    },
+    {
+     "line": "(MainProcess pid=77) INFO non-default args: {'data_parallel_size':12}",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": null,
+       "dp_size": 12,
+       "kind": "layout",
+       "replica": "MainProcess",
+       "step": null,
+       "text": "INFO non-default args: {'data_parallel_size':12}",
+       "total": null
+      }
+     ]
+    }
+   ],
+   "name": "layout_with_and_without_dp",
+   "split": [
+    "INFO 10-05 13:49:11 [api_utils.py:273] non-default args: {'model_tag': 'Qwen/Qwen3.8-27B-FP8', 'data_parallel_size': 3, 'tensor_parallel_size': 2}",
+    "(APIServer pid=251173) INFO non-default args: {'model_tag': 'nvidia/GLM-5.2-NVFP4', 'tensor_parallel_size': 8}",
+    "(MainProcess pid=77) INFO non-default args: {'data_parallel_size':12}"
+   ]
+  },
+  {
+   "chunk": "(Worker_TP0\u00a0pid=12)\u2003Loading weights took 1.0 seconds\n(EngineCore_DP0\u3000pid=1) GPU KV cache size: 10 tokens",
+   "lines": [
+    {
+     "line": "(Worker_TP0\u00a0pid=12)\u2003Loading weights took 1.0 seconds",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "step_end",
+       "replica": "Worker_TP0:12",
+       "step": "WEIGHTS",
+       "text": "Loading weights took 1.0 seconds",
+       "total": null
+      }
+     ]
+    },
+    {
+     "line": "(EngineCore_DP0\u3000pid=1) GPU KV cache size: 10 tokens",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "step_end",
+       "replica": "EngineCore_DP0",
+       "step": "KV",
+       "text": "GPU KV cache size: 10 tokens",
+       "total": null
+      },
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "step_end",
+       "replica": "EngineCore_DP0",
+       "step": "COMPILE",
+       "text": "GPU KV cache size: 10 tokens",
+       "total": null
+      }
+     ]
+    }
+   ],
+   "name": "unicode_whitespace_in_prefix",
+   "split": [
+    "(Worker_TP0\u00a0pid=12)\u2003Loading weights took 1.0 seconds",
+    "(EngineCore_DP0\u3000pid=1) GPU KV cache size: 10 tokens"
+   ]
+  },
+  {
+   "chunk": "(Worker_TP0 pid=1) non-default args: Loading weights took 'data_parallel_size': 2\n(Worker_TP0 pid=1) Loading safetensors checkpoint shards: Loading weights took 3/4 x\n(Worker_TP0 pid=1) Available KV cache memory: 1 GiB init engine (profile, create kv cache, warmup model) took 1 s",
+   "lines": [
+    {
+     "line": "(Worker_TP0 pid=1) non-default args: Loading weights took 'data_parallel_size': 2",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": null,
+       "dp_size": 2,
+       "kind": "layout",
+       "replica": "Worker_TP0:1",
+       "step": null,
+       "text": "non-default args: Loading weights took 'data_parallel_size': 2",
+       "total": null
+      }
+     ]
+    },
+    {
+     "line": "(Worker_TP0 pid=1) Loading safetensors checkpoint shards: Loading weights took 3/4 x",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": 3,
+       "dp_size": null,
+       "kind": "counter",
+       "replica": "Worker_TP0:1",
+       "step": "WEIGHTS",
+       "text": "Loading safetensors checkpoint shards: Loading weights took 3/4 x",
+       "total": 4
+      }
+     ]
+    },
+    {
+     "line": "(Worker_TP0 pid=1) Available KV cache memory: 1 GiB init engine (profile, create kv cache, warmup model) took 1 s",
+     "llamacpp": [],
+     "vllm": [
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "step_end",
+       "replica": "Worker_TP0:1",
+       "step": "KV",
+       "text": "Available KV cache memory: 1 GiB init engine (profile, create kv cache, warmup model) took 1 s",
+       "total": null
+      },
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "step_end",
+       "replica": "Worker_TP0:1",
+       "step": "COMPILE",
+       "text": "Available KV cache memory: 1 GiB init engine (profile, create kv cache, warmup model) took 1 s",
+       "total": null
+      }
+     ]
+    }
+   ],
+   "name": "first_rule_wins",
+   "split": [
+    "(Worker_TP0 pid=1) non-default args: Loading weights took 'data_parallel_size': 2",
+    "(Worker_TP0 pid=1) Loading safetensors checkpoint shards: Loading weights took 3/4 x",
+    "(Worker_TP0 pid=1) Available KV cache memory: 1 GiB init engine (profile, create kv cache, warmup model) took 1 s"
+   ]
+  },
+  {
+   "chunk": "srv    load_model: loading model '/models/qwen2.5-7b-instruct-q4_k_m.gguf'\nload_tensors: loading model tensors, this can take a while... (mmap = true)\nllama_model_load: loading tensors 25%\nllama_model_load: loading tensors\u300050%\nllama_model_load: loading tensors done\nllama_model_load: loading tensors (no pct)\nmain: loading model took 1234.5 ms\nsrv  load_model: Model loaded\nmain: server is listening on http://127.0.0.1:8080 - starting the main loop\nLOADING MODEL /x\nSERVER IS LISTENING\nloading tensors 100% and model loaded",
+   "lines": [
+    {
+     "line": "srv    load_model: loading model '/models/qwen2.5-7b-instruct-q4_k_m.gguf'",
+     "llamacpp": [
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "step_start",
+       "replica": "",
+       "step": "WEIGHTS",
+       "text": "srv    load_model: loading model '/models/qwen2.5-7b-instruct-q4_k_m.gguf'",
+       "total": null
+      }
+     ],
+     "vllm": []
+    },
+    {
+     "line": "load_tensors: loading model tensors, this can take a while... (mmap = true)",
+     "llamacpp": [
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "step_start",
+       "replica": "",
+       "step": "WEIGHTS",
+       "text": "load_tensors: loading model tensors, this can take a while... (mmap = true)",
+       "total": null
+      }
+     ],
+     "vllm": []
+    },
+    {
+     "line": "llama_model_load: loading tensors 25%",
+     "llamacpp": [
+      {
+       "count": 25,
+       "dp_size": null,
+       "kind": "counter",
+       "replica": "",
+       "step": "WEIGHTS",
+       "text": "llama_model_load: loading tensors 25%",
+       "total": 100
+      }
+     ],
+     "vllm": []
+    },
+    {
+     "line": "llama_model_load: loading tensors\u300050%",
+     "llamacpp": [
+      {
+       "count": 50,
+       "dp_size": null,
+       "kind": "counter",
+       "replica": "",
+       "step": "WEIGHTS",
+       "text": "llama_model_load: loading tensors\u300050%",
+       "total": 100
+      }
+     ],
+     "vllm": []
+    },
+    {
+     "line": "llama_model_load: loading tensors done",
+     "llamacpp": [
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "step_end",
+       "replica": "",
+       "step": "WEIGHTS",
+       "text": "llama_model_load: loading tensors done",
+       "total": null
+      }
+     ],
+     "vllm": []
+    },
+    {
+     "line": "llama_model_load: loading tensors (no pct)",
+     "llamacpp": [],
+     "vllm": []
+    },
+    {
+     "line": "main: loading model took 1234.5 ms",
+     "llamacpp": [
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "step_end",
+       "replica": "",
+       "step": "WEIGHTS",
+       "text": "main: loading model took 1234.5 ms",
+       "total": null
+      }
+     ],
+     "vllm": []
+    },
+    {
+     "line": "srv  load_model: Model loaded",
+     "llamacpp": [
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "engine_ready",
+       "replica": "",
+       "step": null,
+       "text": "srv  load_model: Model loaded",
+       "total": null
+      }
+     ],
+     "vllm": []
+    },
+    {
+     "line": "main: server is listening on http://127.0.0.1:8080 - starting the main loop",
+     "llamacpp": [
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "engine_ready",
+       "replica": "",
+       "step": null,
+       "text": "main: server is listening on http://127.0.0.1:8080 - starting the main loop",
+       "total": null
+      }
+     ],
+     "vllm": []
+    },
+    {
+     "line": "LOADING MODEL /x",
+     "llamacpp": [
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "step_start",
+       "replica": "",
+       "step": "WEIGHTS",
+       "text": "LOADING MODEL /x",
+       "total": null
+      }
+     ],
+     "vllm": []
+    },
+    {
+     "line": "SERVER IS LISTENING",
+     "llamacpp": [
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "engine_ready",
+       "replica": "",
+       "step": null,
+       "text": "SERVER IS LISTENING",
+       "total": null
+      }
+     ],
+     "vllm": []
+    },
+    {
+     "line": "loading tensors 100% and model loaded",
+     "llamacpp": [
+      {
+       "count": null,
+       "dp_size": null,
+       "kind": "engine_ready",
+       "replica": "",
+       "step": null,
+       "text": "loading tensors 100% and model loaded",
+       "total": null
+      }
+     ],
+     "vllm": []
+    }
+   ],
+   "name": "llamacpp_lines",
+   "split": [
+    "srv    load_model: loading model '/models/qwen2.5-7b-instruct-q4_k_m.gguf'",
+    "load_tensors: loading model tensors, this can take a while... (mmap = true)",
+    "llama_model_load: loading tensors 25%",
+    "llama_model_load: loading tensors\u300050%",
+    "llama_model_load: loading tensors done",
+    "llama_model_load: loading tensors (no pct)",
+    "main: loading model took 1234.5 ms",
+    "srv  load_model: Model loaded",
+    "main: server is listening on http://127.0.0.1:8080 - starting the main loop",
+    "LOADING MODEL /x",
+    "SERVER IS LISTENING",
+    "loading tensors 100% and model loaded"
+   ]
+  },
+  {
+   "chunk": "a\u0000b\u0007c\u000bd\fe\u001cf\u0085g\u2028h",
+   "lines": [
+    {
+     "line": "a\u0000b\u0007c\u000bd\fe\u001cf\u0085g\u2028h",
+     "llamacpp": [],
+     "vllm": []
+    }
+   ],
+   "name": "nul_and_control_chars",
+   "split": [
+    "a\u0000b\u0007c\u000bd\fe\u001cf\u0085g\u2028h"
+   ]
+  },
+  {
+   "chunk": "(Worker_TP1 pid=5) INFO NCCL version 2.27.3+cuda12.9 init_process_group",
+   "lines": [
+    {
+     "line": "(Worker_TP1 pid=5) INFO NCCL version 2.27.3+cuda12.9 init_process_group",
+     "llamacpp": [],
+     "vllm": []
+    }
+   ],
+   "name": "nccl_line",
+   "split": [
+    "(Worker_TP1 pid=5) INFO NCCL version 2.27.3+cuda12.9 init_process_group"
+   ]
+  }
+ ]
+}

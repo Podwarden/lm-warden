@@ -33,6 +33,7 @@ use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
 use crate::child::CHILD_ENV;
+use crate::engine::supervisor::models::ModelTable;
 use crate::engine::table::EngineTable;
 use crate::gpu::nvml::{NvmlSource, SystemNvml};
 use crate::gpu::run::{Runner, TokioRunner};
@@ -125,6 +126,8 @@ pub struct InternalState<R: Runner = TokioRunner, N: NvmlSource = SystemNvml> {
     pub sys: SysSources,
     pub secret: Secret,
     pub engines: EngineTable,
+    /// The model table over `engines` ([`crate::engine::supervisor::models`]).
+    pub models: ModelTable,
 }
 
 /// The child's extra environment: [`CHILD_ENV`], the internal API's URL and the secret.
@@ -175,6 +178,7 @@ pub fn internal_router<R: Runner, N: NvmlSource>(state: Arc<InternalState<R, N>>
             call(&state, |s| async move { s.probe.apple_memory().await }),
         )
         .merge(crate::engine::api::router(state.engines.clone()))
+        .merge(crate::engine::supervisor::api::router(state.models.clone()))
         .fallback(|| async { detail(StatusCode::NOT_FOUND, "not found") })
         // In front of everything, the fallback and the 405s included: without the secret
         // nothing about the API is told.
@@ -317,11 +321,13 @@ mod tests {
             FakeRunner::new([]),
             FakeNvml::from_case(&json!({"nvml": null})),
         );
+        let engines = EngineTable::new();
         Arc::new(InternalState {
             probe: Arc::new(probe),
             sys: SysSources::default(),
             secret: Secret::from_hex_for_tests(HEX),
-            engines: EngineTable::new(),
+            engines: engines.clone(),
+            models: ModelTable::new(engines),
         })
     }
 
@@ -570,7 +576,7 @@ mod tests {
         tokio::spawn(async move { axum::serve(up_listener, up_app).await.unwrap() });
 
         let cfg = Config::from_env(|_| None).unwrap();
-        let router = build_router(&cfg, Upstream::new(up_port), &Community).unwrap();
+        let router = build_router(&cfg, Upstream::new(up_port), &Community, None).unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move {
@@ -975,6 +981,91 @@ mod tests {
         assert_eq!(state.engines.running(), 0, "an unauthorized spawn ran");
     }
 
+    #[tokio::test]
+    async fn model_routes_need_the_secret_and_are_served() {
+        let (addr, state) = serve_state().await;
+        let dir = tempfile::tempdir().unwrap();
+        let load = json!({
+            "port": 10000,
+            "claim": {"gpu_indices": [0], "label": "m", "weights_bytes": null, "kv": null},
+            "spawn": serde_json::from_str::<Value>(&spawn_body(dir.path(), "m", &["sh", "-c", "exec sleep 600"])).unwrap(),
+            "meta": null,
+        })
+        .to_string();
+        for (method, path, body) in [
+            (
+                Method::POST,
+                format!("{PREFIX}/admission"),
+                r#"{"kind":"gpus"}"#,
+            ),
+            (Method::POST, format!("{PREFIX}/ports/allocate"), ""),
+            (
+                Method::POST,
+                format!("{PREFIX}/ports/release"),
+                r#"{"port":10000}"#,
+            ),
+            (Method::GET, format!("{PREFIX}/models"), ""),
+            (
+                Method::POST,
+                format!("{PREFIX}/models/m/claim"),
+                r#"{"holder":"load"}"#,
+            ),
+            (
+                Method::POST,
+                format!("{PREFIX}/models/m/release-claim"),
+                r#"{"holder":"load"}"#,
+            ),
+            (
+                Method::POST,
+                format!("{PREFIX}/models/m/load"),
+                load.as_str(),
+            ),
+            (
+                Method::POST,
+                format!("{PREFIX}/models/m/state"),
+                r#"{"to":"warming"}"#,
+            ),
+            (
+                Method::POST,
+                format!("{PREFIX}/models/m/unload"),
+                r#"{"force":true}"#,
+            ),
+            (
+                Method::GET,
+                format!("{PREFIX}/models/m/exit?generation=1&timeout_s=0"),
+                "",
+            ),
+            (
+                Method::GET,
+                format!("{PREFIX}/models/m/load-outcome?generation=1&timeout_s=0"),
+                "",
+            ),
+            (
+                Method::POST,
+                format!("{PREFIX}/models/m/load-end"),
+                r#"{"generation":1}"#,
+            ),
+            (Method::GET, format!("{PREFIX}/load-progress"), ""),
+            (Method::GET, format!("{PREFIX}/load-progress/m"), ""),
+        ] {
+            for auth in [None, Some("Bearer x")] {
+                let (status, text) = call_with(addr, method.clone(), &path, auth, body).await;
+                assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}");
+                assert_eq!(text, r#"{"detail":"unauthorized"}"#);
+            }
+        }
+        assert_eq!(state.engines.running(), 0, "an unauthorized load ran");
+        // With the secret, the routes are the model table's.
+        let (status, v) = post(addr, &format!("{PREFIX}/ports/allocate"), "").await;
+        assert_eq!((status, v), (StatusCode::OK, json!({"port": 10000})));
+        let (status, v) = post(addr, &format!("{PREFIX}/models/m/load"), &load).await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        assert_eq!(state.models.snapshot().models["m"].port, 10000);
+        let (status, v) = get(addr, &format!("{PREFIX}/load-progress")).await;
+        assert_eq!((status, v), (StatusCode::OK, json!([])));
+        stop_all(&state).await;
+    }
+
     // ---- docker runs -------------------------------------------------------------
 
     fn golden_requests(name: &str) -> Vec<Value> {
@@ -1001,11 +1092,13 @@ mod tests {
             FakeRunner::new([]),
             FakeNvml::from_case(&json!({"nvml": null})),
         );
+        let engines = EngineTable::with_docker(docker_settings(host));
         let state = Arc::new(InternalState {
             probe: Arc::new(probe),
             sys: SysSources::default(),
             secret: Secret::from_hex_for_tests(HEX),
-            engines: EngineTable::with_docker(docker_settings(host)),
+            engines: engines.clone(),
+            models: ModelTable::new(engines),
         });
         let (addr, _) = serve_internal(internal_router(Arc::clone(&state)))
             .await
@@ -1305,6 +1398,8 @@ mod tests {
         start_delay: Duration,
         /// `DELETE /containers/<id>` answers this status (`204` when `None`).
         delete_status: Option<u16>,
+        /// `DELETE /containers/<id>` answers after this long.
+        delete_delay: Duration,
     }
 
     /// A daemon that keeps state, enough for spawns of model `m1` that overlap: containers by
@@ -1374,13 +1469,18 @@ mod tests {
                 }
                 ("POST", "start") => Reply::After(d.start_delay, Box::new(Reply::Empty(204))),
                 ("GET", "logs") => Reply::from_recorded(&golden[9]["response"]),
-                ("DELETE", "") => match d.delete_status {
-                    Some(status) => Reply::Json(status, json!({"message": "contract: remove failed"})),
-                    None => {
-                        st.names.retain(|_, v| *v != id);
-                        Reply::Empty(204)
-                    }
-                },
+                ("DELETE", "") => Reply::After(
+                    d.delete_delay,
+                    Box::new(match d.delete_status {
+                        Some(status) => {
+                            Reply::Json(status, json!({"message": "contract: remove failed"}))
+                        }
+                        None => {
+                            st.names.retain(|_, v| *v != id);
+                            Reply::Empty(204)
+                        }
+                    }),
+                ),
                 ("POST", "wait") => Reply::Json(200, json!({"StatusCode": 0, "Error": null})),
                 _ => Reply::Empty(204),
             }
@@ -1531,6 +1631,132 @@ mod tests {
         )
         .await;
         assert_eq!(state.engines.running(), 0);
+    }
+
+    #[tokio::test]
+    async fn an_abandoned_engine_already_gone_is_not_a_failure() {
+        // The forced remove of an abandoned container answers 404 (someone removed it
+        // first): the container is gone, which is all the remove was for.
+        let dir = tempfile::tempdir().unwrap();
+        let fake = model_daemon(Daemon {
+            start_delay: Duration::from_millis(1000),
+            delete_status: Some(404),
+            ..Daemon::default()
+        })
+        .await;
+        let (addr, state) = serve_docker(format!("unix://{}", fake.socket().display())).await;
+        crate::engine::capture::take();
+        let caller = spawn_call(addr, dir.path());
+        assert!(
+            fake.wait_until(Duration::from_secs(5), saw("/c1/start", "POST"))
+                .await
+        );
+        caller.abort();
+        let said = said_eventually(
+            "engine for m1 started after its caller went away; it was already gone",
+        )
+        .await;
+        assert!(!said.iter().any(|l| l.contains("failed")), "{said:?}");
+        assert_eq!(state.engines.running(), 0);
+    }
+
+    /// Spawns `m1` through the route and waits for its answer: the run id.
+    async fn spawned_run(addr: SocketAddr, dir: &std::path::Path) -> String {
+        let (status, v) = spawn_call(addr, dir).await.unwrap();
+        assert_eq!(status, StatusCode::OK, "{v}");
+        v["run_id"].as_str().unwrap().to_string()
+    }
+
+    #[tokio::test]
+    async fn an_abandoned_run_counts_in_flight_for_the_exit_stop() {
+        // A run taken back after it was added (its caller went away before the answer):
+        // until its forced remove has answered it counts as a docker spawn in flight, so
+        // lmw's exit stop waits for the remove instead of exiting under it.
+        let dir = tempfile::tempdir().unwrap();
+        let fake = model_daemon(Daemon {
+            delete_delay: Duration::from_millis(1000),
+            ..Daemon::default()
+        })
+        .await;
+        let (addr, state) = serve_docker(format!("unix://{}", fake.socket().display())).await;
+        let run_id = spawned_run(addr, dir.path()).await;
+        crate::engine::capture::take();
+        let table = state.engines.clone();
+        let abandon = tokio::spawn(async move { table.abandon_docker(&run_id, "m1").await });
+        assert!(
+            fake.wait_until(Duration::from_secs(5), saw("/containers/c1", "DELETE"))
+                .await
+        );
+        assert_eq!(state.engines.running(), 0);
+        assert_eq!(state.engines.docker_spawns_in_flight(), 1);
+        let n = crate::supervise::stop_engines(&state.engines, Duration::from_secs(5)).await;
+        assert_eq!(n, 0);
+        // The exit stop returned only once the remove had answered and been said.
+        assert_eq!(state.engines.docker_spawns_in_flight(), 0);
+        assert_eq!(
+            crate::engine::capture::take(),
+            ["engine for m1 started after its caller went away; removed"]
+        );
+        abandon.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_abandoned_run_is_removed_under_the_spawn_lock_of_its_name() {
+        // R1 is added, then a reload (A2) of the same model starts and holds the name's
+        // spawn lock while its container starts; R1's caller goes away now. R1's forced
+        // remove waits for A2 to end, so it never races A2 at the name; A2's leftover removal
+        // got there first, and the remove's 404 is not said as a failure.
+        let dir = tempfile::tempdir().unwrap();
+        let fake = model_daemon(Daemon {
+            start_delay: Duration::from_millis(1000),
+            ..Daemon::default()
+        })
+        .await;
+        let (addr, state) = serve_docker(format!("unix://{}", fake.socket().display())).await;
+        let r1 = spawned_run(addr, dir.path()).await;
+        let a2 = spawn_call(addr, dir.path());
+        assert!(
+            fake.wait_until(Duration::from_secs(5), saw("/c2/start", "POST"))
+                .await
+        );
+        crate::engine::capture::take();
+        let table = state.engines.clone();
+        let abandon = tokio::spawn(async move { table.abandon_docker(&r1, "m1").await });
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while state.engines.docker_spawns_in_flight() < 2 {
+            assert!(tokio::time::Instant::now() < deadline);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let (status, v) = tokio::time::timeout(Duration::from_secs(10), a2)
+            .await
+            .expect("A2 answers")
+            .unwrap();
+        assert_eq!(status, StatusCode::OK, "{v}");
+        tokio::time::timeout(Duration::from_secs(10), abandon)
+            .await
+            .expect("the abandon ends")
+            .unwrap();
+        let reqs = short(&fake.requests());
+        let a2_done = reqs
+            .iter()
+            .rposition(|l| l == "GET /containers/c2/json")
+            .unwrap();
+        let removes: Vec<usize> = reqs
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| *l == "DELETE /containers/c1")
+            .map(|(i, _)| i)
+            .collect();
+        // A2's leftover removal, then (after A2 ended) R1's own.
+        assert_eq!(removes.len(), 2, "{reqs:?}");
+        assert!(removes[0] < a2_done && a2_done < removes[1], "{reqs:?}");
+        assert_eq!(
+            crate::engine::capture::take(),
+            ["engine for m1 started after its caller went away; it was already gone"]
+        );
+        assert_eq!(state.engines.running(), 1);
+        assert_eq!(state.engines.docker_spawns_in_flight(), 0);
+        stop_all(&state).await;
     }
 
     #[tokio::test]

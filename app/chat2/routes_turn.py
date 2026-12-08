@@ -506,7 +506,9 @@ async def _turn_locked(
     # `turn` wrapper's release-on-raise cannot double-fire once the runner owns
     # the lock.
     registry: LiveTurns = request.app.state.chat2_live_turns
-    live = registry.start(chat_id, request_id=body.request_id, message_id=assistant_id)
+    live = registry.start(
+        chat_id, request_id=body.request_id, message_id=assistant_id, token_id=key_id
+    )
     live.task = _spawn(
         _run_turn(
             app=request.app,

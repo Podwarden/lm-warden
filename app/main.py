@@ -2,6 +2,7 @@ import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -43,7 +44,49 @@ def _lmw_spawns(settings: object) -> bool:
     return True
 
 
-def _build_engine_driver(settings):
+async def _build_supervisor(
+    settings: Any, *, profile: str, kv_store: Any, on_wrapper_spawn: Any
+) -> tuple[Any, Any]:
+    """The port allocator and the supervisor. Where ``lmw`` spawns the engines
+    (``_lmw_spawns``), the supervisor's state, the port pool and the load
+    admission live in ``lmw`` too: ``LmwPortAllocator`` and ``LmwSupervisor``,
+    after ``lmw`` is told how to admit loads. Otherwise (``VW_ENGINE_SPAWN=python``,
+    or not behind ``lmw``) the Python ``PortAllocator``, ``Supervisor`` and
+    admission, as before."""
+    driver = _build_engine_driver(settings)
+    if _lmw_spawns(settings):
+        from app.runtime.lmw_supervisor import (
+            LmwPortAllocator,
+            LmwSupervisor,
+            configure_admission,
+        )
+
+        lmw_ports = LmwPortAllocator()
+        admission = await configure_admission(profile)
+        return lmw_ports, LmwSupervisor(
+            settings,
+            ports=lmw_ports,
+            driver=driver,
+            on_wrapper_spawn=on_wrapper_spawn,
+            kv_store=kv_store,
+            admission_kind=admission.kind,
+            admission_pending=None if admission.configured else admission.body,
+            budget_bytes=admission.body.get("budget_bytes"),
+        )
+    from app.runtime.unified_admission import admission_for_profile
+
+    ports = PortAllocator(start=10000, end=10999)
+    return ports, Supervisor(
+        settings,
+        ports=ports,
+        driver=driver,
+        on_wrapper_spawn=on_wrapper_spawn,
+        kv_store=kv_store,
+        admission=await admission_for_profile(profile, hf_cache_dir=settings.hf_cache_dir),
+    )
+
+
+def _build_engine_driver(settings: Any) -> Any:
     """Pick the engine driver from settings (#160). Default is the
     in-container subprocess driver. The docker driver is opt-in and, until
     image-channel resolution lands in P2 (#161), requires an explicit
@@ -213,19 +256,13 @@ async def lifespan(app: FastAPI):
     # Metal design s10: the load admission is chosen once from the deployment
     # profile -- GpuOwnership on linux (unchanged), unified-memory bytes on apple.
     from app import platform_profile
-    from app.runtime.unified_admission import admission_for_profile
     from app.runtime.watchdog import record_wrapper_pid
 
-    app.state.port_allocator = PortAllocator(start=10000, end=10999)
-    app.state.supervisor = Supervisor(
+    app.state.port_allocator, app.state.supervisor = await _build_supervisor(
         app.state.settings,
-        ports=app.state.port_allocator,
-        driver=_build_engine_driver(app.state.settings),
-        on_wrapper_spawn=record_wrapper_pid,
+        profile=platform_profile.PROFILE,
         kv_store=app.state.kv_store,
-        admission=await admission_for_profile(
-            platform_profile.PROFILE, hf_cache_dir=app.state.settings.hf_cache_dir
-        ),
+        on_wrapper_spawn=record_wrapper_pid,
     )
 
     # Model load-progress registry (2026-10-18).  In-memory per-load tracker

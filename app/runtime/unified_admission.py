@@ -199,6 +199,56 @@ def kv_cache_reserve(
     return KvReserve(nbytes=int(elements * (k + v) / 2), context=context, firm=firm)
 
 
+def budget_unknown_message(name: str) -> str:
+    """The refusal when the unified-memory budget is unknown (<= 0)."""
+    return (
+        f"Cannot load '{name}': the unified-memory budget could not be "
+        "determined (machine memory unreadable, or the OS reserve leaves "
+        "nothing for models). Refusing rather than risk overcommitting."
+    )
+
+
+def size_unknown_message(name: str) -> str:
+    """The refusal when the model's size could not be measured (<= 0)."""
+    return (
+        f"Cannot load '{name}': its size could not be measured (are the "
+        "model files downloaded?). Refusing rather than admit it at zero cost."
+    )
+
+
+def over_budget_message(
+    name: str,
+    needed: int,
+    used: int,
+    weights: int,
+    kv: KvReserve,
+    budget_bytes: int,
+    holders: list[tuple[str, int]],
+) -> str:
+    """The refusal when ``needed`` firm bytes do not fit next to ``used``;
+    ``holders`` are the models holding firm bytes, ``(label, firm bytes)``,
+    first claimed first."""
+    if holders:
+        listed = ", ".join(f"'{label}' ({_gib(b)})" for label, b in holders)
+        occupied = f"; {_gib(used)} is already used by {listed}"
+        remedy = "unload a model first, or load a smaller one."
+    else:
+        occupied = ""
+        remedy = "load a smaller model."
+    if kv.firm and kv.nbytes:
+        needs = (
+            f"{_gib(needed)} ({_gib(weights)} weights + {_gib(kv.nbytes)} KV cache "
+            f"for a {kv.context}-token context)"
+        )
+        remedy = remedy[:-1] + ", or lower max_model_len."
+    else:
+        needs = _gib(needed)
+    return (
+        f"Not enough unified memory to load '{name}': it needs about {needs} "
+        f"of a {_gib(budget_bytes)} model budget{occupied} — {remedy}"
+    )
+
+
 class UnifiedMemoryAdmission:
     """Admit loads against a unified-memory weights budget, in bytes."""
 
@@ -234,21 +284,14 @@ class UnifiedMemoryAdmission:
             if model_id in self._firm:
                 return  # re-claim by the holder: already counted
             if self.budget_bytes <= 0:
-                raise GpuConflict(
-                    f"Cannot load '{name}': the unified-memory budget could not be "
-                    "determined (machine memory unreadable, or the OS reserve leaves "
-                    "nothing for models). Refusing rather than risk overcommitting."
-                )
+                raise GpuConflict(budget_unknown_message(name))
             try:
                 needed = int(self._estimate(model))
             except Exception as error:
                 logger.warning("unified admission: estimate for %s failed: %s", model_id, error)
                 needed = 0
             if needed <= 0:
-                raise GpuConflict(
-                    f"Cannot load '{name}': its size could not be measured (are the "
-                    "model files downloaded?). Refusing rather than admit it at zero cost."
-                )
+                raise GpuConflict(size_unknown_message(name))
             kv = self._kv(model_id, model, overrides, needed)
             firm = needed + (kv.nbytes if kv.firm else 0)
             used = sum(self._firm.values())
@@ -289,27 +332,8 @@ class UnifiedMemoryAdmission:
 
     def _refusal(self, name: str, needed: int, used: int, weights: int, kv: KvReserve) -> str:
         """Name the occupants and the way out. Caller holds the lock."""
-        if self._firm:
-            listed = ", ".join(
-                f"'{self._labels.get(m, m)}' ({_gib(b)})" for m, b in self._firm.items()
-            )
-            occupied = f"; {_gib(used)} is already used by {listed}"
-            remedy = "unload a model first, or load a smaller one."
-        else:
-            occupied = ""
-            remedy = "load a smaller model."
-        if kv.firm and kv.nbytes:
-            needs = (
-                f"{_gib(needed)} ({_gib(weights)} weights + {_gib(kv.nbytes)} KV cache "
-                f"for a {kv.context}-token context)"
-            )
-            remedy = remedy[:-1] + ", or lower max_model_len."
-        else:
-            needs = _gib(needed)
-        return (
-            f"Not enough unified memory to load '{name}': it needs about {needs} "
-            f"of a {_gib(self.budget_bytes)} model budget{occupied} — {remedy}"
-        )
+        holders = [(self._labels.get(m, m), b) for m, b in self._firm.items()]
+        return over_budget_message(name, needed, used, weights, kv, self.budget_bytes, holders)
 
     def release(self, model_id: str) -> None:
         with self._lock:
@@ -379,6 +403,14 @@ def _config_kv_estimate(hf_cache_dir: Path) -> Callable[[Any, dict[str, Any] | N
     return kv_estimate
 
 
+async def unified_budget() -> int:
+    """The unified-memory model budget in bytes: ``unified_weights_budget`` of the
+    live capacity reading (see ``admission_for_profile``)."""
+    from app.system import gpu
+
+    return (await gpu._apple_capacity()).weights_budget()
+
+
 async def admission_for_profile(profile: str, *, hf_cache_dir: Any) -> Any:
     """Choose the supervisor's admission once, from the deployment profile.
 
@@ -394,11 +426,8 @@ async def admission_for_profile(profile: str, *, hf_cache_dir: Any) -> Any:
     """
     if profile != "apple":
         return GpuOwnership()
-    from app.system import gpu
-
-    budget = (await gpu._apple_capacity()).weights_budget()
     return UnifiedMemoryAdmission(
-        budget_bytes=budget,
+        budget_bytes=await unified_budget(),
         estimate=_loaded_files_estimate(hf_cache_dir),
         kv_estimate=_config_kv_estimate(hf_cache_dir),
     )

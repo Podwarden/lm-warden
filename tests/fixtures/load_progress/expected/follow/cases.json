@@ -1,0 +1,889 @@
+{
+ "_about": "utf8: codecs.getincrementaldecoder('utf-8')(errors='replace'); chunks (int lists) are decoded in order with final=False, decoded[i] is the output for chunks[i]; pending_flush is decode(b'', final=True) after the last chunk (the follower never flushes; informational). follower: LogFollower scripts on one file path. Ops: write {bytes} (create or truncate in place, same inode, then write), append {bytes}, rotate {bytes} (write a new file and rename it over the path: new inode), delete, new_follower (construct; starts at the current size), read (read_new; expect is {text} or, past 2000 chars, {len_chars, sha256_utf8, head, tail}), close. bytes specs are macros: int list | string (UTF-8) | {repeat: spec, times: n} | {concat: [spec, ...]}. read cap = 4 MiB.",
+ "follower": [
+  {
+   "name": "starts_at_end_of_reused_log",
+   "note": null,
+   "ops": [
+    {
+     "bytes": "previous run line\n",
+     "op": "write"
+    },
+    {
+     "op": "new_follower"
+    },
+    {
+     "expect": {
+      "text": ""
+     },
+     "op": "read"
+    },
+    {
+     "bytes": "new line 1\r\nnew line 2",
+     "op": "append"
+    },
+    {
+     "expect": {
+      "text": "new line 1\r\nnew line 2"
+     },
+     "op": "read"
+    },
+    {
+     "expect": {
+      "text": ""
+     },
+     "op": "read"
+    }
+   ]
+  },
+  {
+   "name": "missing_file_then_created",
+   "note": null,
+   "ops": [
+    {
+     "op": "new_follower"
+    },
+    {
+     "expect": {
+      "text": ""
+     },
+     "op": "read"
+    },
+    {
+     "bytes": "first\n",
+     "op": "write"
+    },
+    {
+     "expect": {
+      "text": "first\n"
+     },
+     "op": "read"
+    },
+    {
+     "bytes": "second\n",
+     "op": "append"
+    },
+    {
+     "expect": {
+      "text": "second\n"
+     },
+     "op": "read"
+    }
+   ]
+  },
+  {
+   "name": "truncation_reopens_from_zero",
+   "note": null,
+   "ops": [
+    {
+     "bytes": "aaaaaaaaaaaaaaaaaaaa\n",
+     "op": "write"
+    },
+    {
+     "op": "new_follower"
+    },
+    {
+     "bytes": "bbbb\n",
+     "op": "append"
+    },
+    {
+     "expect": {
+      "text": "bbbb\n"
+     },
+     "op": "read"
+    },
+    {
+     "bytes": "cc\n",
+     "op": "write"
+    },
+    {
+     "expect": {
+      "text": "cc\n"
+     },
+     "op": "read"
+    }
+   ]
+  },
+  {
+   "name": "truncate_then_grow_past_offset_is_not_detected",
+   "note": "size never drops below the offset between two reads, so the follower reads on from its old offset",
+   "ops": [
+    {
+     "bytes": "0123456789\n",
+     "op": "write"
+    },
+    {
+     "op": "new_follower"
+    },
+    {
+     "expect": {
+      "text": ""
+     },
+     "op": "read"
+    },
+    {
+     "bytes": "ABCDEFGHIJKLMNOPQRSTUVWXYZ\n",
+     "op": "write"
+    },
+    {
+     "expect": {
+      "text": "LMNOPQRSTUVWXYZ\n"
+     },
+     "op": "read"
+    }
+   ]
+  },
+  {
+   "name": "rotation_reopens_from_zero",
+   "note": null,
+   "ops": [
+    {
+     "bytes": "old\n",
+     "op": "write"
+    },
+    {
+     "op": "new_follower"
+    },
+    {
+     "bytes": "old2\n",
+     "op": "append"
+    },
+    {
+     "expect": {
+      "text": "old2\n"
+     },
+     "op": "read"
+    },
+    {
+     "bytes": "rotated first line\n",
+     "op": "rotate"
+    },
+    {
+     "expect": {
+      "text": "rotated first line\n"
+     },
+     "op": "read"
+    },
+    {
+     "bytes": "rotated second\n",
+     "op": "append"
+    },
+    {
+     "expect": {
+      "text": "rotated second\n"
+     },
+     "op": "read"
+    }
+   ]
+  },
+  {
+   "name": "deleted_then_recreated",
+   "note": null,
+   "ops": [
+    {
+     "bytes": "x\n",
+     "op": "write"
+    },
+    {
+     "op": "new_follower"
+    },
+    {
+     "bytes": "y\n",
+     "op": "append"
+    },
+    {
+     "expect": {
+      "text": "y\n"
+     },
+     "op": "read"
+    },
+    {
+     "op": "delete"
+    },
+    {
+     "expect": {
+      "text": ""
+     },
+     "op": "read"
+    },
+    {
+     "bytes": "z after recreate\n",
+     "op": "write"
+    },
+    {
+     "expect": {
+      "text": "after recreate\n"
+     },
+     "op": "read"
+    }
+   ]
+  },
+  {
+   "name": "multibyte_split_across_reads",
+   "note": null,
+   "ops": [
+    {
+     "bytes": "",
+     "op": "write"
+    },
+    {
+     "op": "new_follower"
+    },
+    {
+     "bytes": [
+      99,
+      97,
+      102,
+      195
+     ],
+     "op": "append"
+    },
+    {
+     "expect": {
+      "text": "caf"
+     },
+     "op": "read"
+    },
+    {
+     "expect": {
+      "text": ""
+     },
+     "op": "read"
+    },
+    {
+     "bytes": [
+      169,
+      10
+     ],
+     "op": "append"
+    },
+    {
+     "expect": {
+      "text": "é\n"
+     },
+     "op": "read"
+    }
+   ]
+  },
+  {
+   "name": "invalid_bytes_replaced_cr_kept",
+   "note": null,
+   "ops": [
+    {
+     "op": "new_follower"
+    },
+    {
+     "bytes": [
+      65,
+      255,
+      66,
+      13,
+      10,
+      237,
+      160,
+      128,
+      67
+     ],
+     "op": "write"
+    },
+    {
+     "expect": {
+      "text": "A�B\r\n���C"
+     },
+     "op": "read"
+    }
+   ]
+  },
+  {
+   "name": "decoder_reset_on_truncation",
+   "note": null,
+   "ops": [
+    {
+     "bytes": "",
+     "op": "write"
+    },
+    {
+     "op": "new_follower"
+    },
+    {
+     "bytes": [
+      65,
+      66,
+      67,
+      68,
+      69,
+      226,
+      130
+     ],
+     "op": "append"
+    },
+    {
+     "expect": {
+      "text": "ABCDE"
+     },
+     "op": "read"
+    },
+    {
+     "bytes": [
+      172,
+      70
+     ],
+     "op": "write"
+    },
+    {
+     "expect": {
+      "text": "�F"
+     },
+     "op": "read"
+    }
+   ]
+  },
+  {
+   "name": "cap_4mib_with_multibyte_at_boundary",
+   "note": "4 MiB - 1 ASCII bytes then a 2-byte char: the cap cuts the char; the next read completes it",
+   "ops": [
+    {
+     "bytes": "",
+     "op": "write"
+    },
+    {
+     "op": "new_follower"
+    },
+    {
+     "bytes": {
+      "concat": [
+       {
+        "repeat": "a",
+        "times": 4194303
+       },
+       "étail\n"
+      ]
+     },
+     "op": "append"
+    },
+    {
+     "expect": {
+      "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "len_chars": 4194303,
+      "sha256_utf8": "475c02a4e3d98fe69daf9e9c9d78406169f788a52988042c3d32ba25ed4ce9bb",
+      "tail": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "op": "read"
+    },
+    {
+     "expect": {
+      "text": "étail\n"
+     },
+     "op": "read"
+    },
+    {
+     "expect": {
+      "text": ""
+     },
+     "op": "read"
+    }
+   ]
+  },
+  {
+   "name": "cap_4mib_exact_and_remainder",
+   "note": null,
+   "ops": [
+    {
+     "op": "new_follower"
+    },
+    {
+     "bytes": {
+      "repeat": "0123456789abcdef",
+      "times": 262145
+     },
+     "op": "write"
+    },
+    {
+     "expect": {
+      "head": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "len_chars": 4194304,
+      "sha256_utf8": "3cab7815c40973b8fb036c7a2a69b3649882622a4a0a2f1a980efa4ef8545577",
+      "tail": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+     },
+     "op": "read"
+    },
+    {
+     "expect": {
+      "text": "0123456789abcdef"
+     },
+     "op": "read"
+    },
+    {
+     "expect": {
+      "text": ""
+     },
+     "op": "read"
+    }
+   ]
+  },
+  {
+   "name": "close_then_read_reopens_at_start_offset",
+   "note": null,
+   "ops": [
+    {
+     "bytes": "before\n",
+     "op": "write"
+    },
+    {
+     "op": "new_follower"
+    },
+    {
+     "bytes": "after1\n",
+     "op": "append"
+    },
+    {
+     "expect": {
+      "text": "after1\n"
+     },
+     "op": "read"
+    },
+    {
+     "op": "close"
+    },
+    {
+     "op": "close"
+    },
+    {
+     "bytes": "after2\n",
+     "op": "append"
+    },
+    {
+     "expect": {
+      "text": "after1\nafter2\n"
+     },
+     "op": "read"
+    }
+   ]
+  }
+ ],
+ "read_cap_bytes": 4194304,
+ "utf8": [
+  {
+   "chunks": [
+    [
+     104,
+     101,
+     108,
+     108,
+     111,
+     13,
+     10
+    ],
+    [
+     119,
+     111,
+     114,
+     108,
+     100
+    ]
+   ],
+   "decoded": [
+    "hello\r\n",
+    "world"
+   ],
+   "name": "ascii",
+   "pending_flush": ""
+  },
+  {
+   "chunks": [
+    [
+     99,
+     97,
+     102,
+     195
+    ],
+    [
+     169,
+     10
+    ]
+   ],
+   "decoded": [
+    "caf",
+    "é\n"
+   ],
+   "name": "two_byte_split",
+   "pending_flush": ""
+  },
+  {
+   "chunks": [
+    [
+     226
+    ],
+    [
+     130,
+     172,
+     33
+    ]
+   ],
+   "decoded": [
+    "",
+    "€!"
+   ],
+   "name": "three_byte_split_after_1",
+   "pending_flush": ""
+  },
+  {
+   "chunks": [
+    [
+     65,
+     226,
+     130
+    ],
+    [
+     172
+    ]
+   ],
+   "decoded": [
+    "A",
+    "€"
+   ],
+   "name": "three_byte_split_after_2",
+   "pending_flush": ""
+  },
+  {
+   "chunks": [
+    [
+     240
+    ],
+    [
+     159
+    ],
+    [
+     152
+    ],
+    [
+     128
+    ],
+    [
+     10
+    ]
+   ],
+   "decoded": [
+    "",
+    "",
+    "",
+    "😀",
+    "\n"
+   ],
+   "name": "four_byte_split_each_byte",
+   "pending_flush": ""
+  },
+  {
+   "chunks": [
+    [
+     240,
+     159,
+     152
+    ],
+    [
+     128,
+     66
+    ]
+   ],
+   "decoded": [
+    "",
+    "😀B"
+   ],
+   "name": "four_byte_split_after_3",
+   "pending_flush": ""
+  },
+  {
+   "chunks": [
+    [
+     226,
+     130
+    ],
+    [],
+    [
+     172
+    ]
+   ],
+   "decoded": [
+    "",
+    "",
+    "€"
+   ],
+   "name": "empty_chunks_between",
+   "pending_flush": ""
+  },
+  {
+   "chunks": [
+    [
+     65,
+     255,
+     66,
+     254,
+     67,
+     128,
+     68
+    ]
+   ],
+   "decoded": [
+    "A�B�C�D"
+   ],
+   "name": "invalid_single_bytes",
+   "pending_flush": ""
+  },
+  {
+   "chunks": [
+    [
+     65,
+     226,
+     130
+    ],
+    [
+     66,
+     67
+    ]
+   ],
+   "decoded": [
+    "A",
+    "�BC"
+   ],
+   "name": "truncated_then_ascii_next_chunk",
+   "pending_flush": ""
+  },
+  {
+   "chunks": [
+    [
+     226,
+     130
+    ],
+    [
+     226,
+     130,
+     172
+    ]
+   ],
+   "decoded": [
+    "",
+    "�€"
+   ],
+   "name": "truncated_then_new_lead_next_chunk",
+   "pending_flush": ""
+  },
+  {
+   "chunks": [
+    [
+     226,
+     130,
+     65,
+     240,
+     159,
+     66
+    ]
+   ],
+   "decoded": [
+    "�A�B"
+   ],
+   "name": "truncated_in_middle_of_chunk",
+   "pending_flush": ""
+  },
+  {
+   "chunks": [
+    [
+     192,
+     128,
+     193,
+     191,
+     65
+    ]
+   ],
+   "decoded": [
+    "����A"
+   ],
+   "name": "overlong_two_byte",
+   "pending_flush": ""
+  },
+  {
+   "chunks": [
+    [
+     224,
+     128,
+     128,
+     224,
+     159,
+     191
+    ]
+   ],
+   "decoded": [
+    "������"
+   ],
+   "name": "overlong_three_byte",
+   "pending_flush": ""
+  },
+  {
+   "chunks": [
+    [
+     237,
+     160,
+     128,
+     237,
+     191,
+     191
+    ]
+   ],
+   "decoded": [
+    "������"
+   ],
+   "name": "surrogate_encoded",
+   "pending_flush": ""
+  },
+  {
+   "chunks": [
+    [
+     244,
+     144,
+     128,
+     128,
+     245,
+     128,
+     128,
+     128
+    ]
+   ],
+   "decoded": [
+    "��������"
+   ],
+   "name": "above_max_codepoint",
+   "pending_flush": ""
+  },
+  {
+   "chunks": [
+    [
+     244,
+     143
+    ],
+    [
+     191,
+     191
+    ]
+   ],
+   "decoded": [
+    "",
+    "􏿿"
+   ],
+   "name": "f4_split_valid_max",
+   "pending_flush": ""
+  },
+  {
+   "chunks": [
+    [
+     224
+    ],
+    [
+     128,
+     65
+    ]
+   ],
+   "decoded": [
+    "",
+    "��A"
+   ],
+   "name": "e0_invalid_second_after_split",
+   "pending_flush": ""
+  },
+  {
+   "chunks": [
+    [
+     237
+    ],
+    [
+     160,
+     65
+    ]
+   ],
+   "decoded": [
+    "",
+    "��A"
+   ],
+   "name": "ed_invalid_second_after_split",
+   "pending_flush": ""
+  },
+  {
+   "chunks": [
+    [
+     128,
+     129
+    ],
+    [
+     130
+    ]
+   ],
+   "decoded": [
+    "��",
+    "�"
+   ],
+   "name": "lone_continuations_across_chunks",
+   "pending_flush": ""
+  },
+  {
+   "chunks": [
+    [
+     65,
+     240,
+     159,
+     152
+    ]
+   ],
+   "decoded": [
+    "A"
+   ],
+   "name": "pending_at_end_never_flushed",
+   "pending_flush": "�"
+  },
+  {
+   "chunks": [
+    [
+     13,
+     0,
+     13,
+     10
+    ]
+   ],
+   "decoded": [
+    "\r\u0000\r\n"
+   ],
+   "name": "cr_and_nul_kept",
+   "pending_flush": ""
+  },
+  {
+   "chunks": [
+    [
+     230,
+     151,
+     165,
+     230,
+     156,
+     172
+    ],
+    [
+     232,
+     170
+    ],
+    [
+     158,
+     32,
+     255
+    ],
+    [
+     195,
+     169
+    ]
+   ],
+   "decoded": [
+    "日本",
+    "",
+    "語 �",
+    "é"
+   ],
+   "name": "mixed_text",
+   "pending_flush": ""
+  }
+ ]
+}

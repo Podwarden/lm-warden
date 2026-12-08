@@ -424,9 +424,10 @@ struct Inner {
     exited: VecDeque<String>,
     /// Set once by [`EngineTable::close`] (at `lmw`'s exit): no run is added after it.
     closing: bool,
-    /// Docker spawns between their closing check and their insert (or removal):
-    /// `terminate_all` waits for them, so a container that finishes starting after the
-    /// close is removed before `lmw` exits.
+    /// Docker spawns between their closing check and their insert (or removal), and
+    /// abandoned docker runs until their forced remove has answered: `terminate_all` waits
+    /// for them, so a container that finishes starting after the close, or one being taken
+    /// back, is removed before `lmw` exits.
     docker_spawning: usize,
 }
 
@@ -474,11 +475,16 @@ fn lock<T>(inner: &Mutex<T>) -> MutexGuard<'_, T> {
     inner.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Says what became of a container started after its caller went away.
+/// Says what became of a container started after its caller went away. A `404` is not a
+/// failure: the container is gone, which is all the remove was for (a reload's leftover
+/// removal got there first).
 fn say_abandoned(model_id: &str, removed: &Result<(), DockerError>) {
     match removed {
         Ok(()) => say(format!(
             "engine for {model_id} started after its caller went away; removed"
+        )),
+        Err(DockerError::Api { status: 404, .. }) => say(format!(
+            "engine for {model_id} started after its caller went away; it was already gone"
         )),
         Err(e) => say(format!(
             "engine for {model_id} started after its caller went away; removing it failed: {e}"
@@ -590,7 +596,7 @@ impl EngineTable {
             }
         };
         let name = container_name(&req.model_id, req.backend.as_deref());
-        let one_at_a_time = Arc::clone(lock(&self.docker.names).entry(name.clone()).or_default());
+        let one_at_a_time = self.name_lock(&name);
         let _name_turn = tokio::select! {
             turn = one_at_a_time.lock_owned() => turn,
             () = caller.gone() => return Err(SpawnError::Abandoned),
@@ -674,21 +680,41 @@ impl EngineTable {
     /// the answer: the run leaves the table and its container is force-removed (as
     /// [`spawn_docker_for`](Self::spawn_docker_for) does when the caller left before the
     /// add); said on stderr. Nothing for a run that is not a docker run in the table.
+    ///
+    /// The remove runs as a docker spawn of the run's name would: it counts as in flight for
+    /// `lmw`'s exit from the moment the run leaves the table until the remove has answered
+    /// (so the exit stop waits for it), and it waits for its turn on the name's spawn lock
+    /// (so it never meets a reload of the same model at the name).
     pub async fn abandon_docker(&self, run_id: &str, model_id: &str) {
-        let run = {
+        let (run, _in_flight) = {
             let mut g = lock(&self.inner);
             match g.runs.get(run_id).map(|r| r.kind.clone()) {
                 Some(Kind::Docker(run)) => {
                     g.runs.remove(run_id);
-                    run
+                    g.docker_spawning += 1;
+                    let in_flight = InFlight {
+                        inner: Arc::clone(&self.inner),
+                        done: Arc::clone(&self.spawn_done),
+                    };
+                    (run, in_flight)
                 }
                 _ => return,
             }
         };
         // Its waiters (none: no one has its id) and its wait task end with this code.
         run.tx.send_replace(Some(0));
+        let _name_turn = self.name_lock(&run.name).lock_owned().await;
         let removed = run.client.remove(&run.container_id, true).await;
         say_abandoned(model_id, &removed);
+    }
+
+    /// The spawn lock of container `name` (made at its first use).
+    fn name_lock(&self, name: &str) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(
+            lock(&self.docker.names)
+                .entry(name.to_string())
+                .or_default(),
+        )
     }
 
     /// Starts the run's wait task unless it runs already (one `POST /containers/<id>/wait`
@@ -948,6 +974,23 @@ impl EngineTable {
         }
     }
 
+    /// The run's code once it exits, however long that takes (the model table's exit
+    /// watcher, `RuntimeSupervisor._watch_exit`'s `handle.wait()`); -1 when its reaper ended
+    /// without one, `None` for an unknown (or evicted) run. A docker run's wait task starts
+    /// here, as Python's watcher starts it right after the spawn.
+    pub async fn exit_code(&self, run_id: &str) -> Option<i32> {
+        let (kind, mut rx) = self.receiver(run_id)?;
+        if let Kind::Docker(run) = &kind {
+            if rx.borrow().is_none() {
+                self.start_docker_wait(run_id, run);
+            }
+        }
+        let got = rx.wait_for(Option::is_some).await.ok().and_then(|v| *v);
+        // A closed channel (the reaper task gone) still holds the code it last sent.
+        let code = got.or(*rx.borrow());
+        Some(code.unwrap_or(-1))
+    }
+
     /// Already exited: its code. Else SIGTERM to the group, up to `grace` for it to exit,
     /// then SIGKILL to the group and up to `KILL_WAIT` more; returns once the engine has
     /// exited, with its code, or `DidNotExit` (logged). `None` for an unknown run.
@@ -1048,7 +1091,8 @@ impl EngineTable {
         n
     }
 
-    /// How many docker spawns are between their closing check and their insert.
+    /// How many docker spawns are between their closing check and their insert, abandoned
+    /// docker runs whose forced remove has not answered included.
     pub fn docker_spawns_in_flight(&self) -> usize {
         lock(&self.inner).docker_spawning
     }

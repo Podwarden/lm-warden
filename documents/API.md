@@ -526,6 +526,10 @@ effect on the next request, and a model's can be changed while it is loaded.
 same two as `holder_reasoning_budget` and `holder_reasoning_effort` on
 `PATCH /api/tokens/{id}`.
 
+Every change to the cap, its mode or the holder's two settings, by the operator or the
+holder, writes an audit row: the route followed by `key.<field>=<new value>` (`none` when
+cleared), with `key-holder` as the user for the holder's own changes.
+
 **What the client sends.**
 
 - Anthropic `/v1/messages`: `thinking.budget_tokens` (with `thinking.type` other than

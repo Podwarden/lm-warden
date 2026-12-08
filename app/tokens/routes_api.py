@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, StrictInt, field_validator, model_validat
 
 from app.auth.bearer import generate_bearer_token
 from app.auth.deps import key_stream_key, require_jwt
+from app.chat2.identity import purge_key_owner
 from app.db.database import open_db
 from app.db.repos.models import ModelRepo
 from app.db.repos.settings import SettingsRepo
@@ -491,6 +492,7 @@ async def _update_token(
             for flag in permissions.FLAGS
             if raw.get(flag) is not None and bool(getattr(row, flag)) != bool(raw[flag])
         ]
+        reasoning_changes = permissions.setting_changes(row, raw, permissions.REASONING_FIELDS)
         await repo.update(
             token_id,
             name=raw.get("name", _UNSET),
@@ -534,15 +536,28 @@ async def _update_token(
         detail = await _token_detail(db, token_id)
     for flag, on in flips:
         permissions.audit_change(request, token_id=token_id, username=_user, flag=flag, on=on)
+    for field, value in reasoning_changes:
+        permissions.audit_setting(
+            request, token_id=token_id, username=_user, field=field, value=value
+        )
     # get() found the row above and sqlite serialises the write, so the row
     # MUST still exist; the assert narrows the Optional and guards a race
     # with a concurrent DELETE.
     assert detail is not None, f"token {token_id} disappeared mid-PATCH"
     if raw.get("paused") is True:
-        # A paused key's live Prompt Lens streams end at once (G7); their re-check
-        # would find it within seconds anyway.
-        request.app.state.stream_registry.cancel_user(key_stream_key(token_id))
+        # A paused key's live Prompt Lens streams end at once (G7; their re-check would find
+        # it within seconds anyway), and its Chat turns stop.
+        end_key_streams(request, token_id)
     return _with_effective(detail, request)
+
+
+def end_key_streams(request: Request, token_id: str) -> None:
+    """A key was revoked, rotated or paused: its live Prompt Lens streams end (G7), and so do
+    the Chat turns running on it, whose partial replies are kept as aborted."""
+    request.app.state.stream_registry.cancel_user(key_stream_key(token_id))
+    live = getattr(request.app.state, "chat2_live_turns", None)
+    if live is not None:
+        live.cancel_key(token_id)
 
 
 async def kv_change(
@@ -672,8 +687,9 @@ async def rotate_token(
     policy_sync.request_sync(request.app.state)  # the family's newest row carries its policy
     # Verified finding #2: rotating a key ends its holders' sign-ins (the new key signs in afresh).
     await request.app.state.auth_sessions.end_subject("key", token_id)
-    # ...and so the live Prompt Lens streams those sign-ins opened (G7), whatever the grace.
-    request.app.state.stream_registry.cancel_user(key_stream_key(token_id))
+    # ...and so the live Prompt Lens streams and Chat turns those sign-ins opened (G7),
+    # whatever the grace.
+    end_key_streams(request, token_id)
     return {
         "id": new_id,
         "name": old.name,  # The active token keeps the ORIGINAL name.
@@ -1173,13 +1189,17 @@ async def test_token(
 async def delete_token(token_id: str, request: Request, _user: str = Depends(require_jwt)):
     async with open_db(request.app.state.settings.db_path) as db:
         repo = TokenRepo(db)
-        if await _inference_row(repo, token_id) is None:
+        row = await _inference_row(repo, token_id)
+        if row is None:
             raise HTTPException(404)
+        family = row.kv_tenant_id or row.id
         # An isolated key's scope is retired with the row when no live row of its family
         # is left (a rotation successor in use keeps it).
         deleted, retired = await repo.delete_with_retired(
             token_id, tag_for=kv_iso.tag_for_state(request.app.state), now=sqlite_utc_now()
         )
+        cur = await db.execute("SELECT 1 FROM api_tokens WHERE kv_tenant_id = ? LIMIT 1", (family,))
+        family_left = await cur.fetchone() is not None
     if not deleted:
         raise HTTPException(404)
     if retired:
@@ -1187,6 +1207,15 @@ async def delete_token(token_id: str, request: Request, _user: str = Depends(req
     policy_sync.request_sync(request.app.state)  # the tenant may be gone
     # Verified finding #2: revoking a key ends its holders' sign-ins.
     await request.app.state.auth_sessions.end_subject("key", token_id)
-    # ...and their live Prompt Lens streams (G7).
-    request.app.state.stream_registry.cancel_user(key_stream_key(token_id))
+    # ...and their live Prompt Lens streams (G7) and Chat turns.
+    end_key_streams(request, token_id)
+    if not family_left:
+        # The family's last key: its holders' chats and attachments go with it.
+        st = request.app.state
+        await purge_key_owner(
+            st.settings,
+            family,
+            live=getattr(st, "chat2_live_turns", None),
+            locks=getattr(st, "chat2_turn_locks", None),
+        )
     return None

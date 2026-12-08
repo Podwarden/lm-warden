@@ -6,6 +6,7 @@ key; the model list is the key's."""
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 from unittest.mock import AsyncMock, patch
 
@@ -144,3 +145,191 @@ def test_the_internal_header_never_leaves_for_an_engine_or_anthropic():
 
     out = request_headers_for_upstream({CHAT_AS_HEADER: "tok1:s", "content-type": "x"})
     assert CHAT_AS_HEADER not in out and out["content-type"] == "x"
+
+
+def test_deleting_an_older_key_of_the_family_keeps_the_chats(tmp_data_dir, client):
+    """The owner row is the family's (``kv_tenant_id``), not the first key's: deleting that
+    key, which nulls its successor's ``rotated_from``, moves nothing."""
+    _db, plaintext, admin = _ready_key(client, tmp_data_dir)
+    k = _key(client, plaintext)
+    chat = _call(client, "POST", "/api/chat2/chats", k, json={"model": "qwen"}).json()
+    r = _call(client, "POST", "/api/me/key/rotate", k, json={"grace_hours": 24})
+    k2 = _key(client, r.json()["plaintext"])
+    assert _call(client, "DELETE", "/api/tokens/tok1", admin).status_code == 204
+    listed = [c["id"] for c in _call(client, "GET", "/api/chat2/chats", k2).json()["chats"]]
+    assert listed == [chat["id"]]
+
+
+def _attach(db_path, data_dir, user_id, chat_id):
+    sha = "ab" * 32
+    f = data_dir / "chat2" / str(user_id) / f"{sha}.png"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(b"png")
+    with sqlite3.connect(db_path) as c:
+        c.execute(
+            "INSERT INTO attachments(id, user_id, chat_id, kind, mime, size_bytes, sha256, "
+            "created_at) VALUES (?, ?, ?, 'image', 'image/png', 3, ?, '2026-12-07T00:00:00.000Z')",
+            (f"att-{user_id}", user_id, chat_id, sha),
+        )
+    return f
+
+
+def test_deleting_the_familys_last_key_deletes_its_chats(tmp_data_dir, client):
+    db_path, plaintext, admin = _ready_key(client, tmp_data_dir)
+    k = _key(client, plaintext)
+    mine = _call(client, "POST", "/api/chat2/chats", k, json={"model": "qwen"}).json()
+    theirs = _call(client, "POST", "/api/chat2/chats", admin, json={"model": "qwen"}).json()
+    with sqlite3.connect(db_path) as c:
+        (owner,) = c.execute("SELECT id FROM users WHERE username = 'key:tok1'").fetchone()
+        (admin_id,) = c.execute("SELECT id FROM users WHERE username = 'admin'").fetchone()
+    data_dir = client.app.state.settings.data_dir
+    my_file = _attach(db_path, data_dir, owner, mine["id"])
+    their_file = _attach(db_path, data_dir, admin_id, theirs["id"])
+    name = _call(client, "GET", "/api/me/key", k).json()["name"]
+    r = _call(client, "POST", "/api/me/key/revoke", k, json={"confirm_name": name})
+    assert r.status_code == 204, r.text
+    with sqlite3.connect(db_path) as c:
+        assert c.execute("SELECT COUNT(*) FROM users WHERE id = ?", (owner,)).fetchone() == (0,)
+        assert c.execute("SELECT user_id FROM chats").fetchall() == [(admin_id,)]
+        assert c.execute("SELECT user_id FROM attachments").fetchall() == [(admin_id,)]
+    assert not my_file.parent.exists()
+    assert their_file.exists()
+
+
+def test_a_family_that_never_chatted_is_deleted_as_before(tmp_data_dir, client):
+    db_path, _plaintext, admin = _ready_key(client, tmp_data_dir)
+    assert _call(client, "DELETE", "/api/tokens/tok1", admin).status_code == 204
+    with sqlite3.connect(db_path) as c:
+        assert c.execute("SELECT username FROM users").fetchall() == [("admin",)]
+
+
+def test_revoking_rotating_or_pausing_a_key_cancels_its_chat_turns(tmp_data_dir, client):
+    _db, plaintext, admin = _ready_key(client, tmp_data_dir)
+    live = client.app.state.chat2_live_turns
+    with patch.object(live, "cancel_key", wraps=live.cancel_key) as cancel:
+        r = _call(client, "PATCH", "/api/tokens/tok1", admin, json={"paused": True})
+        assert r.status_code == 200, r.text
+        assert cancel.call_args.args == ("tok1",)
+        _call(client, "PATCH", "/api/tokens/tok1", admin, json={"paused": False})
+        r = _call(client, "POST", "/api/tokens/tok1/rotate", admin, json={"grace_hours": 1})
+        assert r.status_code == 201, r.text
+        assert cancel.call_args.args == ("tok1",)
+        new_id = r.json()["id"]
+        assert _call(client, "DELETE", f"/api/tokens/{new_id}", admin).status_code == 204
+        assert cancel.call_args.args == (new_id,)
+
+
+def test_cancel_key_cancels_only_that_keys_running_turns():
+    from app.chat2.live import LiveTurns
+
+    async def go():
+        reg = LiveTurns()
+        turns = {}
+        for chat, tok in (("c1", "tok1"), ("c2", "tok2"), ("c3", None), ("c4", "tok1")):
+            lv = reg.start(chat, request_id="r", message_id="m", token_id=tok)
+            lv.task = asyncio.ensure_future(asyncio.sleep(60))
+            turns[chat] = lv
+        await asyncio.sleep(0)
+        got = reg.cancel_key("tok1")
+        await asyncio.gather(*got, return_exceptions=True)
+        cancelled = sorted(c for c, lv in turns.items() if lv.task.cancelled())
+        assert cancelled == ["c1", "c4"]
+        assert sorted(lv.chat_id for lv in turns.values() if lv.task.cancelled()) == ["c1", "c4"]
+        got = reg.cancel_chats({"c2"})
+        await asyncio.gather(*got, return_exceptions=True)
+        assert turns["c2"].task.cancelled() and not turns["c3"].task.cancelled()
+        turns["c3"].task.cancel()
+
+    asyncio.run(go())
+
+
+def test_a_purge_waits_for_a_cancelled_turn_to_write_its_tail(tmp_data_dir, client):
+    """The turn lock is released only after the aborted tail is written: the purge deletes
+    nothing until then, so the tail never lands in a deleted chat."""
+    from app.chat2.identity import purge_key_owner
+    from app.chat2.locks import TurnLocks
+
+    db_path, plaintext, _admin = _ready_key(client, tmp_data_dir)
+    k = _key(client, plaintext)
+    chat = _call(client, "POST", "/api/chat2/chats", k, json={"model": "qwen"}).json()
+    settings = client.app.state.settings
+
+    async def go():
+        locks = TurnLocks()
+        locks.try_acquire(chat["id"])
+        seen = []
+
+        async def tail():
+            await asyncio.sleep(0.2)
+            with sqlite3.connect(db_path) as c:
+                seen.append(c.execute("SELECT COUNT(*) FROM chats").fetchone()[0])
+            locks.release(chat["id"])
+
+        writer = asyncio.ensure_future(tail())
+        assert await purge_key_owner(settings, "tok1", locks=locks) is not None
+        await writer
+        return seen
+
+    assert anyio.run(go) == [1]  # the chat was still there when the tail was written
+    with sqlite3.connect(db_path) as c:
+        assert c.execute("SELECT COUNT(*) FROM chats").fetchone() == (0,)
+
+
+def test_the_collector_purges_an_owner_row_whose_family_is_gone(tmp_data_dir, client):
+    from app.chat2.gc import collect_once
+
+    db_path, plaintext, admin = _ready_key(client, tmp_data_dir)
+    k = _key(client, plaintext)
+    _call(client, "POST", "/api/chat2/chats", k, json={"model": "qwen"})
+    with sqlite3.connect(db_path) as c:  # a key row gone without the purge (a racing sign-in)
+        c.execute("PRAGMA foreign_keys = ON")
+        c.execute("DELETE FROM api_tokens WHERE id = 'tok1'")
+        c.execute("INSERT INTO users(username, password_hash) VALUES ('key:other', 'x')")
+    rep = anyio.run(collect_once, client.app.state.settings)
+    assert rep.purged_key_owners == 2
+    with sqlite3.connect(db_path) as c:
+        assert c.execute("SELECT username FROM users").fetchall() == [("admin",)]
+        assert c.execute("SELECT COUNT(*) FROM chats").fetchone() == (0,)
+
+
+def test_a_cancelled_turn_is_not_cancelled_twice():
+    from app.chat2.live import LiveTurns
+
+    async def go():
+        reg = LiveTurns()
+        lv = reg.start("c1", request_id="r", message_id="m", token_id="tok1")
+        lv.task = asyncio.ensure_future(asyncio.sleep(60))
+        await asyncio.sleep(0)
+        assert reg.cancel_key("tok1") == [lv.task]
+        assert reg.cancel_chats({"c1"}) == []
+        await asyncio.gather(lv.task, return_exceptions=True)
+
+    asyncio.run(go())
+
+
+def test_a_v2026_12_07_1_owner_row_is_adopted_not_swept(tmp_data_dir, client):
+    """That release named the row after the first key of the chain still present: after its
+    root was deleted, a successor's id. The successor's next sign-in takes the row over."""
+    from app.chat2.gc import collect_once
+
+    db_path, plaintext, admin = _ready_key(client, tmp_data_dir)
+    k = _key(client, plaintext)
+    r = _call(client, "POST", "/api/me/key/rotate", k, json={"grace_hours": 24})
+    new_id, k2_plain = r.json()["id"], r.json()["plaintext"]
+    assert _call(client, "DELETE", "/api/tokens/tok1", admin).status_code == 204
+    with sqlite3.connect(db_path) as c:
+        c.execute("INSERT INTO users(username, password_hash) VALUES (?, 'x')", (f"key:{new_id}",))
+        (uid,) = c.execute("SELECT id FROM users WHERE username = ?", (f"key:{new_id}",)).fetchone()
+        c.execute(
+            "INSERT INTO chats(id, user_id, title, model, settings_json, created_at, updated_at) "
+            "VALUES ('old-chat', ?, 't', 'qwen', '{}', '2026-12-07T00:00:00.000Z', "
+            "'2026-12-07T00:00:00.000Z')",
+            (uid,),
+        )
+    assert anyio.run(collect_once, client.app.state.settings).purged_key_owners == 0
+    k2 = _key(client, k2_plain)
+    listed = [c["id"] for c in _call(client, "GET", "/api/chat2/chats", k2).json()["chats"]]
+    assert listed == ["old-chat"]
+    with sqlite3.connect(db_path) as c:
+        names = [r[0] for r in c.execute("SELECT username FROM users ORDER BY id")]
+    assert names == ["admin", "key:tok1"]

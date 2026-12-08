@@ -51,3 +51,43 @@ def audit_change(request: Request, *, token_id: str, username: str, flag: str, o
         client_ip=client_ip(request),
         peer_ip=request.client.host if request.client else None,
     )
+
+
+#: The reasoning settings whose changes are audited: the admin's cap and mode, and the
+#: holder's own level and budget (set by the holder or the admin).
+REASONING_FIELDS = (
+    "reasoning_budget",
+    "reasoning_budget_mode",
+    "holder_reasoning_budget",
+    "holder_reasoning_effort",
+)
+
+
+def setting_changes(
+    row: object, raw: dict[str, object], fields: tuple[str, ...]
+) -> list[tuple[str, object]]:
+    """The fields ``raw`` sets to a value other than ``row``'s, with their new values."""
+    return [(f, raw[f]) for f in fields if f in raw and raw[f] != getattr(row, f, None)]
+
+
+def audit_setting(
+    request: Request, *, token_id: str, username: str, field: str, value: object
+) -> None:
+    """One audit row for a key setting changed to ``value`` (``none`` when cleared): the key,
+    the actor, and ``key.<field>=<value>`` after the route template. Written for every caller,
+    as ``audit_change`` is."""
+    writer = getattr(request.app.state, "admin_audit", None)
+    if writer is None:
+        return
+    shown = "none" if value is None else str(value)
+    writer.record(
+        ts=time.time(),
+        token_id=token_id,
+        username=username,
+        method=request.method,
+        path=f"{route_template(request.scope)} key.{field}={shown}"[:300],
+        status=200,
+        duration_ms=0,
+        client_ip=client_ip(request),
+        peer_ip=request.client.host if request.client else None,
+    )

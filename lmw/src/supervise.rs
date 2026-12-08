@@ -277,7 +277,7 @@ mod tests {
     ) -> (SocketAddr, mpsc::Sender<()>, tokio::task::JoinHandle<i32>) {
         let cfg = Config::from_env(|_| None).unwrap();
         let router =
-            crate::app::build_router(&cfg, Upstream::new(big_upstream().await), &Community)
+            crate::app::build_router(&cfg, Upstream::new(big_upstream().await), &Community, None)
                 .unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();

@@ -1,8 +1,24 @@
+from collections.abc import Callable
 from threading import Lock
 
 
 class GpuConflict(RuntimeError):
     pass
+
+
+def conflict_message(conflicts: list[int], occupant: Callable[[int], str]) -> str:
+    """The refusal for a load whose ``conflicts`` GPUs are held by other models;
+    ``occupant(gpu)`` names the model on ``gpu`` (its label, else its id)."""
+    if len(conflicts) == 1:
+        gpu = conflicts[0]
+        head = f"GPU {gpu} is already serving '{occupant(gpu)}'"
+    else:
+        listed = ", ".join(f"{g} ('{occupant(g)}')" for g in conflicts)
+        head = f"GPUs {listed} are already serving other models"
+    return (
+        f"{head} — unload it first, or load this model on a free GPU. "
+        "LM Warden runs one loaded model per GPU."
+    )
 
 
 class GpuOwnership:
@@ -56,16 +72,7 @@ class GpuOwnership:
             owner = self._owner[gpu]
             return self._labels.get(owner, owner)
 
-        if len(conflicts) == 1:
-            gpu = conflicts[0]
-            head = f"GPU {gpu} is already serving '{occupant(gpu)}'"
-        else:
-            listed = ", ".join(f"{g} ('{occupant(g)}')" for g in conflicts)
-            head = f"GPUs {listed} are already serving other models"
-        return (
-            f"{head} — unload it first, or load this model on a free GPU. "
-            "LM Warden runs one loaded model per GPU."
-        )
+        return conflict_message(conflicts, occupant)
 
     def release(self, model_id: str) -> None:
         with self._lock:

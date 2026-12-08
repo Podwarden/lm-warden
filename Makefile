@@ -92,7 +92,9 @@ test-integration:
 	@$(RUN_DEPS)"pytest -v -m 'integration and not macos' $(ARGS) tests/integration"
 
 # The lmw binaries (lmw, lmw-migrate), release, built in the pinned rust image into
-# lmw/target/release. lmw links the system libsqlite3 (lmw/Cargo.toml), hence the apt step.
+# lmw/target/release, and an lmw with the test-helpers feature (/__test/auth, for the
+# sign-in parity suite) into lmw/target/test-helpers. lmw links the system libsqlite3
+# (lmw/Cargo.toml), hence the apt step.
 # The image is Debian bookworm; the deps image is newer, so its glibc runs what this builds.
 # Built as root (apt needs it), then handed back to the caller's uid.
 RUST_IMAGE = rust:1.100.1-slim-bookworm
@@ -100,7 +102,9 @@ lmw-build:
 	@docker run --rm -v "$(PWD)":/repo -w /repo/lmw -e CARGO_TARGET_DIR=/repo/lmw/target \
 	  -e CARGO_HOME=/repo/lmw/.cargo-home $(RUST_IMAGE) sh -c \
 	  'apt-get update -qq >/dev/null && apt-get install -y -qq --no-install-recommends libsqlite3-dev pkg-config >/dev/null && \
-	   cargo build --locked --release --bins; rc=$$?; chown -R $(shell id -u):$(shell id -g) target .cargo-home; exit $$rc'
+	   cargo build --locked --release --bins && \
+	   CARGO_TARGET_DIR=/repo/lmw/target/test-helpers cargo build --locked --release --features test-helpers --bin lmw; \
+	   rc=$$?; chown -R $(shell id -u):$(shell id -g) target .cargo-home; exit $$rc'
 
 # Front-door contract suite: one shared server per session (-n 0). LMW_CONTRACT_TARGET=python
 # runs it against today's app; LMW_CONTRACT_TARGET=lmw runs it against the lmw binary
@@ -108,7 +112,7 @@ lmw-build:
 # RUN_DEPS forwards only VW_PIP and KVSIG_IMPL, so the binary paths are set inline.
 LMW_CONTRACT_TARGET ?= python
 test-contract: lmw-build
-	@$(RUN_DEPS)"LMW_CONTRACT_TARGET=$(LMW_CONTRACT_TARGET) LMW_BIN=/app/lmw/target/release/lmw LMW_MIGRATE_BIN=/app/lmw/target/release/lmw-migrate pytest -v -n 0 -m contract tests/contract"
+	@$(RUN_DEPS)"LMW_CONTRACT_TARGET=$(LMW_CONTRACT_TARGET) LMW_BIN=/app/lmw/target/release/lmw LMW_MIGRATE_BIN=/app/lmw/target/release/lmw-migrate LMW_TEST_BIN=/app/lmw/target/test-helpers/release/lmw pytest -v -n 0 -m contract tests/contract"
 
 lint:
 	# Uses the pinned ruff from requirements-dev.txt rather than `pip install ruff`
@@ -300,3 +304,6 @@ include make/operator.mk
 # Driven on the M1 runner by the test:macos / build:macos / publish:macos CI
 # jobs. dist/ is gitignored.
 include make/macos.mk
+
+# Targets of the paid editions, from ee/ when it is there (the public tree has no ee/).
+-include ee/ee.mk

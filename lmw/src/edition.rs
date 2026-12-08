@@ -1,10 +1,15 @@
 //! The edition hook: the enterprise build adds routes, the community build adds none.
 
+use axum::Router;
+
+use crate::edition_context::EditionContext;
+
 pub trait Edition: Send + Sync + 'static {
     fn name(&self) -> &'static str;
 
-    fn routes(&self) -> axum::Router {
-        axum::Router::new()
+    /// Merged ahead of the fallback that forwards to the Python app.
+    fn routes(&self, _ctx: &EditionContext) -> Router {
+        Router::new()
     }
 }
 

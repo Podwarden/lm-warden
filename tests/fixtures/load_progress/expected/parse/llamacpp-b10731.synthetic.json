@@ -1,0 +1,169 @@
+{
+ "_about": "split_log_chunk over the whole of tests/fixtures/engine_logs/llamacpp-b10731.synthetic.log (bytes decoded UTF-8 with replacement), each line parsed with the llamacpp grammar. Stored: every line that yields events, plus one in 50 of the others (the 0th, 50th, ... non-event line). Every line index NOT stored yields no events. line_count is the length of split_log_chunk's output.",
+ "backend": "llamacpp",
+ "event_line_count": 10,
+ "line_count": 62,
+ "lines": [
+  {
+   "events": [],
+   "index": 0,
+   "line": "warn: LLAMA_ARG_HOST environment variable is set, but will be overwritten by command line argument --host"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_start",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "0.00.015.007 I srv    load_model: loading model '/models/qwen2.5-7b-instruct-q4_k_m.gguf'",
+     "total": null
+    }
+   ],
+   "index": 9,
+   "line": "0.00.015.007 I srv    load_model: loading model '/models/qwen2.5-7b-instruct-q4_k_m.gguf'"
+  },
+  {
+   "events": [
+    {
+     "count": 0,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "0.00.017.789 I llama_model_load: loading tensors 0%",
+     "total": 100
+    }
+   ],
+   "index": 32,
+   "line": "0.00.017.789 I llama_model_load: loading tensors 0%"
+  },
+  {
+   "events": [
+    {
+     "count": 25,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "0.00.017.890 I llama_model_load: loading tensors 25%",
+     "total": 100
+    }
+   ],
+   "index": 33,
+   "line": "0.00.017.890 I llama_model_load: loading tensors 25%"
+  },
+  {
+   "events": [
+    {
+     "count": 50,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "0.00.018.012 I llama_model_load: loading tensors 50%",
+     "total": 100
+    }
+   ],
+   "index": 34,
+   "line": "0.00.018.012 I llama_model_load: loading tensors 50%"
+  },
+  {
+   "events": [
+    {
+     "count": 75,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "0.00.018.123 I llama_model_load: loading tensors 75%",
+     "total": 100
+    }
+   ],
+   "index": 35,
+   "line": "0.00.018.123 I llama_model_load: loading tensors 75%"
+  },
+  {
+   "events": [
+    {
+     "count": 100,
+     "dp_size": null,
+     "kind": "counter",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "0.00.018.234 I llama_model_load: loading tensors 100%",
+     "total": 100
+    }
+   ],
+   "index": 36,
+   "line": "0.00.018.234 I llama_model_load: loading tensors 100%"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "0.00.018.345 I llama_model_load: loading tensors done",
+     "total": null
+    }
+   ],
+   "index": 37,
+   "line": "0.00.018.345 I llama_model_load: loading tensors done"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "step_end",
+     "replica": "",
+     "step": "WEIGHTS",
+     "text": "0.00.018.890 I llama_model_load: loading model took 8012 ms",
+     "total": null
+    }
+   ],
+   "index": 42,
+   "line": "0.00.018.890 I llama_model_load: loading model took 8012 ms"
+  },
+  {
+   "events": [],
+   "index": 58,
+   "line": "0.00.020.678 I srv    load_model: initializing, n_slots = 4, n_ctx_slot = 32768, kv_unified = 'true'"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "engine_ready",
+     "replica": "",
+     "step": null,
+     "text": "0.00.020.789 I srv  llama_server: model loaded",
+     "total": null
+    }
+   ],
+   "index": 59,
+   "line": "0.00.020.789 I srv  llama_server: model loaded"
+  },
+  {
+   "events": [
+    {
+     "count": null,
+     "dp_size": null,
+     "kind": "engine_ready",
+     "replica": "",
+     "step": null,
+     "text": "0.00.021.012 I srv  llama_server: server is listening on http://0.0.0.0:8080",
+     "total": null
+    }
+   ],
+   "index": 61,
+   "line": "0.00.021.012 I srv  llama_server: server is listening on http://0.0.0.0:8080"
+  }
+ ],
+ "log": "llamacpp-b10731.synthetic.log"
+}

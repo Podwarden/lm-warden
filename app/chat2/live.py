@@ -32,7 +32,7 @@ Lifecycle of an entry:
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
@@ -66,6 +66,9 @@ class LiveTurn:
     # The runner task, set right after it is spawned; the abort endpoint and
     # the lifespan shutdown cancel the turn through it.
     task: asyncio.Task[Any] | None = None
+    #: The key a key holder's turn runs on (None for an admin's): revoking, rotating or
+    #: pausing that key cancels the turn (``cancel_key``).
+    token_id: str | None = None
 
 
 class LiveTurns:
@@ -76,15 +79,41 @@ class LiveTurns:
         self._reapers: set[asyncio.Task[None]] = set()
         self._done_ttl_s = done_ttl_s
 
-    def start(self, chat_id: str, *, request_id: str, message_id: str) -> LiveTurn:
+    def start(
+        self, chat_id: str, *, request_id: str, message_id: str, token_id: str | None = None
+    ) -> LiveTurn:
         """Register a new live turn, displacing any previous entry for the chat.
 
         The per-chat turn lock is already held when this runs, so a displaced
         entry is always a *finished* turn merely waiting out its replay TTL.
         """
-        live = LiveTurn(chat_id=chat_id, request_id=request_id, message_id=message_id)
+        live = LiveTurn(
+            chat_id=chat_id, request_id=request_id, message_id=message_id, token_id=token_id
+        )
         self._turns[chat_id] = live
         return live
+
+    def _cancel(self, pick: Callable[[LiveTurn], bool]) -> list[asyncio.Task[Any]]:
+        """Cancel the running turns ``pick`` chooses. Each runner's CancelledError path
+        persists its partial reply as 'aborted' and releases the chat's turn lock, as the
+        abort button does. Returns their tasks, for a caller that must wait them out."""
+        tasks = [
+            lv.task
+            for lv in list(self._turns.values())
+            # Never a second cancel: it would cut the runner's wait on its persist short.
+            if pick(lv) and lv.task is not None and not lv.task.done() and not lv.task.cancelling()
+        ]
+        for task in tasks:
+            task.cancel()
+        return tasks
+
+    def cancel_key(self, token_id: str) -> list[asyncio.Task[Any]]:
+        """Cancel the turns running on ``token_id``: the key was revoked, rotated or paused."""
+        return self._cancel(lambda lv: lv.token_id == token_id)
+
+    def cancel_chats(self, chat_ids: set[str]) -> list[asyncio.Task[Any]]:
+        """Cancel the turns of these chats: they are about to be deleted."""
+        return self._cancel(lambda lv: lv.chat_id in chat_ids)
 
     def get(self, chat_id: str) -> LiveTurn | None:
         return self._turns.get(chat_id)

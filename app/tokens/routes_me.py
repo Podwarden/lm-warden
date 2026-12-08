@@ -179,10 +179,23 @@ async def rename_key(
             await repo.update(tid, name=body.name.strip())
         if body.prompt_shaping_off is not None:
             await repo.update(tid, prompt_shaping_holder_off=body.prompt_shaping_off)
+        reasoning = permissions.setting_changes(
+            row,
+            {
+                f"holder_{k}": getattr(body, k)
+                for k in ("reasoning_budget", "reasoning_effort")
+                if k in sent
+            },
+            permissions.REASONING_FIELDS,
+        )
         if "reasoning_budget" in sent:
             await repo.update(tid, holder_reasoning_budget=body.reasoning_budget)
         if "reasoning_effort" in sent:
             await repo.update(tid, holder_reasoning_effort=body.reasoning_effort)
+    for field, value in reasoning:
+        permissions.audit_setting(
+            request, token_id=tid, username=KEY_HOLDER, field=field, value=value
+        )
     await tokens.after_kv_change(request, tid, KEY_HOLDER, change, body.kv_isolation)
     if change.family:
         policy_sync.request_sync(request.app.state)

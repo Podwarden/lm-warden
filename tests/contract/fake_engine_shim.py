@@ -11,7 +11,18 @@ load, read at every start:
 * ``ignore_term``: the engine ignores SIGTERM;
 * ``spawn_worker``: the engine starts a worker in its process group;
 * ``env_dump``: a path; the engine writes its environment and open fds there at start;
-* ``exit_code``: the code ``mode=exit`` exits with (``VW_FAKE_EXIT_CODE``).
+* ``exit_code``: the code ``mode=exit`` exits with (``VW_FAKE_EXIT_CODE``);
+* ``start_delay_s``: the engine sleeps this long before it listens (slow to come up);
+* ``log_lines``: ``[[at_s, line], ...]``: each line is written to the engine's stdout (the
+  engine log) ``at_s`` seconds after the start, in order, whatever else the engine is
+  doing (also during ``start_delay_s``). Use real line shapes (tests/fixtures/engine_logs)
+  so the load-progress parser recognises them;
+* ``health_status``: what ``/health`` answers until ``healthy_after_s`` (503: never
+  healthy when ``healthy_after_s`` is unset);
+* ``healthy_after_s``: ``/health`` answers 200 from this many seconds after the start
+  (with ``health_status`` 503 by default before then): listening, not yet healthy;
+* ``exit_after_s``: the engine exits with ``exit_code`` (default 1) this many seconds
+  after the start, whatever it is doing.
 
 The fake runs in the shim's own process (``runpy``, no exec), so the engine pid is the
 pid the server spawned and its argv still names the shim. The test interpreter and its
@@ -28,7 +39,7 @@ from typing import Any
 FAKE_VLLM = Path(__file__).resolve().parents[1] / "fakes" / "fake_vllm.py"
 
 _SHIM = """#!{python}
-import json, os, runpy, sys
+import json, os, runpy, sys, threading, time
 
 sys.path[:0] = {paths!r}
 knobs = {{}}
@@ -51,6 +62,49 @@ if knobs.get("env_dump"):
     args += ["--env-dump", knobs["env_dump"]]
 if "exit_code" in knobs:
     os.environ["VW_FAKE_EXIT_CODE"] = str(knobs["exit_code"])
+started = time.monotonic()
+
+
+def after(at_s, fn):
+    def run():
+        time.sleep(max(0.0, started + float(at_s) - time.monotonic()))
+        fn()
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+def write_lines():
+    for at_s, line in knobs.get("log_lines", []):
+        time.sleep(max(0.0, started + float(at_s) - time.monotonic()))
+        os.write(1, (line + "\\n").encode())
+
+
+def healthy():
+    import urllib.request
+
+    req = urllib.request.Request(
+        "http://127.0.0.1:%s/_fake/knobs" % flag("--port"),
+        data=json.dumps({{"health_status": 200}}).encode(),
+        headers={{"Content-Type": "application/json"}},
+    )
+    for _ in range(100):
+        try:
+            urllib.request.urlopen(req, timeout=2).read()
+            return
+        except OSError:
+            time.sleep(0.1)
+
+
+if knobs.get("log_lines"):
+    threading.Thread(target=write_lines, daemon=True).start()
+if "health_status" in knobs or "healthy_after_s" in knobs:
+    os.environ["VW_FAKE_HEALTH_STATUS"] = str(knobs.get("health_status", 503))
+if "healthy_after_s" in knobs:
+    after(knobs["healthy_after_s"], healthy)
+if "exit_after_s" in knobs:
+    after(knobs["exit_after_s"], lambda: os._exit(int(knobs.get("exit_code", 1))))
+if knobs.get("start_delay_s"):
+    time.sleep(float(knobs["start_delay_s"]))
 sys.argv = [{fake!r}, *args]
 runpy.run_path({fake!r}, run_name="__main__")
 """

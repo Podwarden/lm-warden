@@ -5,43 +5,45 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from app.runtime.engine.local_subprocess import LocalHandle
-from app.runtime.supervisor import Supervisor
+from app.runtime.supervisor import ModelState, Supervisor
+from tests.unit.runtime.sup_kinds import KINDS, Harness, lmw_skip
 
 
 class _Settings:
     load_max_s = 7200.0
 
 
-@pytest.mark.asyncio
-async def test_unload_sigterms_then_releases_gpus(tmp_path):
+def _settings(tmp_path):
     s = _Settings()
     s.data_dir = str(tmp_path)
     s.hf_token_path = str(tmp_path / "tok")
+    s.hf_cache_dir = str(tmp_path / "hf-cache")
     (tmp_path / "tok").write_text("hf_x")
-    sup = Supervisor(s)
-    proc = MagicMock()
-    proc.pid = 4242
-    proc.returncode = None
+    return s
 
-    async def fake_wait():
-        proc.returncode = 0
-        return 0
 
-    proc.wait = AsyncMock(side_effect=fake_wait)
+@pytest.fixture(params=KINDS)
+async def h(request, tmp_path, monkeypatch):
+    harness = Harness(request.param, _settings(tmp_path), monkeypatch)
+    yield harness
+    await harness.close()
 
-    sup._handles["m1"] = LocalHandle(proc)
-    sup._ports["m1"] = 10001
-    sup.gpus.claim("m1", [0, 1])
 
-    with patch("os.killpg") as kp:
+@pytest.mark.asyncio
+async def test_unload_sigterms_then_releases_gpus(h):
+    sup = h.sup
+    await h.register(state=ModelState.READY, gpus=(0, 1))
+
+    with h.terminated() as sent:
         await sup.unload("m1")
-    kp.assert_called_with(4242, signal.SIGTERM)
+    assert sent[-1] == h.sigterm(force=False)
     assert "m1" not in sup._handles
     assert sup.gpus.owner_of(0) is None
 
 
 @pytest.mark.asyncio
-async def test_unload_releases_gpus_even_when_terminate_raises(tmp_path):
+@pytest.mark.parametrize("kind", KINDS)
+async def test_unload_releases_gpus_even_when_terminate_raises(tmp_path, kind):
     """A teardown that raises must STILL release the in-memory GPU claim.
 
     Regression for the #166-adjacent leak observed in production: when the unload
@@ -51,6 +53,11 @@ async def test_unload_releases_gpus_even_when_terminate_raises(tmp_path):
     permanently ``already claimed`` by a model that is gone, so no future
     load could use them without a control-plane restart.
     """
+    lmw_skip(
+        kind,
+        "lmw terminates and releases in one detached task; an unreachable lmw is "
+        "test_unload_releases_the_mirror_when_lmw_is_unreachable",
+    )
     s = _Settings()
     s.data_dir = str(tmp_path)
     s.hf_token_path = str(tmp_path / "tok")
@@ -80,22 +87,13 @@ async def test_unload_releases_gpus_even_when_terminate_raises(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_unload_refusal_does_not_release_gpus(tmp_path):
+async def test_unload_refusal_does_not_release_gpus(h):
     """A refused unload (transient state, no force) must NOT release GPUs —
     the model is still live; only an accepted teardown frees the claim."""
-    s = _Settings()
-    s.data_dir = str(tmp_path)
-    s.hf_token_path = str(tmp_path / "tok")
-    (tmp_path / "tok").write_text("hf_x")
+    from app.runtime.supervisor import UnloadRefused
 
-    from app.runtime.supervisor import ModelState, UnloadRefused
-
-    sup = Supervisor(s)
-    handle = MagicMock()
-    handle.returncode = None
-    sup._handles["m1"] = handle
-    sup._state["m1"] = ModelState.LOADING
-    sup.gpus.claim("m1", [1])
+    sup = h.sup
+    await h.register(state=ModelState.LOADING, gpus=(1,))
 
     with pytest.raises(UnloadRefused):
         await sup.unload("m1")  # transient state, no force → refused
@@ -105,7 +103,9 @@ async def test_unload_refusal_does_not_release_gpus(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_unload_sigkill_after_timeout(tmp_path):
+@pytest.mark.parametrize("kind", KINDS)
+async def test_unload_sigkill_after_timeout(tmp_path, kind):
+    lmw_skip(kind, "the SIGTERM-then-SIGKILL escalation is lmw's (lmw/src/engine)")
     s = _Settings()
     s.data_dir = str(tmp_path)
     s.hf_token_path = str(tmp_path / "tok")
@@ -140,7 +140,7 @@ async def test_unload_sigkill_after_timeout(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_unload_cancels_the_registered_load_runner_task(tmp_path):
+async def test_unload_cancels_the_registered_load_runner_task(h):
     """#275 root cause — a force-unload of a model stuck in LOADING must
     cancel the load runner (routes_api.start_engine's wait_for_health +
     warmup task) directly, not just the engine process. Left running, that
@@ -157,24 +157,8 @@ async def test_unload_cancels_the_registered_load_runner_task(tmp_path):
     non-suspending mock terminate yields nothing and the immediate
     ``cancelled()`` assertion raced (planner iter 40).
     """
-    s = _Settings()
-    s.data_dir = str(tmp_path)
-    s.hf_token_path = str(tmp_path / "tok")
-    (tmp_path / "tok").write_text("hf_x")
-    sup = Supervisor(s)
-    proc = MagicMock()
-    proc.pid = 4242
-    proc.returncode = None
-
-    async def fake_wait():
-        proc.returncode = 0
-        return 0
-
-    proc.wait = AsyncMock(side_effect=fake_wait)
-
-    sup._handles["m1"] = LocalHandle(proc)
-    sup._ports["m1"] = 10001
-    sup.gpus.claim("m1", [0, 1])
+    sup = h.sup
+    await h.register(state=ModelState.LOADING, gpus=(0, 1))
 
     runner_started = asyncio.Event()
 
@@ -186,7 +170,7 @@ async def test_unload_cancels_the_registered_load_runner_task(tmp_path):
     sup.register_load_runner("m1", runner_task)
     await runner_started.wait()
 
-    with patch("os.killpg"):
+    with h.terminated():
         await sup.unload("m1", force=True)
 
     done, _ = await asyncio.wait({runner_task}, timeout=1.0)
@@ -196,7 +180,8 @@ async def test_unload_cancels_the_registered_load_runner_task(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_unload_cancels_the_load_runner_even_without_a_yield(tmp_path):
+@pytest.mark.parametrize("kind", KINDS)
+async def test_unload_cancels_the_load_runner_even_without_a_yield(tmp_path, kind):
     """The cancellation contract must not depend on ``unload()`` incidentally
     yielding to the loop. This driver's ``terminate`` never yields
     (``AsyncMock(return_value=None)`` resolves inline), so the runner's
@@ -205,6 +190,7 @@ async def test_unload_cancels_the_load_runner_even_without_a_yield(tmp_path):
     iter 40). A bounded wait for the cancellation to land is the race-free
     assertion.
     """
+    lmw_skip(kind, "a stand-in driver's terminate; behind lmw the unload is one lmw call")
     s = _Settings()
     s.data_dir = str(tmp_path)
     s.hf_token_path = str(tmp_path / "tok")
@@ -239,27 +225,11 @@ async def test_unload_cancels_the_load_runner_even_without_a_yield(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_unload_does_not_touch_a_finished_load_runner(tmp_path):
+async def test_unload_does_not_touch_a_finished_load_runner(h):
     """A load runner that already completed (its task is done) must not be
     touched -- only a still-running runner needs cancelling."""
-    s = _Settings()
-    s.data_dir = str(tmp_path)
-    s.hf_token_path = str(tmp_path / "tok")
-    (tmp_path / "tok").write_text("hf_x")
-    sup = Supervisor(s)
-    proc = MagicMock()
-    proc.pid = 4242
-    proc.returncode = None
-
-    async def fake_wait():
-        proc.returncode = 0
-        return 0
-
-    proc.wait = AsyncMock(side_effect=fake_wait)
-
-    sup._handles["m1"] = LocalHandle(proc)
-    sup._ports["m1"] = 10001
-    sup.gpus.claim("m1", [0])
+    sup = h.sup
+    await h.register(state=ModelState.LOADING, gpus=(0,))
 
     async def finished_runner():
         return None
@@ -268,7 +238,7 @@ async def test_unload_does_not_touch_a_finished_load_runner(tmp_path):
     sup.register_load_runner("m1", runner_task)
     await runner_task  # let it actually finish before unload runs
 
-    with patch("os.killpg"):
+    with h.terminated():
         await sup.unload("m1", force=True)
 
     assert runner_task.cancelled() is False
@@ -276,23 +246,19 @@ async def test_unload_does_not_touch_a_finished_load_runner(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_ensure_unloadable_raises_for_transient_state(tmp_path):
+async def test_ensure_unloadable_raises_for_transient_state(h):
     """#166 — the fast pre-flight check refuses a model in a transient state
     (no force) so the route can return 409 synchronously, without touching the
     engine."""
-    from app.runtime.supervisor import ModelState, UnloadRefused
+    from app.runtime.supervisor import UnloadRefused
 
-    s = _Settings()
-    s.data_dir = str(tmp_path)
-    s.hf_token_path = str(tmp_path / "tok")
-    (tmp_path / "tok").write_text("hf_x")
-    sup = Supervisor(s)
-    sup._state["m1"] = ModelState.WARMING
+    sup = h.sup
+    await h.register(state=ModelState.WARMING)
 
     with pytest.raises(UnloadRefused):
         await sup.ensure_unloadable("m1", force=False)
     # force overrides the refusal
     await sup.ensure_unloadable("m1", force=True)
     # READY state is always unloadable
-    sup._state["m1"] = ModelState.READY
+    await sup.mark_ready("m1")
     await sup.ensure_unloadable("m1", force=False)

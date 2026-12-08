@@ -139,7 +139,7 @@ pub fn router(engines: EngineTable) -> Router {
 
 /// `handler` for `method` only; every other method is `405` with `Allow: <allow>`. `HEAD`
 /// too: axum would otherwise serve it with a `GET` handler (a whole long poll, thrown away).
-fn only<H, T>(method: MethodFilter, allow: &'static str, handler: H) -> MethodRouter
+pub(crate) fn only<H, T>(method: MethodFilter, allow: &'static str, handler: H) -> MethodRouter
 where
     H: axum::handler::Handler<T, ()>,
     T: 'static,
@@ -159,12 +159,12 @@ fn unknown_run() -> Response {
     detail(StatusCode::NOT_FOUND, "unknown engine run")
 }
 
-fn unprocessable(what: impl std::fmt::Display) -> Response {
+pub(crate) fn unprocessable(what: impl std::fmt::Display) -> Response {
     detail(StatusCode::UNPROCESSABLE_ENTITY, &what.to_string())
 }
 
 /// The body as `T`, or the `422` saying why not.
-fn parse_body<T: DeserializeOwned>(body: &[u8]) -> Result<T, Response> {
+pub(crate) fn parse_body<T: DeserializeOwned>(body: &[u8]) -> Result<T, Response> {
     serde_json::from_slice(body).map_err(|e| unprocessable(format_args!("invalid body: {e}")))
 }
 
@@ -206,7 +206,7 @@ fn spawn_failed_text(text: String) -> Response {
     json_response(StatusCode::CONFLICT, &body)
 }
 
-fn spawn_error(e: SpawnError) -> Response {
+pub(crate) fn spawn_error(e: SpawnError) -> Response {
     match e {
         SpawnError::EmptyArgv => unprocessable("argv is empty"),
         SpawnError::Exec(e, argv0) => spawn_failed(&e, Some(argv0)),
@@ -222,30 +222,30 @@ fn spawn_error(e: SpawnError) -> Response {
     }
 }
 
-async fn spawn_route(engines: &EngineTable, body: &[u8]) -> Response {
-    let driver: Driver = match parse_body(body) {
-        Ok(d) => d,
-        Err(resp) => return resp,
-    };
+/// A spawn body: a local process, or a container with `"driver": "docker"`.
+pub enum SpawnBody {
+    Local(SpawnRequest),
+    Docker(DockerSpawn),
+}
+
+/// The spawn body, or the `422` saying why not (an unknown `driver` included).
+pub(crate) fn parse_spawn(body: &[u8]) -> Result<SpawnBody, Response> {
+    let driver: Driver = parse_body(body)?;
     match driver.driver.as_deref() {
-        None | Some("local") => {
-            let req: SpawnRequest = match parse_body(body) {
-                Ok(r) => r,
-                Err(resp) => return resp,
-            };
-            match engines.spawn(req).await {
-                Ok(spawned) => json_response(StatusCode::OK, &spawned),
-                Err(e) => spawn_error(e),
-            }
-        }
-        Some("docker") => {
-            let req: DockerSpawn = match parse_body(body) {
-                Ok(r) => r,
-                Err(resp) => return resp,
-            };
-            spawn_docker_detached(engines, req).await
-        }
-        Some(other) => unprocessable(format_args!("unknown driver: {other:?}")),
+        None | Some("local") => parse_body(body).map(SpawnBody::Local),
+        Some("docker") => parse_body(body).map(SpawnBody::Docker),
+        Some(other) => Err(unprocessable(format_args!("unknown driver: {other:?}"))),
+    }
+}
+
+async fn spawn_route(engines: &EngineTable, body: &[u8]) -> Response {
+    match parse_spawn(body) {
+        Err(resp) => resp,
+        Ok(SpawnBody::Local(req)) => match engines.spawn(req).await {
+            Ok(spawned) => json_response(StatusCode::OK, &spawned),
+            Err(e) => spawn_error(e),
+        },
+        Ok(SpawnBody::Docker(req)) => spawn_docker_detached(engines, req).await,
     }
 }
 

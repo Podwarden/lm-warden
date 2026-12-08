@@ -12,13 +12,21 @@ export type Edition = { edition: string; features: string[]; console_links: Cons
  * undefined as "no extra features".
  */
 export function useEdition(enabled = true): Edition | undefined {
-  const { data } = useSWR<Partial<Edition> & { edition: string }>(enabled ? "/api/edition" : null, authFetchJSON, {
-    revalidateOnFocus: false,
-    shouldRetryOnError: false,
-  });
-  return data
+  return useEditionState(enabled).edition;
+}
+
+/** useEdition, and whether the answer is still on its way (`loading`), so a page can
+ *  wait for it instead of showing its "not available" state first. */
+export function useEditionState(enabled = true): { edition: Edition | undefined; loading: boolean } {
+  const { data, isLoading } = useSWR<Partial<Edition> & { edition: string }>(
+    enabled ? "/api/edition" : null,
+    authFetchJSON,
+    { revalidateOnFocus: false, shouldRetryOnError: false },
+  );
+  const edition = data
     ? { edition: data.edition, features: data.features ?? [], console_links: data.console_links ?? [] }
     : undefined;
+  return { edition, loading: isLoading };
 }
 
 export function hasFeature(e: Edition | undefined, feature: string): boolean {

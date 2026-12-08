@@ -121,6 +121,7 @@ const STATIC_ROUTES: StaticRoute[] = [
   { pattern: "/stats", label: "Stats" },
   { pattern: "/prompt-lens", label: "Prompt Lens" },
   { pattern: "/kv-store", label: "KV Cache Store" },
+  { pattern: "/enterprise", label: "Extension" },
   { pattern: "/router", label: "Router" },
   { pattern: "/connect", label: "Connect" },
   // Redirect only: the weights cache is the "Model files" tab of /models.

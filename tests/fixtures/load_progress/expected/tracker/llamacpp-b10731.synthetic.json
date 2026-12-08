@@ -1,0 +1,983 @@
+{
+ "_about": "Replay of the log with a synthetic clock. lines = split_log_chunk(log bytes decoded UTF-8 with replacement); line i is fed alone at now = i * line_dt_s (a float multiply) through the backend's grammar: tracker.feed(parse(line), now, line). schedule items run in order; each runs after exactly lines_fed_before lines have been fed. A tick at `at`: add vitals_added (when not null), verdict = evaluate(tracker, at, policy), snapshot = build_snapshot(tracker, verdict, at, usual_total_s, usual_steps, now_wall), then record state. warmup/done call mark_warmup_started(at) / mark_done(at). After the schedule the remaining lines are fed, then final: verdict = evaluate(tracker, final.now, policy) and the snapshot with final.now / final.now_wall. checkpoints hold the state after every line that yielded events.",
+ "checkpoints": [
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": null
+   },
+   "dp_size": 1,
+   "last_progress_at": {
+    "with_cpu": 0.09,
+    "without_cpu": 0.09
+   },
+   "line_index": 9,
+   "now": 0.09,
+   "step_durations": {
+    "START": 0.09
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     0,
+     100
+    ]
+   },
+   "dp_size": 1,
+   "last_progress_at": {
+    "with_cpu": 0.32,
+    "without_cpu": 0.32
+   },
+   "line_index": 32,
+   "now": 0.32,
+   "step_durations": {
+    "START": 0.09
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     25,
+     100
+    ]
+   },
+   "dp_size": 1,
+   "last_progress_at": {
+    "with_cpu": 0.33,
+    "without_cpu": 0.33
+   },
+   "line_index": 33,
+   "now": 0.33,
+   "step_durations": {
+    "START": 0.09
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     50,
+     100
+    ]
+   },
+   "dp_size": 1,
+   "last_progress_at": {
+    "with_cpu": 0.34,
+    "without_cpu": 0.34
+   },
+   "line_index": 34,
+   "now": 0.34,
+   "step_durations": {
+    "START": 0.09
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     75,
+     100
+    ]
+   },
+   "dp_size": 1,
+   "last_progress_at": {
+    "with_cpu": 0.35000000000000003,
+    "without_cpu": 0.35000000000000003
+   },
+   "line_index": 35,
+   "now": 0.35000000000000003,
+   "step_durations": {
+    "START": 0.09
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     100,
+     100
+    ]
+   },
+   "dp_size": 1,
+   "last_progress_at": {
+    "with_cpu": 0.36,
+    "without_cpu": 0.36
+   },
+   "line_index": 36,
+   "now": 0.36,
+   "step_durations": {
+    "START": 0.09
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     100,
+     100
+    ]
+   },
+   "dp_size": 1,
+   "last_progress_at": {
+    "with_cpu": 0.37,
+    "without_cpu": 0.37
+   },
+   "line_index": 37,
+   "now": 0.37,
+   "step_durations": {
+    "START": 0.09,
+    "WEIGHTS": 0.28
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     100,
+     100
+    ]
+   },
+   "dp_size": 1,
+   "last_progress_at": {
+    "with_cpu": 0.42,
+    "without_cpu": 0.42
+   },
+   "line_index": 42,
+   "now": 0.42,
+   "step_durations": {
+    "START": 0.09,
+    "WEIGHTS": 0.28
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     100,
+     100
+    ]
+   },
+   "dp_size": 1,
+   "last_progress_at": {
+    "with_cpu": 0.59,
+    "without_cpu": 0.59
+   },
+   "line_index": 59,
+   "now": 0.59,
+   "step_durations": {
+    "COMPILE": 0.0,
+    "GRAPHS": 0.0,
+    "KV": 0.0,
+    "START": 0.09,
+    "TUNE": 0.0,
+    "WEIGHTS": 0.28
+   },
+   "tune_detail": null
+  },
+  {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     100,
+     100
+    ]
+   },
+   "dp_size": 1,
+   "last_progress_at": {
+    "with_cpu": 0.61,
+    "without_cpu": 0.61
+   },
+   "line_index": 61,
+   "now": 0.61,
+   "step_durations": {
+    "COMPILE": 0.0,
+    "GRAPHS": 0.0,
+    "KV": 0.0,
+    "START": 0.09,
+    "TUNE": 0.0,
+    "WEIGHTS": 0.28
+   },
+   "tune_detail": null
+  }
+ ],
+ "final": {
+  "now": 15.5,
+  "now_wall": {
+   "iso": "2026-12-08T10:00:15.500000+00:00",
+   "unix": 1796724015.5
+  },
+  "snapshot": {
+   "raw": {
+    "backend": "llamacpp",
+    "current_step": "Start engine",
+    "elapsed_s": 15.5,
+    "give_up_at": "2026-12-08T10:00:27+00:00",
+    "hint": "CPU busy but nothing else moving",
+    "layout": null,
+    "model_id": "qwen-gguf",
+    "ready_eta": null,
+    "reason": "no progress for 0 min",
+    "stalled_for_s": 11.5,
+    "state": "stalled",
+    "steps": [
+     {
+      "count": null,
+      "detail": null,
+      "duration_s": 0.09,
+      "elapsed_s": null,
+      "key": "START",
+      "label": "Start engine",
+      "status": "done",
+      "total": null,
+      "usual_s": null
+     },
+     {
+      "count": 100,
+      "detail": null,
+      "duration_s": 0.28,
+      "elapsed_s": null,
+      "key": "WEIGHTS",
+      "label": "Load weights",
+      "status": "done",
+      "total": 100,
+      "usual_s": null
+     },
+     {
+      "count": null,
+      "detail": null,
+      "duration_s": 3.38,
+      "elapsed_s": null,
+      "key": "WARMUP",
+      "label": "Warm-up request",
+      "status": "done",
+      "total": null,
+      "usual_s": null
+     }
+    ],
+    "usual_total_s": null,
+    "vitals": {
+     "gpu_mem_supported": false,
+     "gpu_mem_total_mib": null,
+     "last_log_age_s": 14.89,
+     "last_log_line": "0.00.021.012 I srv  llama_server: server is listening on http://0.0.0.0:8080",
+     "log_quiet_normal": false,
+     "series": [
+      {
+       "cpu_cores": null,
+       "gpu_mem_mib": null,
+       "t_s": 5.0
+      },
+      {
+       "cpu_cores": 0.040000000000000036,
+       "gpu_mem_mib": null,
+       "t_s": 10.0
+      },
+      {
+       "cpu_cores": 0.96,
+       "gpu_mem_mib": null,
+       "t_s": 15.0
+      }
+     ]
+    }
+   },
+   "wire_http": "{\"model_id\":\"qwen-gguf\",\"backend\":\"llamacpp\",\"layout\":null,\"elapsed_s\":15.5,\"state\":\"stalled\",\"stalled_for_s\":11.5,\"give_up_at\":\"2026-12-08T10:00:27Z\",\"reason\":\"no progress for 0 min\",\"hint\":\"CPU busy but nothing else moving\",\"usual_total_s\":null,\"ready_eta\":null,\"current_step\":\"Start engine\",\"steps\":[{\"key\":\"START\",\"label\":\"Start engine\",\"status\":\"done\",\"duration_s\":0.09,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":null,\"detail\":null},{\"key\":\"WEIGHTS\",\"label\":\"Load weights\",\"status\":\"done\",\"duration_s\":0.28,\"elapsed_s\":null,\"count\":100,\"total\":100,\"usual_s\":null,\"detail\":null},{\"key\":\"WARMUP\",\"label\":\"Warm-up request\",\"status\":\"done\",\"duration_s\":3.38,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":null,\"detail\":null}],\"vitals\":{\"series\":[{\"t_s\":5.0,\"cpu_cores\":null,\"gpu_mem_mib\":null},{\"t_s\":10.0,\"cpu_cores\":0.040000000000000036,\"gpu_mem_mib\":null},{\"t_s\":15.0,\"cpu_cores\":0.96,\"gpu_mem_mib\":null}],\"last_log_age_s\":14.89,\"last_log_line\":\"0.00.021.012 I srv  llama_server: server is listening on http://0.0.0.0:8080\",\"log_quiet_normal\":false,\"gpu_mem_total_mib\":null,\"gpu_mem_supported\":false}}",
+   "wire_pydantic_json": "{\"model_id\":\"qwen-gguf\",\"backend\":\"llamacpp\",\"layout\":null,\"elapsed_s\":15.5,\"state\":\"stalled\",\"stalled_for_s\":11.5,\"give_up_at\":\"2026-12-08T10:00:27Z\",\"reason\":\"no progress for 0 min\",\"hint\":\"CPU busy but nothing else moving\",\"usual_total_s\":null,\"ready_eta\":null,\"current_step\":\"Start engine\",\"steps\":[{\"key\":\"START\",\"label\":\"Start engine\",\"status\":\"done\",\"duration_s\":0.09,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":null,\"detail\":null},{\"key\":\"WEIGHTS\",\"label\":\"Load weights\",\"status\":\"done\",\"duration_s\":0.28,\"elapsed_s\":null,\"count\":100,\"total\":100,\"usual_s\":null,\"detail\":null},{\"key\":\"WARMUP\",\"label\":\"Warm-up request\",\"status\":\"done\",\"duration_s\":3.38,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":null,\"detail\":null}],\"vitals\":{\"series\":[{\"t_s\":5.0,\"cpu_cores\":null,\"gpu_mem_mib\":null},{\"t_s\":10.0,\"cpu_cores\":0.040000000000000036,\"gpu_mem_mib\":null},{\"t_s\":15.0,\"cpu_cores\":0.96,\"gpu_mem_mib\":null}],\"last_log_age_s\":14.89,\"last_log_line\":\"0.00.021.012 I srv  llama_server: server is listening on http://0.0.0.0:8080\",\"log_quiet_normal\":false,\"gpu_mem_total_mib\":null,\"gpu_mem_supported\":false}}"
+  },
+  "state": {
+   "counter_progress": {
+    "COMPILE": null,
+    "GRAPHS": null,
+    "KV": null,
+    "START": null,
+    "TUNE": null,
+    "WARMUP": null,
+    "WEIGHTS": [
+     100,
+     100
+    ]
+   },
+   "dp_size": 1,
+   "is_done": true,
+   "last_log_at": 0.61,
+   "last_log_line": "0.00.021.012 I srv  llama_server: server is listening on http://0.0.0.0:8080",
+   "last_progress_at": {
+    "with_cpu": 15.0,
+    "without_cpu": 4.0
+   },
+   "step_durations": {
+    "COMPILE": 0.0,
+    "GRAPHS": 0.0,
+    "KV": 0.0,
+    "START": 0.09,
+    "TUNE": 0.0,
+    "WARMUP": 3.38,
+    "WEIGHTS": 0.28
+   },
+   "steps": {
+    "COMPILE": {
+     "done": true,
+     "ended_at": 0.59,
+     "started": false,
+     "started_at": 0.59
+    },
+    "GRAPHS": {
+     "done": true,
+     "ended_at": 0.59,
+     "started": false,
+     "started_at": 0.59
+    },
+    "KV": {
+     "done": true,
+     "ended_at": 0.59,
+     "started": false,
+     "started_at": 0.59
+    },
+    "START": {
+     "done": true,
+     "ended_at": 0.09,
+     "started": true,
+     "started_at": 0.0
+    },
+    "TUNE": {
+     "done": true,
+     "ended_at": 0.59,
+     "started": false,
+     "started_at": 0.59
+    },
+    "WARMUP": {
+     "done": true,
+     "ended_at": 4.0,
+     "started": false,
+     "started_at": 0.62
+    },
+    "WEIGHTS": {
+     "done": true,
+     "ended_at": 0.37,
+     "started": true,
+     "started_at": 0.09
+    }
+   },
+   "tune_detail": null
+  },
+  "verdict": {
+   "fatal": false,
+   "give_up_at_s": 27.0,
+   "hint": "CPU busy but nothing else moving",
+   "reason": "no progress for 0 min",
+   "stalled_for_s": 11.5,
+   "state": "stalled"
+  }
+ },
+ "init": {
+  "backend": "llamacpp",
+  "dp_size": null,
+  "generation": 2,
+  "gpu_mem_supported": false,
+  "gpu_mem_total_mib": null,
+  "model_id": "qwen-gguf",
+  "started_at": 0.0,
+  "started_wall": {
+   "iso": "2026-12-08T10:00:00+00:00",
+   "unix": 1796724000.0
+  }
+ },
+ "line_count": 62,
+ "line_dt_s": 0.01,
+ "log": "llamacpp-b10731.synthetic.log",
+ "policy": {
+  "give_up_s": 12.0,
+  "max_s": 3600.0,
+  "warn_s": 3.0
+ },
+ "schedule": [
+  {
+   "at": 0.62,
+   "is_done": false,
+   "kind": "warmup",
+   "lines_fed_before": 62
+  },
+  {
+   "at": 4.0,
+   "is_done": true,
+   "kind": "done",
+   "lines_fed_before": 62
+  },
+  {
+   "at": 5.0,
+   "kind": "tick",
+   "lines_fed_before": 62,
+   "now_wall": {
+    "iso": "2026-12-08T10:00:05+00:00",
+    "unix": 1796724005.0
+   },
+   "snapshot": {
+    "raw": {
+     "backend": "llamacpp",
+     "current_step": "Start engine",
+     "elapsed_s": 5.0,
+     "give_up_at": "2026-12-08T10:00:16+00:00",
+     "hint": null,
+     "layout": null,
+     "model_id": "qwen-gguf",
+     "ready_eta": null,
+     "reason": null,
+     "stalled_for_s": 1.0,
+     "state": "progressing",
+     "steps": [
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 0.09,
+       "elapsed_s": null,
+       "key": "START",
+       "label": "Start engine",
+       "status": "done",
+       "total": null,
+       "usual_s": null
+      },
+      {
+       "count": 100,
+       "detail": null,
+       "duration_s": 0.28,
+       "elapsed_s": null,
+       "key": "WEIGHTS",
+       "label": "Load weights",
+       "status": "done",
+       "total": 100,
+       "usual_s": null
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 3.38,
+       "elapsed_s": null,
+       "key": "WARMUP",
+       "label": "Warm-up request",
+       "status": "done",
+       "total": null,
+       "usual_s": null
+      }
+     ],
+     "usual_total_s": null,
+     "vitals": {
+      "gpu_mem_supported": false,
+      "gpu_mem_total_mib": null,
+      "last_log_age_s": 4.39,
+      "last_log_line": "0.00.021.012 I srv  llama_server: server is listening on http://0.0.0.0:8080",
+      "log_quiet_normal": false,
+      "series": [
+       {
+        "cpu_cores": null,
+        "gpu_mem_mib": null,
+        "t_s": 5.0
+       }
+      ]
+     }
+    },
+    "wire_http": "{\"model_id\":\"qwen-gguf\",\"backend\":\"llamacpp\",\"layout\":null,\"elapsed_s\":5.0,\"state\":\"progressing\",\"stalled_for_s\":1.0,\"give_up_at\":\"2026-12-08T10:00:16Z\",\"reason\":null,\"hint\":null,\"usual_total_s\":null,\"ready_eta\":null,\"current_step\":\"Start engine\",\"steps\":[{\"key\":\"START\",\"label\":\"Start engine\",\"status\":\"done\",\"duration_s\":0.09,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":null,\"detail\":null},{\"key\":\"WEIGHTS\",\"label\":\"Load weights\",\"status\":\"done\",\"duration_s\":0.28,\"elapsed_s\":null,\"count\":100,\"total\":100,\"usual_s\":null,\"detail\":null},{\"key\":\"WARMUP\",\"label\":\"Warm-up request\",\"status\":\"done\",\"duration_s\":3.38,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":null,\"detail\":null}],\"vitals\":{\"series\":[{\"t_s\":5.0,\"cpu_cores\":null,\"gpu_mem_mib\":null}],\"last_log_age_s\":4.39,\"last_log_line\":\"0.00.021.012 I srv  llama_server: server is listening on http://0.0.0.0:8080\",\"log_quiet_normal\":false,\"gpu_mem_total_mib\":null,\"gpu_mem_supported\":false}}",
+    "wire_pydantic_json": "{\"model_id\":\"qwen-gguf\",\"backend\":\"llamacpp\",\"layout\":null,\"elapsed_s\":5.0,\"state\":\"progressing\",\"stalled_for_s\":1.0,\"give_up_at\":\"2026-12-08T10:00:16Z\",\"reason\":null,\"hint\":null,\"usual_total_s\":null,\"ready_eta\":null,\"current_step\":\"Start engine\",\"steps\":[{\"key\":\"START\",\"label\":\"Start engine\",\"status\":\"done\",\"duration_s\":0.09,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":null,\"detail\":null},{\"key\":\"WEIGHTS\",\"label\":\"Load weights\",\"status\":\"done\",\"duration_s\":0.28,\"elapsed_s\":null,\"count\":100,\"total\":100,\"usual_s\":null,\"detail\":null},{\"key\":\"WARMUP\",\"label\":\"Warm-up request\",\"status\":\"done\",\"duration_s\":3.38,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":null,\"detail\":null}],\"vitals\":{\"series\":[{\"t_s\":5.0,\"cpu_cores\":null,\"gpu_mem_mib\":null}],\"last_log_age_s\":4.39,\"last_log_line\":\"0.00.021.012 I srv  llama_server: server is listening on http://0.0.0.0:8080\",\"log_quiet_normal\":false,\"gpu_mem_total_mib\":null,\"gpu_mem_supported\":false}}"
+   },
+   "state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": [
+      100,
+      100
+     ]
+    },
+    "dp_size": 1,
+    "is_done": true,
+    "last_log_at": 0.61,
+    "last_log_line": "0.00.021.012 I srv  llama_server: server is listening on http://0.0.0.0:8080",
+    "last_progress_at": {
+     "with_cpu": 4.0,
+     "without_cpu": 4.0
+    },
+    "step_durations": {
+     "COMPILE": 0.0,
+     "GRAPHS": 0.0,
+     "KV": 0.0,
+     "START": 0.09,
+     "TUNE": 0.0,
+     "WARMUP": 3.38,
+     "WEIGHTS": 0.28
+    },
+    "steps": {
+     "COMPILE": {
+      "done": true,
+      "ended_at": 0.59,
+      "started": false,
+      "started_at": 0.59
+     },
+     "GRAPHS": {
+      "done": true,
+      "ended_at": 0.59,
+      "started": false,
+      "started_at": 0.59
+     },
+     "KV": {
+      "done": true,
+      "ended_at": 0.59,
+      "started": false,
+      "started_at": 0.59
+     },
+     "START": {
+      "done": true,
+      "ended_at": 0.09,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": true,
+      "ended_at": 0.59,
+      "started": false,
+      "started_at": 0.59
+     },
+     "WARMUP": {
+      "done": true,
+      "ended_at": 4.0,
+      "started": false,
+      "started_at": 0.62
+     },
+     "WEIGHTS": {
+      "done": true,
+      "ended_at": 0.37,
+      "started": true,
+      "started_at": 0.09
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 16.0,
+    "hint": null,
+    "reason": null,
+    "stalled_for_s": 1.0,
+    "state": "progressing"
+   },
+   "vitals_added": {
+    "at": 5.0,
+    "cpu_seconds": 3.0,
+    "gpu_mem_mib": null,
+    "read_bytes": 5368709120
+   }
+  },
+  {
+   "at": 10.0,
+   "kind": "tick",
+   "lines_fed_before": 62,
+   "now_wall": {
+    "iso": "2026-12-08T10:00:10+00:00",
+    "unix": 1796724010.0
+   },
+   "snapshot": {
+    "raw": {
+     "backend": "llamacpp",
+     "current_step": "Start engine",
+     "elapsed_s": 10.0,
+     "give_up_at": "2026-12-08T10:00:16+00:00",
+     "hint": null,
+     "layout": null,
+     "model_id": "qwen-gguf",
+     "ready_eta": null,
+     "reason": "no progress for 0 min",
+     "stalled_for_s": 6.0,
+     "state": "stalled",
+     "steps": [
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 0.09,
+       "elapsed_s": null,
+       "key": "START",
+       "label": "Start engine",
+       "status": "done",
+       "total": null,
+       "usual_s": null
+      },
+      {
+       "count": 100,
+       "detail": null,
+       "duration_s": 0.28,
+       "elapsed_s": null,
+       "key": "WEIGHTS",
+       "label": "Load weights",
+       "status": "done",
+       "total": 100,
+       "usual_s": null
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 3.38,
+       "elapsed_s": null,
+       "key": "WARMUP",
+       "label": "Warm-up request",
+       "status": "done",
+       "total": null,
+       "usual_s": null
+      }
+     ],
+     "usual_total_s": null,
+     "vitals": {
+      "gpu_mem_supported": false,
+      "gpu_mem_total_mib": null,
+      "last_log_age_s": 9.39,
+      "last_log_line": "0.00.021.012 I srv  llama_server: server is listening on http://0.0.0.0:8080",
+      "log_quiet_normal": false,
+      "series": [
+       {
+        "cpu_cores": null,
+        "gpu_mem_mib": null,
+        "t_s": 5.0
+       },
+       {
+        "cpu_cores": 0.040000000000000036,
+        "gpu_mem_mib": null,
+        "t_s": 10.0
+       }
+      ]
+     }
+    },
+    "wire_http": "{\"model_id\":\"qwen-gguf\",\"backend\":\"llamacpp\",\"layout\":null,\"elapsed_s\":10.0,\"state\":\"stalled\",\"stalled_for_s\":6.0,\"give_up_at\":\"2026-12-08T10:00:16Z\",\"reason\":\"no progress for 0 min\",\"hint\":null,\"usual_total_s\":null,\"ready_eta\":null,\"current_step\":\"Start engine\",\"steps\":[{\"key\":\"START\",\"label\":\"Start engine\",\"status\":\"done\",\"duration_s\":0.09,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":null,\"detail\":null},{\"key\":\"WEIGHTS\",\"label\":\"Load weights\",\"status\":\"done\",\"duration_s\":0.28,\"elapsed_s\":null,\"count\":100,\"total\":100,\"usual_s\":null,\"detail\":null},{\"key\":\"WARMUP\",\"label\":\"Warm-up request\",\"status\":\"done\",\"duration_s\":3.38,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":null,\"detail\":null}],\"vitals\":{\"series\":[{\"t_s\":5.0,\"cpu_cores\":null,\"gpu_mem_mib\":null},{\"t_s\":10.0,\"cpu_cores\":0.040000000000000036,\"gpu_mem_mib\":null}],\"last_log_age_s\":9.39,\"last_log_line\":\"0.00.021.012 I srv  llama_server: server is listening on http://0.0.0.0:8080\",\"log_quiet_normal\":false,\"gpu_mem_total_mib\":null,\"gpu_mem_supported\":false}}",
+    "wire_pydantic_json": "{\"model_id\":\"qwen-gguf\",\"backend\":\"llamacpp\",\"layout\":null,\"elapsed_s\":10.0,\"state\":\"stalled\",\"stalled_for_s\":6.0,\"give_up_at\":\"2026-12-08T10:00:16Z\",\"reason\":\"no progress for 0 min\",\"hint\":null,\"usual_total_s\":null,\"ready_eta\":null,\"current_step\":\"Start engine\",\"steps\":[{\"key\":\"START\",\"label\":\"Start engine\",\"status\":\"done\",\"duration_s\":0.09,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":null,\"detail\":null},{\"key\":\"WEIGHTS\",\"label\":\"Load weights\",\"status\":\"done\",\"duration_s\":0.28,\"elapsed_s\":null,\"count\":100,\"total\":100,\"usual_s\":null,\"detail\":null},{\"key\":\"WARMUP\",\"label\":\"Warm-up request\",\"status\":\"done\",\"duration_s\":3.38,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":null,\"detail\":null}],\"vitals\":{\"series\":[{\"t_s\":5.0,\"cpu_cores\":null,\"gpu_mem_mib\":null},{\"t_s\":10.0,\"cpu_cores\":0.040000000000000036,\"gpu_mem_mib\":null}],\"last_log_age_s\":9.39,\"last_log_line\":\"0.00.021.012 I srv  llama_server: server is listening on http://0.0.0.0:8080\",\"log_quiet_normal\":false,\"gpu_mem_total_mib\":null,\"gpu_mem_supported\":false}}"
+   },
+   "state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": [
+      100,
+      100
+     ]
+    },
+    "dp_size": 1,
+    "is_done": true,
+    "last_log_at": 0.61,
+    "last_log_line": "0.00.021.012 I srv  llama_server: server is listening on http://0.0.0.0:8080",
+    "last_progress_at": {
+     "with_cpu": 4.0,
+     "without_cpu": 4.0
+    },
+    "step_durations": {
+     "COMPILE": 0.0,
+     "GRAPHS": 0.0,
+     "KV": 0.0,
+     "START": 0.09,
+     "TUNE": 0.0,
+     "WARMUP": 3.38,
+     "WEIGHTS": 0.28
+    },
+    "steps": {
+     "COMPILE": {
+      "done": true,
+      "ended_at": 0.59,
+      "started": false,
+      "started_at": 0.59
+     },
+     "GRAPHS": {
+      "done": true,
+      "ended_at": 0.59,
+      "started": false,
+      "started_at": 0.59
+     },
+     "KV": {
+      "done": true,
+      "ended_at": 0.59,
+      "started": false,
+      "started_at": 0.59
+     },
+     "START": {
+      "done": true,
+      "ended_at": 0.09,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": true,
+      "ended_at": 0.59,
+      "started": false,
+      "started_at": 0.59
+     },
+     "WARMUP": {
+      "done": true,
+      "ended_at": 4.0,
+      "started": false,
+      "started_at": 0.62
+     },
+     "WEIGHTS": {
+      "done": true,
+      "ended_at": 0.37,
+      "started": true,
+      "started_at": 0.09
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 16.0,
+    "hint": null,
+    "reason": "no progress for 0 min",
+    "stalled_for_s": 6.0,
+    "state": "stalled"
+   },
+   "vitals_added": {
+    "at": 10.0,
+    "cpu_seconds": 3.2,
+    "gpu_mem_mib": null,
+    "read_bytes": 5368709120
+   }
+  },
+  {
+   "at": 15.0,
+   "kind": "tick",
+   "lines_fed_before": 62,
+   "now_wall": {
+    "iso": "2026-12-08T10:00:15+00:00",
+    "unix": 1796724015.0
+   },
+   "snapshot": {
+    "raw": {
+     "backend": "llamacpp",
+     "current_step": "Start engine",
+     "elapsed_s": 15.0,
+     "give_up_at": "2026-12-08T10:00:27+00:00",
+     "hint": "CPU busy but nothing else moving",
+     "layout": null,
+     "model_id": "qwen-gguf",
+     "ready_eta": null,
+     "reason": "no progress for 0 min",
+     "stalled_for_s": 11.0,
+     "state": "stalled",
+     "steps": [
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 0.09,
+       "elapsed_s": null,
+       "key": "START",
+       "label": "Start engine",
+       "status": "done",
+       "total": null,
+       "usual_s": null
+      },
+      {
+       "count": 100,
+       "detail": null,
+       "duration_s": 0.28,
+       "elapsed_s": null,
+       "key": "WEIGHTS",
+       "label": "Load weights",
+       "status": "done",
+       "total": 100,
+       "usual_s": null
+      },
+      {
+       "count": null,
+       "detail": null,
+       "duration_s": 3.38,
+       "elapsed_s": null,
+       "key": "WARMUP",
+       "label": "Warm-up request",
+       "status": "done",
+       "total": null,
+       "usual_s": null
+      }
+     ],
+     "usual_total_s": null,
+     "vitals": {
+      "gpu_mem_supported": false,
+      "gpu_mem_total_mib": null,
+      "last_log_age_s": 14.39,
+      "last_log_line": "0.00.021.012 I srv  llama_server: server is listening on http://0.0.0.0:8080",
+      "log_quiet_normal": false,
+      "series": [
+       {
+        "cpu_cores": null,
+        "gpu_mem_mib": null,
+        "t_s": 5.0
+       },
+       {
+        "cpu_cores": 0.040000000000000036,
+        "gpu_mem_mib": null,
+        "t_s": 10.0
+       },
+       {
+        "cpu_cores": 0.96,
+        "gpu_mem_mib": null,
+        "t_s": 15.0
+       }
+      ]
+     }
+    },
+    "wire_http": "{\"model_id\":\"qwen-gguf\",\"backend\":\"llamacpp\",\"layout\":null,\"elapsed_s\":15.0,\"state\":\"stalled\",\"stalled_for_s\":11.0,\"give_up_at\":\"2026-12-08T10:00:27Z\",\"reason\":\"no progress for 0 min\",\"hint\":\"CPU busy but nothing else moving\",\"usual_total_s\":null,\"ready_eta\":null,\"current_step\":\"Start engine\",\"steps\":[{\"key\":\"START\",\"label\":\"Start engine\",\"status\":\"done\",\"duration_s\":0.09,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":null,\"detail\":null},{\"key\":\"WEIGHTS\",\"label\":\"Load weights\",\"status\":\"done\",\"duration_s\":0.28,\"elapsed_s\":null,\"count\":100,\"total\":100,\"usual_s\":null,\"detail\":null},{\"key\":\"WARMUP\",\"label\":\"Warm-up request\",\"status\":\"done\",\"duration_s\":3.38,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":null,\"detail\":null}],\"vitals\":{\"series\":[{\"t_s\":5.0,\"cpu_cores\":null,\"gpu_mem_mib\":null},{\"t_s\":10.0,\"cpu_cores\":0.040000000000000036,\"gpu_mem_mib\":null},{\"t_s\":15.0,\"cpu_cores\":0.96,\"gpu_mem_mib\":null}],\"last_log_age_s\":14.39,\"last_log_line\":\"0.00.021.012 I srv  llama_server: server is listening on http://0.0.0.0:8080\",\"log_quiet_normal\":false,\"gpu_mem_total_mib\":null,\"gpu_mem_supported\":false}}",
+    "wire_pydantic_json": "{\"model_id\":\"qwen-gguf\",\"backend\":\"llamacpp\",\"layout\":null,\"elapsed_s\":15.0,\"state\":\"stalled\",\"stalled_for_s\":11.0,\"give_up_at\":\"2026-12-08T10:00:27Z\",\"reason\":\"no progress for 0 min\",\"hint\":\"CPU busy but nothing else moving\",\"usual_total_s\":null,\"ready_eta\":null,\"current_step\":\"Start engine\",\"steps\":[{\"key\":\"START\",\"label\":\"Start engine\",\"status\":\"done\",\"duration_s\":0.09,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":null,\"detail\":null},{\"key\":\"WEIGHTS\",\"label\":\"Load weights\",\"status\":\"done\",\"duration_s\":0.28,\"elapsed_s\":null,\"count\":100,\"total\":100,\"usual_s\":null,\"detail\":null},{\"key\":\"WARMUP\",\"label\":\"Warm-up request\",\"status\":\"done\",\"duration_s\":3.38,\"elapsed_s\":null,\"count\":null,\"total\":null,\"usual_s\":null,\"detail\":null}],\"vitals\":{\"series\":[{\"t_s\":5.0,\"cpu_cores\":null,\"gpu_mem_mib\":null},{\"t_s\":10.0,\"cpu_cores\":0.040000000000000036,\"gpu_mem_mib\":null},{\"t_s\":15.0,\"cpu_cores\":0.96,\"gpu_mem_mib\":null}],\"last_log_age_s\":14.39,\"last_log_line\":\"0.00.021.012 I srv  llama_server: server is listening on http://0.0.0.0:8080\",\"log_quiet_normal\":false,\"gpu_mem_total_mib\":null,\"gpu_mem_supported\":false}}"
+   },
+   "state": {
+    "counter_progress": {
+     "COMPILE": null,
+     "GRAPHS": null,
+     "KV": null,
+     "START": null,
+     "TUNE": null,
+     "WARMUP": null,
+     "WEIGHTS": [
+      100,
+      100
+     ]
+    },
+    "dp_size": 1,
+    "is_done": true,
+    "last_log_at": 0.61,
+    "last_log_line": "0.00.021.012 I srv  llama_server: server is listening on http://0.0.0.0:8080",
+    "last_progress_at": {
+     "with_cpu": 15.0,
+     "without_cpu": 4.0
+    },
+    "step_durations": {
+     "COMPILE": 0.0,
+     "GRAPHS": 0.0,
+     "KV": 0.0,
+     "START": 0.09,
+     "TUNE": 0.0,
+     "WARMUP": 3.38,
+     "WEIGHTS": 0.28
+    },
+    "steps": {
+     "COMPILE": {
+      "done": true,
+      "ended_at": 0.59,
+      "started": false,
+      "started_at": 0.59
+     },
+     "GRAPHS": {
+      "done": true,
+      "ended_at": 0.59,
+      "started": false,
+      "started_at": 0.59
+     },
+     "KV": {
+      "done": true,
+      "ended_at": 0.59,
+      "started": false,
+      "started_at": 0.59
+     },
+     "START": {
+      "done": true,
+      "ended_at": 0.09,
+      "started": true,
+      "started_at": 0.0
+     },
+     "TUNE": {
+      "done": true,
+      "ended_at": 0.59,
+      "started": false,
+      "started_at": 0.59
+     },
+     "WARMUP": {
+      "done": true,
+      "ended_at": 4.0,
+      "started": false,
+      "started_at": 0.62
+     },
+     "WEIGHTS": {
+      "done": true,
+      "ended_at": 0.37,
+      "started": true,
+      "started_at": 0.09
+     }
+    },
+    "tune_detail": null
+   },
+   "verdict": {
+    "fatal": false,
+    "give_up_at_s": 27.0,
+    "hint": "CPU busy but nothing else moving",
+    "reason": "no progress for 0 min",
+    "stalled_for_s": 11.0,
+    "state": "stalled"
+   },
+   "vitals_added": {
+    "at": 15.0,
+    "cpu_seconds": 8.0,
+    "gpu_mem_mib": null,
+    "read_bytes": 5368709120
+   }
+  }
+ ],
+ "tick_s": 5.0,
+ "usual_steps": null,
+ "usual_total_s": null
+}
