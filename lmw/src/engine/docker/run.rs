@@ -1,5 +1,5 @@
-//! One engine as a sibling container, a port of `DockerSocketDriver.spawn`, its log pump and
-//! `terminate` (`app/runtime/engine/docker_socket.py`), sending the requests docker-py 7.1.0
+//! One engine as a sibling container, a port of the removed Python Docker driver's `spawn`, log pump and
+//! `terminate`, sending the requests docker-py 7.1.0
 //! sends for them (`tests/fixtures/docker_driver/expected/*.json`).
 
 use std::fmt;
@@ -14,7 +14,7 @@ use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::{json, Map, Value};
 
-use super::auth;
+use super::auth::{self, AuthSource};
 use super::client::{DockerClient, DockerError};
 use crate::engine::log::{format_run_sentinel, log_path};
 use crate::engine::say;
@@ -139,7 +139,7 @@ pub fn parse_repository_tag(image: &str) -> (String, Option<String>) {
     }
 }
 
-/// The `POST /containers/create` body docker-py builds for `DockerSocketDriver.spawn`'s
+/// The `POST /containers/create` body docker-py builds for the removed Python driver's `spawn`:
 /// `containers.run(...)`, keys in docker-py's order. An error where docker-py raises
 /// before sending it (an entrypoint `shlex` cannot split, a size `parse_bytes` refuses).
 pub fn container_body(req: &DockerSpawn) -> Result<Value, String> {
@@ -236,16 +236,12 @@ fn image_not_found(message: &str) -> bool {
 
 /// docker-py's `images.pull(image)`: the pull (with the registry's credentials when the
 /// docker config has them), then the image inspect it returns.
-async fn pull(
-    client: &DockerClient,
-    image: &str,
-    config_paths: &[PathBuf],
-) -> Result<(), DockerError> {
+async fn pull(client: &DockerClient, image: &str, auth: &AuthSource) -> Result<(), DockerError> {
     let (repo, tag) = parse_repository_tag(image);
     let tag = tag
         .filter(|t| !t.is_empty())
         .unwrap_or_else(|| "latest".into());
-    let auth = auth::header_for(config_paths, &repo).map_err(DockerError::Protocol)?;
+    let auth = auth::header_for(&auth.config_paths, auth.helper_path.as_deref(), &repo).await?;
     client.create_image(&repo, &tag, auth.as_deref()).await?;
     let sep = if tag.starts_with("sha256:") { '@' } else { ':' };
     client.inspect_image(&format!("{repo}{sep}{tag}")).await?;
@@ -263,7 +259,7 @@ const PID_POLL_EVERY: Duration = Duration::from_millis(100);
 pub async fn run_container(
     client: &DockerClient,
     req: &DockerSpawn,
-    config_paths: &[PathBuf],
+    auth: &AuthSource,
     abandoned: &(dyn Fn() -> bool + Sync),
 ) -> Result<Option<(String, Option<u32>)>, DockerError> {
     let name = container_name(&req.model_id, req.backend.as_deref());
@@ -279,7 +275,7 @@ pub async fn run_container(
             status: 404,
             message,
         }) if image_not_found(&message) => {
-            pull(client, &req.image, config_paths).await?;
+            pull(client, &req.image, auth).await?;
             if abandoned() {
                 return Ok(None);
             }

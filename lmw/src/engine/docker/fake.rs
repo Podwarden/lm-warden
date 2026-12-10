@@ -1,4 +1,5 @@
-//! A fake Docker daemon on a temporary unix socket, for `lmw`'s own tests (unit tests and,
+//! A fake Docker daemon on a temporary unix socket, a loopback TCP port, or a loopback TLS
+//! port, for `lmw`'s own tests (unit tests and,
 //! through the `test-support` feature, `tests/docker_golden.rs`); never in a release build.
 //!
 //! It records every request as `tests/fakes/fake_docker.py` does (`{"method", "path",
@@ -9,15 +10,20 @@
 //! answer of a golden trace (`tests/fixtures/docker_driver/expected/*.json`), so the trace
 //! docker-py produced against the Python fake is replayed byte for byte, without Python.
 
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use rustls::server::WebPkiClientVerifier;
+use rustls::RootCertStore;
 use serde_json::{json, Value};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{UnixListener, UnixStream};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::net::{TcpListener, UnixListener};
 use tokio::sync::Notify;
 use tokio::task::JoinSet;
+use tokio_rustls::TlsAcceptor;
 
 /// What the fake answers.
 #[derive(Debug, Clone)]
@@ -82,6 +88,27 @@ pub fn frame(stream: u8, payload: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Where the fake listens.
+pub enum Listen {
+    /// A unix socket in a temporary directory.
+    Unix,
+    /// Plain TCP on `127.0.0.1`, an ephemeral port.
+    Tcp,
+    /// TLS on `127.0.0.1`, an ephemeral port.
+    Tls(TlsListen),
+}
+
+/// The server side of a [`Listen::Tls`].
+pub struct TlsListen {
+    pub chain: Vec<CertificateDer<'static>>,
+    pub key: PrivateKeyDer<'static>,
+    /// `Some`: a client certificate issued by this CA is required.
+    pub client_ca: Option<CertificateDer<'static>>,
+}
+
+/// Every request's headers (names lowercased), in arrival order.
+type SeenHeaders = Arc<Mutex<Vec<Vec<(String, String)>>>>;
+
 type Handler = Arc<dyn Fn(usize, &Value) -> Reply + Send + Sync>;
 
 /// Whether a chunked answer ends or stays open.
@@ -95,38 +122,93 @@ enum Kind {
 pub struct FakeDaemon {
     dir: PathBuf,
     path: PathBuf,
+    addr: Option<SocketAddr>,
     seen: Arc<Mutex<Vec<Value>>>,
+    /// Every request's headers (names lowercased), in arrival order.
+    seen_headers: SeenHeaders,
     changed: Arc<Notify>,
     tasks: Option<JoinSet<()>>,
 }
 
 impl FakeDaemon {
-    /// A daemon answering request `n` (counted from 0, in arrival order) with
-    /// `handler(n, &request)`.
+    /// A daemon on a unix socket answering request `n` (counted from 0, in arrival order)
+    /// with `handler(n, &request)`.
     pub async fn start(handler: impl Fn(usize, &Value) -> Reply + Send + Sync + 'static) -> Self {
+        Self::start_on(Listen::Unix, handler).await
+    }
+
+    /// As [`start`](Self::start), listening as `listen` says.
+    pub async fn start_on(
+        listen: Listen,
+        handler: impl Fn(usize, &Value) -> Reply + Send + Sync + 'static,
+    ) -> Self {
         let dir = short_dir();
         let path = dir.join("d.sock");
-        let listener = UnixListener::bind(&path).expect("binding the fake daemon");
         let seen = Arc::new(Mutex::new(Vec::new()));
+        let seen_headers = Arc::new(Mutex::new(Vec::new()));
         let changed = Arc::new(Notify::new());
         let handler: Handler = Arc::new(handler);
+        let rec = Rec {
+            seen: Arc::clone(&seen),
+            headers: Arc::clone(&seen_headers),
+            note: Arc::clone(&changed),
+            handler,
+        };
         let mut tasks = JoinSet::new();
-        let (rec, note) = (Arc::clone(&seen), Arc::clone(&changed));
-        tasks.spawn(async move {
-            let mut conns = JoinSet::new();
-            loop {
-                let Ok((stream, _)) = listener.accept().await else {
-                    return;
-                };
-                let (rec, note, handler) =
-                    (Arc::clone(&rec), Arc::clone(&note), Arc::clone(&handler));
-                conns.spawn(async move { serve(stream, rec, note, handler).await });
+        let mut addr = None;
+        match listen {
+            Listen::Unix => {
+                let listener = UnixListener::bind(&path).expect("binding the fake daemon");
+                tasks.spawn(async move {
+                    let mut conns = JoinSet::new();
+                    loop {
+                        let Ok((stream, _)) = listener.accept().await else {
+                            return;
+                        };
+                        let rec = rec.clone();
+                        conns.spawn(async move { serve(stream, rec).await });
+                    }
+                });
             }
-        });
+            Listen::Tcp | Listen::Tls(_) => {
+                let acceptor = match &listen {
+                    Listen::Tls(t) => Some(acceptor(t)),
+                    _ => None,
+                };
+                let listener = TcpListener::bind("127.0.0.1:0")
+                    .await
+                    .expect("binding the fake daemon");
+                addr = Some(listener.local_addr().expect("the fake daemon's address"));
+                tasks.spawn(async move {
+                    let mut conns = JoinSet::new();
+                    loop {
+                        let Ok((stream, _)) = listener.accept().await else {
+                            return;
+                        };
+                        let rec = rec.clone();
+                        let acceptor = acceptor.clone();
+                        conns.spawn(async move {
+                            match acceptor {
+                                // A client that refuses the certificate (or presents none)
+                                // fails the handshake: nothing to serve then.
+                                Some(a) => {
+                                    if let Ok(tls) = a.accept(stream).await {
+                                        serve(tls, rec).await;
+                                    }
+                                }
+                                None => serve(stream, rec).await,
+                            }
+                        });
+                    }
+                });
+            }
+        }
         FakeDaemon {
             dir,
             path,
+            addr,
             seen,
+            seen_headers,
             changed,
             tasks: Some(tasks),
         }
@@ -136,7 +218,12 @@ impl FakeDaemon {
     /// when its method and path match `requests[n]`'s; anything else (a different request
     /// or one past the end) gets `599 {"message": "unexpected request"}`.
     pub async fn replay(requests: Vec<Value>) -> Self {
-        Self::start(move |n, req| match requests.get(n) {
+        Self::replay_on(Listen::Unix, requests).await
+    }
+
+    /// As [`replay`](Self::replay), listening as `listen` says.
+    pub async fn replay_on(listen: Listen, requests: Vec<Value>) -> Self {
+        Self::start_on(listen, move |n, req| match requests.get(n) {
             Some(want) if want["method"] == req["method"] && want["path"] == req["path"] => {
                 Reply::from_recorded(&want["response"])
             }
@@ -148,6 +235,32 @@ impl FakeDaemon {
     /// The socket path.
     pub fn socket(&self) -> &Path {
         &self.path
+    }
+
+    /// The `DOCKER_HOST` that reaches this daemon: `unix://<path>` or `tcp://127.0.0.1:<port>`
+    /// (also for a TLS listener; the caller picks the scheme and name it needs).
+    pub fn docker_host(&self) -> String {
+        match self.addr {
+            Some(a) => format!("tcp://{a}"),
+            None => format!("unix://{}", self.path.display()),
+        }
+    }
+
+    /// The TCP address, for a TCP or TLS listener.
+    pub fn addr(&self) -> Option<SocketAddr> {
+        self.addr
+    }
+
+    /// The value of header `name` (case-insensitive) of each request that has it, in
+    /// arrival order. Kept out of [`requests`](Self::requests) so goldens compare unchanged.
+    pub fn header_values(&self, name: &str) -> Vec<String> {
+        let name = name.to_ascii_lowercase();
+        self.seen_headers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .filter_map(|hs| hs.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()))
+            .collect()
     }
 
     /// The requests so far, in arrival order.
@@ -169,7 +282,8 @@ impl FakeDaemon {
         }
     }
 
-    /// The daemon goes away: the socket is removed and every open connection dropped.
+    /// The daemon goes away: the listener is dropped (and the socket file removed) and every
+    /// open connection dropped.
     pub fn shutdown(&mut self) {
         if let Some(mut tasks) = self.tasks.take() {
             tasks.abort_all();
@@ -183,6 +297,39 @@ impl Drop for FakeDaemon {
         self.shutdown();
         let _ = std::fs::remove_dir_all(&self.dir);
     }
+}
+
+/// What a connection task needs.
+#[derive(Clone)]
+struct Rec {
+    seen: Arc<Mutex<Vec<Value>>>,
+    headers: SeenHeaders,
+    note: Arc<Notify>,
+    handler: Handler,
+}
+
+/// The TLS acceptor for `t`: ring, TLS 1.2 and 1.3, a client certificate required when
+/// `client_ca` is set.
+fn acceptor(t: &TlsListen) -> TlsAcceptor {
+    let provider = crate::tls::provider();
+    let builder = rustls::ServerConfig::builder_with_provider(Arc::clone(&provider))
+        .with_safe_default_protocol_versions()
+        .expect("ring supports the safe default protocol versions");
+    let builder = match &t.client_ca {
+        Some(ca) => {
+            let mut roots = RootCertStore::empty();
+            roots.add(ca.clone()).expect("the client CA parses");
+            let verifier = WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider)
+                .build()
+                .expect("a client verifier");
+            builder.with_client_cert_verifier(verifier)
+        }
+        None => builder.with_no_client_auth(),
+    };
+    let config = builder
+        .with_single_cert(t.chain.clone(), t.key.clone_key())
+        .expect("the fake daemon's certificate and key");
+    TlsAcceptor::from(Arc::new(config))
 }
 
 /// A new, short directory for the socket (macOS caps a unix socket path at 104 bytes, more
@@ -232,12 +379,13 @@ fn unquote_plus(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-async fn serve(
-    stream: UnixStream,
-    rec: Arc<Mutex<Vec<Value>>>,
-    note: Arc<Notify>,
-    handler: Handler,
-) {
+async fn serve<S: AsyncRead + AsyncWrite + Unpin>(stream: S, rec: Rec) {
+    let Rec {
+        seen: rec_seen,
+        headers: rec_headers,
+        note,
+        handler,
+    } = rec;
     let mut s = BufReader::new(stream);
     let mut line = String::new();
     if s.read_line(&mut line).await.unwrap_or(0) == 0 {
@@ -309,8 +457,12 @@ async fn serve(
         "headers": recorded_headers,
         "body": body,
     });
+    rec_headers
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(headers.clone());
     let n = {
-        let mut g = rec.lock().unwrap_or_else(|e| e.into_inner());
+        let mut g = rec_seen.lock().unwrap_or_else(|e| e.into_inner());
         g.push(req.clone());
         g.len() - 1
     };

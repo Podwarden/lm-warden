@@ -308,7 +308,7 @@ async def build_subject(
         parallelism_strategy=model.parallelism_strategy,
         extra_args=tuple(model.extra_args or []),
         extra_env=tuple(sorted((model.extra_env or {}).items())),
-        engine_version=_backend_version(backend_name),
+        engine_version=_backend_version(backend_name, model.engine_module_version),
         engine_image=model.engine_image,
         max_num_batched_tokens=_max_num_batched_tokens(model),
         proxy_max_inflight=_default_max_inflight(),
@@ -989,10 +989,10 @@ async def apply_stress_recommendation(
     try:
         await sup.unload(model_id, force=True)
     finally:
-        # Record the unload in a `finally`, because `Supervisor.unload` releases
+        # Record the unload in a `finally`, because `LmwSupervisor.unload` releases
         # the handle, the port and the GPU claim in a `finally` of its own: the
         # engine is gone whether it returned or raised, so `pulled` is the true
-        # status on both paths. Needed at all because `Supervisor.unload` does
+        # status on both paths. Needed at all because `LmwSupervisor.unload` does
         # not touch `models.status` -- the unload ROUTE writes the terminal
         # status itself -- so without this the row went on claiming `loaded`
         # with no process behind it until the restart below fixed it.

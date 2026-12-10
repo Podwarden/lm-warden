@@ -1,7 +1,6 @@
 //! The engine table on the internal API: the calls that replace
-//! `LocalSubprocessDriver.spawn`/`terminate`/`sweep_engine_logs` and `LocalHandle.wait`,
-//! and `DockerSocketDriver.spawn`/`terminate`/`stats` and `DockerHandle.wait`, in the
-//! Python app. Unlike the GPU and system calls they carry no `gpu_probe_health`: the body
+//! the Python engine drivers' `spawn`/`terminate`/`stats` and handle `wait`, in the
+//! app. Unlike the GPU and system calls they carry no `gpu_probe_health`: the body
 //! is the result itself.
 //!
 //! | Call | 200 body |
@@ -10,7 +9,6 @@
 //! | `GET {PREFIX}/engines/{run_id}/wait?timeout_s=<f>` | `{"exited": false}` or `{"exited": true, "returncode"}` |
 //! | `POST {PREFIX}/engines/{run_id}/terminate` (`{"grace_s"}`) | `{"returncode"}` |
 //! | `GET {PREFIX}/engines/{run_id}/stats` (docker runs) | `{"stats": <the daemon's one-shot stats> or null}` |
-//! | `POST {PREFIX}/engines/sweep-logs` (`{"log_dir", "log_max_bytes", "model_ids"}`) | `{"rotated"}` |
 //!
 //! A spawn body without `driver`, or with `"driver": "local"`, is a local process.
 //!
@@ -28,10 +26,12 @@
 //! spawn whose exec (or log) fails `409 {"detail":"spawn failed","errno","strerror","filename"}`,
 //! the fields of the `OSError` Python raises from it (`filename`: `argv[0]` for the exec,
 //! else the log path that failed: the directory when it could not be made, else the log
-//! file); a docker spawn the daemon refuses (or a `DOCKER_HOST` that is not a unix socket)
-//! the same `409` with `errno` and `filename` null and `strerror` `docker: <status> <message>`
-//! (or the `DOCKER_HOST` text), and one whose socket cannot be reached the same `409` with
-//! the connect's `errno` and the socket as `filename`; a spawn once `lmw` is exiting
+//! file); a docker spawn the daemon refuses, or a `DOCKER_HOST` or TLS setting that is
+//! refused, the same `409` with `errno` and `filename` null and `strerror`
+//! `docker: <status> <message>` (or docker-py's text for the refusal, the `DOCKER_HOST`
+//! password masked), and one whose daemon cannot be reached the same `409` with the connect's
+//! `errno` and the socket path or `host:port` (the proxy's, when proxied) as `filename`; a
+//! spawn once `lmw` is exiting
 //! `503 {"detail":"lmw is stopping"}`; an engine that outlives its SIGKILL
 //! `500 {"detail":"engine did not exit"}`; `stats` of a local run
 //! `409 {"detail":"not a docker engine"}`. Another method on a route is `405`. The auth
@@ -39,7 +39,6 @@
 //! ([`crate::internal::internal_router`]).
 
 use std::ffi::CStr;
-use std::path::PathBuf;
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -53,7 +52,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::docker::run::DockerSpawn;
-use super::log::sweep;
 use super::table::{Caller, EngineTable, SpawnError, SpawnRequest, StatsOutcome, WaitOutcome};
 use crate::internal::{detail, json_response, PREFIX};
 
@@ -65,13 +63,6 @@ pub const WAIT_MAX: Duration = Duration::from_secs(300);
 #[derive(Deserialize)]
 struct TerminateRequest {
     grace_s: f64,
-}
-
-#[derive(Deserialize)]
-struct SweepRequest {
-    log_dir: PathBuf,
-    log_max_bytes: i64,
-    model_ids: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -115,7 +106,7 @@ pub fn router(engines: EngineTable) -> Router {
             async move { stats_route(&t, &run_id).await }
         },
     );
-    let t = engines.clone();
+    let t = engines;
     let terminate = only(
         MethodFilter::POST,
         "POST",
@@ -124,14 +115,8 @@ pub fn router(engines: EngineTable) -> Router {
             async move { terminate_route(&t, &run_id, &body).await }
         },
     );
-    let t = engines;
-    let sweep_logs = only(MethodFilter::POST, "POST", move |body: Bytes| {
-        let t = t.clone();
-        async move { sweep_route(&t, &body).await }
-    });
     Router::new()
         .route(&format!("{PREFIX}/engines"), spawn)
-        .route(&format!("{PREFIX}/engines/sweep-logs"), sweep_logs)
         .route(&format!("{PREFIX}/engines/{{run_id}}/wait"), wait)
         .route(&format!("{PREFIX}/engines/{{run_id}}/terminate"), terminate)
         .route(&format!("{PREFIX}/engines/{{run_id}}/stats"), stats)
@@ -170,7 +155,7 @@ pub(crate) fn parse_body<T: DeserializeOwned>(body: &[u8]) -> Result<T, Response
 
 /// The C library's text for `errno` (what Python's `os.strerror` gives), without the
 /// ` (os error N)` that `io::Error`'s `Display` adds.
-fn strerror(errno: i32) -> String {
+pub(crate) fn strerror(errno: i32) -> String {
     let mut buf = [0 as libc::c_char; 256];
     // SAFETY: the XSI strerror_r (what the libc crate binds on every target) writes a
     // NUL-terminated string of at most `buf.len()` bytes into `buf`.
@@ -213,9 +198,7 @@ pub(crate) fn spawn_error(e: SpawnError) -> Response {
         SpawnError::Log(e, path) => spawn_failed(&e, Some(path.display().to_string())),
         SpawnError::Closing => detail(StatusCode::SERVICE_UNAVAILABLE, "lmw is stopping"),
         SpawnError::DockerHost(text) => spawn_failed_text(text),
-        SpawnError::DockerConnect(e, socket) => {
-            spawn_failed(&e, Some(socket.display().to_string()))
-        }
+        SpawnError::DockerConnect(e, address) => spawn_failed(&e, Some(address)),
         SpawnError::Docker(e) => spawn_failed_text(e.to_string()),
         // No one reads it: the caller is gone.
         SpawnError::Abandoned => detail(StatusCode::SERVICE_UNAVAILABLE, "the caller went away"),
@@ -347,26 +330,5 @@ async fn terminate_route(engines: &EngineTable, run_id: &str, body: &[u8]) -> Re
         None => unknown_run(),
         Some(Ok(rc)) => json_response(StatusCode::OK, &json!({"returncode": rc})),
         Some(Err(_)) => detail(StatusCode::INTERNAL_SERVER_ERROR, "engine did not exit"),
-    }
-}
-
-async fn sweep_route(engines: &EngineTable, body: &[u8]) -> Response {
-    let mut req: SweepRequest = match parse_body(body) {
-        Ok(r) => r,
-        Err(resp) => return resp,
-    };
-    // A docker run's log is its pump's: truncated per spawn, never rotated.
-    let docker = engines.docker_model_ids();
-    req.model_ids.retain(|id| !docker.contains(id));
-    // File copies and truncations: off the async workers.
-    let rotated =
-        tokio::task::spawn_blocking(move || sweep(&req.log_dir, req.log_max_bytes, &req.model_ids))
-            .await;
-    match rotated {
-        Ok(n) => json_response(StatusCode::OK, &json!({"rotated": n})),
-        Err(e) => {
-            eprintln!("lmw: sweeping the engine logs: {e}");
-            detail(StatusCode::INTERNAL_SERVER_ERROR, "sweep failed")
-        }
     }
 }

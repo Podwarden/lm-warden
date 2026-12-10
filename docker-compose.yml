@@ -53,8 +53,8 @@ services:
       VW_WARMUP_PROBE_TIMEOUT_S: "${VW_WARMUP_PROBE_TIMEOUT_S:-600}"
       VW_LOAD_STALL_WARN_S: "${VW_LOAD_STALL_WARN_S:-300}"
       VW_LOAD_STALL_TIMEOUT_S: "${VW_LOAD_STALL_TIMEOUT_S:-1200}"
-      # GPU probe: unset = NVML with nvidia-smi fallback; "nvidia-smi" forces
-      # the old path (app/system/gpu_nvml.py).
+      # GPU probe (lmw's): unset = NVML with nvidia-smi fallback; "nvidia-smi"
+      # skips NVML and reads nvidia-smi only.
       VW_GPU_PROBE: "${VW_GPU_PROBE:-}"
     volumes:
       - vw-data:/data

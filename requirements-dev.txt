@@ -25,6 +25,10 @@ types-aiofiles==24.1.0.20240626
 aiohttp==3.10.11
 requests==2.32.3
 responses==0.25.3
+# Python Docker SDK: only tests/fakes/test_fake_docker.py (the fake Docker daemon the
+# contract suite drives lmw against) uses it. The runtime has no docker-py: lmw talks
+# to the daemon.
+docker==7.1.0
 # tiktoken — used by app/bench/corpus/_generate.py (#81) to size long-tier
 # prompts (64k/+) with the cl100k_base reference tokenizer. Not imported at
 # runtime by the bench itself; only the corpus regeneration CLI needs it.

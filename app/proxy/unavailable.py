@@ -219,31 +219,21 @@ def _clock(updated_at: str | None) -> str | None:
         return None
 
 
-async def _load_eta_s(request: Request, model: ModelRow) -> float | None:
+async def _load_eta_s(model: ModelRow) -> float | None:
     """Seconds left of a load, from the usual load time of this very config minus the time
-    already spent. None when there is no history: nothing is invented. Behind lmw both come
-    from lmw's progress snapshot (none when lmw cannot answer)."""
-    from app.runtime.lmw_supervisor import behind_lmw
+    already spent. None when there is no history: nothing is invented. Both come from lmw's
+    progress snapshot (none when lmw cannot answer)."""
+    from app.system import lmw_internal
 
-    if behind_lmw(getattr(request.app.state, "supervisor", None)):
-        from app.system import lmw_internal
-
-        try:
-            snap = await lmw_internal.load_progress(model.id)
-        except lmw_internal.Unavailable:
-            return None
-        usual = (snap or {}).get("usual_total_s")
-        elapsed = (snap or {}).get("elapsed_s")
-        if not isinstance(usual, int | float) or not isinstance(elapsed, int | float):
-            return None
-        left = float(usual) - max(0.0, float(elapsed))
-        return left if left > 0 else None
-    registry = getattr(request.app.state, "load_progress", None)
-    tracker = registry.get(model.id) if registry is not None else None
-    usual = getattr(tracker, "usual_total_s", None)
-    if tracker is None or usual is None:
+    try:
+        snap = await lmw_internal.load_progress(model.id)
+    except lmw_internal.Unavailable:
         return None
-    left = usual - max(0.0, time.monotonic() - tracker.started_at)
+    usual = (snap or {}).get("usual_total_s")
+    elapsed = (snap or {}).get("elapsed_s")
+    if not isinstance(usual, int | float) or not isinstance(elapsed, int | float):
+        return None
+    left = float(usual) - max(0.0, float(elapsed))
     return left if left > 0 else None
 
 
@@ -331,7 +321,7 @@ async def explain(
                 lmw["download_percent"] = pct
             base = f"Model '{name}' is downloading" + (f" ({pct}%)." if pct is not None else ".")
         elif state == "loading":
-            eta = await _load_eta_s(request, model)
+            eta = await _load_eta_s(model)
             if eta is not None:
                 lmw["eta_s"] = round(eta)
                 retry = max(_RETRY_MIN_S, min(_RETRY_MAX_S, round(eta)))

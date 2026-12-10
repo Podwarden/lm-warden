@@ -1,18 +1,16 @@
-"""The Docker driver still sends what the golden request traces say.
+"""No real credentials in the Docker driver's golden fixtures.
 
 ``tests/fixtures/docker_driver/`` holds fixed inputs (``cases/``) and the
-requests docker-py 7.1.0 sent to a fake daemon, plus the driver's results,
-recorded from ``DockerSocketDriver`` (``expected/``). The Rust Docker client in
-``lmw`` is held to the same files, so a Python change that moves a request must
-regenerate them (``python tests/fixtures/docker_driver/generate.py``) and the
-Rust side must follow in the same MR.
+requests docker-py 7.1.0 sent to a fake daemon, plus the driver's results
+(``expected/``). They were recorded once from the Python driver, which is gone;
+they are frozen inputs now, and the Rust Docker client in ``lmw`` is held to the
+same files (``lmw/tests/docker_golden.rs``). Only the credential guard stays here.
 """
 
 from __future__ import annotations
 
 import base64
 import binascii
-import importlib.util
 import json
 import re
 from collections.abc import Iterator
@@ -21,27 +19,7 @@ from typing import Any
 
 import pytest
 
-_GENERATE = Path(__file__).resolve().parents[3] / "fixtures" / "docker_driver" / "generate.py"
-_spec = importlib.util.spec_from_file_location("docker_driver_generate", _GENERATE)
-assert _spec is not None and _spec.loader is not None
-generate = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(generate)
-
-
-@pytest.mark.parametrize("name", generate.case_names())
-def test_golden_traces_match_python(name: str) -> None:
-    expected = (generate.EXPECTED / f"{name}.json").read_text()
-    # Compared as values first, so a failure shows the differing request.
-    assert json.loads(generate.render(name)) == json.loads(expected)
-
-
-def test_every_expected_file_has_a_case() -> None:
-    assert sorted(p.stem for p in generate.EXPECTED.glob("*.json")) == generate.case_names()
-
-
-def test_check_mode_passes() -> None:
-    assert generate.main(["--check"]) == 0
-
+_FIXTURES = Path(__file__).resolve().parents[3] / "fixtures" / "docker_driver"
 
 # ---- no real credentials in the fixtures ----------------------------------
 #
@@ -51,7 +29,6 @@ def test_check_mode_passes() -> None:
 # ``auth`` for another user, or anything shaped like a real token (in the file's text or
 # inside a base64 value it holds).
 
-_FIXTURES = _GENERATE.parent
 #: The users the cases' made-up docker configs hold; X-Registry-Auth may only be the first.
 _HEADER_USERS = {"golden-user"}
 _CONFIG_USERS = {"golden-user", "hub-user"}

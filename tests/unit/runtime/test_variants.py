@@ -22,7 +22,6 @@ from types import SimpleNamespace
 import pytest
 
 from app.db.repos.models import ModelRow
-from app.runtime.supervisor import Supervisor
 from app.runtime.variants import (
     VARIANT_FIELDS,
     canonical_json,
@@ -33,7 +32,7 @@ from app.runtime.variants import (
     variant_id,
     variant_of,
 )
-from tests.fakes.fake_engine import FakeDriver
+from tests.unit.runtime.lmw_sup import RecordingDriver, make_supervisor, stop_watchers
 
 
 def _row(**kw) -> ModelRow:
@@ -180,17 +179,23 @@ class _Settings:
         self.load_max_s = 7200.0
 
 
-class _ImageDriver(FakeDriver):
-    """The docker driver's shape: runs ``spec.image or default_image``."""
+def _sup(tmp_path, monkeypatch, default_image=None):
+    """The supervisor over ``FakeLmw``; ``default_image``: the image its driver runs
+    when the spec pins none (the docker driver's shape), else none."""
+    driver = RecordingDriver(log_dir=str(tmp_path), default_image=default_image)
+    sup, _fake = make_supervisor(_Settings(tmp_path), monkeypatch, driver=driver)
+    return sup
 
-    def __init__(self, default_image: str) -> None:
-        super().__init__()
-        self.default_image = default_image
+
+@pytest.fixture(autouse=True)
+async def _stop_watchers():
+    yield
+    await stop_watchers()
 
 
 @pytest.mark.asyncio
-async def test_editing_the_row_does_not_move_attribution_a_restart_does(tmp_path):
-    sup = Supervisor(_Settings(tmp_path), driver=FakeDriver())
+async def test_editing_the_row_does_not_move_attribution_a_restart_does(tmp_path, monkeypatch):
+    sup = _sup(tmp_path, monkeypatch)
     state = SimpleNamespace(supervisor=sup)
     old = _row()
     await sup.load(old, port=8001)
@@ -213,8 +218,8 @@ async def test_editing_the_row_does_not_move_attribution_a_restart_does(tmp_path
 
 
 @pytest.mark.asyncio
-async def test_the_same_launch_is_the_same_variant(tmp_path):
-    sup = Supervisor(_Settings(tmp_path), driver=_ImageDriver("vllm/vllm-openai:v0.10.1"))
+async def test_the_same_launch_is_the_same_variant(tmp_path, monkeypatch):
+    sup = _sup(tmp_path, monkeypatch, "vllm/vllm-openai:v0.10.1")
     await sup.load(_row(), port=8001)
     first = sup.get_variant("m1")
     await sup.unload("m1", force=True)
@@ -223,12 +228,12 @@ async def test_the_same_launch_is_the_same_variant(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_a_warden_upgrade_moving_the_default_image_is_a_new_variant(tmp_path):
+async def test_a_warden_upgrade_moving_the_default_image_is_a_new_variant(tmp_path, monkeypatch):
     # The row pins NO engine: which one runs is the driver's default image.
     row = _row(engine_channel=None, engine_vllm_version=None, engine_image=None)
     ids = []
     for image in ("vllm/vllm-openai:v0.10.1", "vllm/vllm-openai:v0.11.0"):
-        sup = Supervisor(_Settings(tmp_path), driver=_ImageDriver(image))
+        sup = _sup(tmp_path, monkeypatch, image)
         await sup.load(row, port=8001)
         v = sup.get_variant("m1")
         assert v.descriptor["engine_image_used"] == image
@@ -239,8 +244,8 @@ async def test_a_warden_upgrade_moving_the_default_image_is_a_new_variant(tmp_pa
 
 
 @pytest.mark.asyncio
-async def test_a_pinned_image_is_the_image_used(tmp_path):
-    sup = Supervisor(_Settings(tmp_path), driver=_ImageDriver("vllm/vllm-openai:v0.10.1"))
+async def test_a_pinned_image_is_the_image_used(tmp_path, monkeypatch):
+    sup = _sup(tmp_path, monkeypatch, "vllm/vllm-openai:v0.10.1")
     await sup.load(_row(), port=8001)  # pins vllm/vllm-openai:v0.11.0
     assert sup.get_variant("m1").descriptor["engine_image_used"] == "vllm/vllm-openai:v0.11.0"
 
@@ -255,7 +260,7 @@ async def test_a_warden_upgrade_moving_the_in_container_engine_is_a_new_variant(
     ids = []
     for baked in ("0.10.1", "0.11.0"):
         monkeypatch.setattr(variants, "baked_engine_version", lambda _b, v=baked: v)
-        sup = Supervisor(_Settings(tmp_path), driver=FakeDriver())  # no image
+        sup = _sup(tmp_path, monkeypatch)  # no image
         await sup.load(row, port=8001)
         v = sup.get_variant("m1")
         assert (v.descriptor["engine_image_used"], v.descriptor["engine_version"]) == (None, baked)
@@ -265,14 +270,14 @@ async def test_a_warden_upgrade_moving_the_in_container_engine_is_a_new_variant(
 
 
 @pytest.mark.asyncio
-async def test_the_launch_overrides_are_part_of_the_running_variant(tmp_path):
-    sup = Supervisor(_Settings(tmp_path), driver=FakeDriver())
+async def test_the_launch_overrides_are_part_of_the_running_variant(tmp_path, monkeypatch):
+    sup = _sup(tmp_path, monkeypatch)
     await sup.load(_row(), port=8001, overrides={"quantization": "fp8"})
     assert sup.get_variant("m1").descriptor["quantization"] == "fp8"
 
 
-def test_a_model_the_supervisor_did_not_launch_is_computed_from_the_row(tmp_path):
-    sup = Supervisor(_Settings(tmp_path), driver=FakeDriver())
+def test_a_model_the_supervisor_did_not_launch_is_computed_from_the_row(tmp_path, monkeypatch):
+    sup = _sup(tmp_path, monkeypatch)
     state = SimpleNamespace(supervisor=sup)
     assert running_variant(state, _row()) == variant_of(_row())
     assert sup.get_variant("m1") is None  # not cached: the supervisor owns that
@@ -313,13 +318,15 @@ def test_without_a_cache_entry_the_ref_is_kept(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_main_moving_upstream_is_a_new_variant(tmp_path):
+async def test_main_moving_upstream_is_a_new_variant(tmp_path, monkeypatch):
     settings = _Settings(tmp_path)
     cache = tmp_path / "hf-cache"
     ids = []
     for sha in (SHA_A, SHA_B):
         _ref(cache, "Qwen/Qwen3-8B-AWQ", "main", sha)
-        sup = Supervisor(settings, driver=FakeDriver())
+        sup, _fake = make_supervisor(
+            settings, monkeypatch, driver=RecordingDriver(log_dir=str(tmp_path))
+        )
         await sup.load(_row(), port=8001)
         v = sup.get_variant("m1")
         assert v.descriptor["hf_commit"] == sha

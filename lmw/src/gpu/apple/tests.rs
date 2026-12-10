@@ -5,7 +5,9 @@
 //! `None` here (the reader turns both into the same `None` field).
 //!
 //! Not ported: `parse_agx_facts` and its two tests (no reader in the app), the `darwin`
-//! live sysctl test (a host check, not a parser case).
+//! live sysctl test (a host check, not a parser case). The two live readings of
+//! `tests/integration/test_apple_telemetry_live.py` (memory pressure, ioreg) are the
+//! `#[cfg(target_os = "macos")]` tests at the end, run by `test:macos`.
 
 use super::*;
 
@@ -778,4 +780,123 @@ fn metal_ceiling_is_positive_on_apple_silicon() {
     assert!(matches!(first, Some(v) if v > 0), "{first:?}");
     let second = metal.ceiling();
     assert!(matches!(second, Some(v) if v > 0), "{second:?}");
+}
+
+// ---- the live host (ported from tests/integration/test_apple_telemetry_live.py) ---------
+
+/// argv to stdout on exit 0, else `None`: the `run` contract `read_memory_pressure` takes.
+#[cfg(target_os = "macos")]
+fn run_host(argv: &[&str]) -> Option<String> {
+    let out = std::process::Command::new(argv[0])
+        .args(&argv[1..])
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The real `vm_stat` / `sysctl` reading: every page field is reported, each a whole
+/// multiple of the page size the header declares (16384 on Apple Silicon, never an
+/// assumed 4096); free, active, inactive and wired are positive on a live kernel (the
+/// compressor and the speculative pool may sit at 0); the three swap fields are read and
+/// agree to within two 0.01M roundings.
+#[cfg(target_os = "macos")]
+#[test]
+fn memory_pressure_reads_the_real_host() {
+    let mp = read_memory_pressure(run_host);
+
+    let header = run_host(&VM_STAT_CMD).expect("vm_stat produced no output on a macOS host");
+    let page_size: i64 = header
+        .split("page size of ")
+        .nth(1)
+        .and_then(|rest| rest.split(" bytes").next())
+        .and_then(|n| n.parse().ok())
+        .expect("vm_stat header carries the page size");
+    assert!(page_size > 0);
+    let pages = [
+        ("free", mp.free),
+        ("active", mp.active),
+        ("inactive", mp.inactive),
+        ("wired", mp.wired),
+        ("compressed", mp.compressed),
+        ("speculative", mp.speculative),
+    ];
+    for (name, value) in pages {
+        let value = value.unwrap_or_else(|| panic!("vm_stat field {name:?} was not reported"));
+        assert_eq!(
+            value % page_size,
+            0,
+            "{name}={value} is not a multiple of {page_size}"
+        );
+    }
+    for (name, value) in &pages[..4] {
+        assert!(
+            value.unwrap() > 0,
+            "vm_stat field {name:?} read 0 on a live host"
+        );
+    }
+
+    let total = mp.swap_total_bytes.expect("swap total");
+    let used = mp.swap_used_bytes.expect("swap used");
+    let free = mp.swap_free_bytes.expect("swap free");
+    let drift = (free - (total - used)).abs();
+    assert!(
+        drift <= (1 << 20) / 50,
+        "swap free/total/used disagree by {drift} bytes"
+    );
+    if total == 0 {
+        assert_eq!(used, 0);
+    }
+}
+
+/// The real `ioreg -c AGXAccelerator` output parses to at least one GPU with a non-zero
+/// budget, carrying the host's own utilization and in-use memory through (read again
+/// from the same text here, so a floor or default could not pass).
+#[cfg(target_os = "macos")]
+#[test]
+fn ioreg_agx_parses_the_real_host() {
+    const BUDGET_MIB: i64 = 1024;
+    let out = run_host(&IOREG_AGX_CMD).expect("ioreg AGXAccelerator failed on a macOS host");
+    let gpus = parse_ioreg_agx(&out, BUDGET_MIB);
+    assert!(
+        !gpus.is_empty(),
+        "an Apple Silicon Mac reports no AGXAccelerator objects"
+    );
+
+    let numbers = |pattern: &str| -> Vec<i64> {
+        regex::Regex::new(pattern)
+            .unwrap()
+            .captures_iter(&out)
+            .map(|c| c[1].parse().unwrap())
+            .collect()
+    };
+    let raw_util = numbers(r#""Device Utilization %"=(\d+)"#);
+    let raw_used = numbers(r#""In use system memory"=(\d+)"#);
+    assert_eq!(
+        raw_util.len(),
+        gpus.len(),
+        "every AGXAccelerator reports a utilization"
+    );
+    assert_eq!(
+        raw_used.len(),
+        gpus.len(),
+        "every AGXAccelerator reports in-use memory"
+    );
+    for (i, gpu) in gpus.iter().enumerate() {
+        assert_eq!(gpu.index, i as i64);
+        assert!((0..=100).contains(&gpu.utilization_pct));
+        assert_eq!(gpu.utilization_pct, raw_util[i]);
+        assert_eq!(gpu.memory_used_mib, raw_used[i] / (1 << 20));
+        assert_eq!(gpu.compute_cap, None);
+        assert_eq!(
+            gpu.memory_total_mib, BUDGET_MIB,
+            "the budget passed in, verbatim"
+        );
+        assert!(gpu.memory_total_mib > 0);
+        assert_eq!(
+            gpu.memory_free_mib,
+            (BUDGET_MIB - gpu.memory_used_mib).max(0)
+        );
+    }
 }

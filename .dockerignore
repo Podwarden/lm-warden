@@ -53,3 +53,8 @@ frontend/.next/
 frontend/coverage/
 frontend/out/
 frontend/.svg-dumps/
+
+# The in-image documents the Enterprise image builds (and docs/releasing.md's manual
+# fallback) render into the checkout before building ee/Dockerfile, which takes them
+# as their own named build context: never part of this context.
+.compliance-image/

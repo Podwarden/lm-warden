@@ -112,10 +112,7 @@ class _DriverSettings:
 
 
 def _docker_driver(monkeypatch, *, hf_cache_dir, tmp_path):
-    """Build the docker driver without a docker daemon."""
-    import docker
-
-    monkeypatch.setattr(docker, "from_env", lambda: object())
+    """Build the docker driver (it only holds the image and the log dir)."""
     monkeypatch.setenv("VLLM_ENGINE_IMAGE", "img:tag")
     from app.main import _build_engine_driver
 
@@ -136,7 +133,7 @@ def test_docker_driver_warns_when_hf_cache_dir_is_not_the_engine_mount(
     into the container's writable layer. Being unable to test that live is a
     reason to be loud at startup, not to guess.
     """
-    from app.runtime.engine.docker_socket import HFCACHE_MOUNT
+    from app.runtime.engine.lmw_driver import HFCACHE_MOUNT
 
     with caplog.at_level("WARNING"):
         _docker_driver(monkeypatch, hf_cache_dir="/data/hf-cache", tmp_path=tmp_path)
@@ -150,7 +147,7 @@ def test_docker_driver_is_quiet_on_the_default_cache_dir(monkeypatch, caplog, tm
     """The warning must not fire on every shipped deployment shape."""
     from pathlib import Path
 
-    from app.runtime.engine.docker_socket import HFCACHE_MOUNT
+    from app.runtime.engine.lmw_driver import HFCACHE_MOUNT
 
     with caplog.at_level("WARNING"):
         _docker_driver(monkeypatch, hf_cache_dir=Path(HFCACHE_MOUNT), tmp_path=tmp_path)

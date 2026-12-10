@@ -4,7 +4,7 @@ The builtin template pins ``EngineSpec(channel="cuda-stable",
 vllm_version="0.20.0")`` and ``create_model`` used to persist that pin as the
 row's ``engine_image`` regardless of the active driver. Under the in-container
 subprocess driver (``supports_engine_image = False``, what production runs)
-``Supervisor.load`` then refused every load of such a model with
+``LmwSupervisor.load`` then refused every load of such a model with
 ``EnginePinUnsupported``: a model created from the template could never load.
 
 A pin that comes ONLY from the template is not applied when the running
@@ -21,20 +21,18 @@ from app.db.database import open_db
 from app.db.repos.models import ModelRepo, ModelRow
 from app.runtime.supervisor import EnginePinUnsupported
 from tests.conftest import csrf_header, jwt_login, seed_admin_user
-from tests.fakes.fake_engine import FakeDriver
+from tests.unit.runtime.lmw_sup import RecordingDriver, make_supervisor
 
 
-class _SubprocessStyleDriver(FakeDriver):
-    """FakeDriver that, like the real in-container subprocess driver, cannot
-    honor an engine-image pin."""
-
-    supports_engine_image = False
-
-
-class _ImageSwappingDriver(FakeDriver):
-    """FakeDriver that, like the docker driver, can swap the engine image."""
-
-    supports_engine_image = True
+def _use_driver(client, monkeypatch, *, swaps_image: bool) -> RecordingDriver:
+    """The app's supervisor over the stand-in lmw, with a driver that can swap the
+    engine image (like the docker driver) or cannot (like the in-container
+    subprocess driver)."""
+    settings = client.app.state.settings
+    driver = RecordingDriver(log_dir=str(settings.logs_dir), supports_engine_image=swaps_image)
+    sup, _fake = make_supervisor(settings, monkeypatch, driver=driver)
+    monkeypatch.setattr(client.app.state, "supervisor", sup)
+    return driver
 
 
 def _seed_done(db_path: Path, allowed: list[int]) -> None:
@@ -53,14 +51,13 @@ def _get_row(data_dir: Path, model_id: str) -> ModelRow:
     return asyncio.run(_get())
 
 
-def test_template_pin_not_persisted_under_imageless_driver(tmp_data_dir, client):
+def test_template_pin_not_persisted_under_imageless_driver(tmp_data_dir, client, monkeypatch):
     """#215: under a driver that cannot swap the engine image, a pin that
     comes only from the template is not persisted, and loading the created
     model does not raise ``EnginePinUnsupported``."""
     client.get("/healthz")
     _seed_done(tmp_data_dir / "vllm-warden.db", allowed=[0, 1])
-    driver = _SubprocessStyleDriver()
-    client.app.state.supervisor._driver = driver
+    driver = _use_driver(client, monkeypatch, swaps_image=False)
     auth = _jwt_login(client)
     h = csrf_header(client)
     r = client.post(
@@ -79,7 +76,7 @@ def test_template_pin_not_persisted_under_imageless_driver(tmp_data_dir, client)
         "a template-only pin the active driver cannot honor must not be "
         f"persisted, got {body['engine']!r}"
     )
-    # The original symptom: the row's pin made Supervisor.load raise
+    # The original symptom: the row's pin made the supervisor's load raise
     # EnginePinUnsupported. The created model must load, and the driver must
     # not be asked to run a pinned image.
     sup = client.app.state.supervisor
@@ -92,12 +89,12 @@ def test_template_pin_not_persisted_under_imageless_driver(tmp_data_dir, client)
         client.portal.call(lambda: sup.unload(mid, force=True))
 
 
-def test_template_pin_persisted_under_image_swapping_driver(tmp_data_dir, client):
+def test_template_pin_persisted_under_image_swapping_driver(tmp_data_dir, client, monkeypatch):
     """Control: with the docker driver — or a fake whose
     ``supports_engine_image`` is true — the template pin is still persisted."""
     client.get("/healthz")
     _seed_done(tmp_data_dir / "vllm-warden.db", allowed=[0, 1])
-    client.app.state.supervisor._driver = _ImageSwappingDriver()
+    _use_driver(client, monkeypatch, swaps_image=True)
     auth = _jwt_login(client)
     h = csrf_header(client)
     r = client.post(
@@ -119,15 +116,14 @@ def test_template_pin_persisted_under_image_swapping_driver(tmp_data_dir, client
     }
 
 
-def test_explicit_body_pin_still_honoured_under_imageless_driver(tmp_data_dir, client):
+def test_explicit_body_pin_still_honoured_under_imageless_driver(tmp_data_dir, client, monkeypatch):
     """Control: an engine axis stated in the request body is the operator's
     explicit call — it is still persisted under the subprocess driver, and
     the existing load-time refusal still reports it instead of silently
     discarding it (the #177 guard)."""
     client.get("/healthz")
     _seed_done(tmp_data_dir / "vllm-warden.db", allowed=[0, 1])
-    driver = _SubprocessStyleDriver()
-    client.app.state.supervisor._driver = driver
+    _use_driver(client, monkeypatch, swaps_image=False)
     auth = _jwt_login(client)
     h = csrf_header(client)
     r = client.post(

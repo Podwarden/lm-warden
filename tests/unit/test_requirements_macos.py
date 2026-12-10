@@ -21,16 +21,11 @@ LOCK_SCRIPT = REPO_ROOT / "scripts" / "macos" / "lock-requirements.sh"
 MACOS_MK = REPO_ROOT / "make" / "macos.mk"
 
 # requirements.txt packages deliberately absent from the bundle, with the reason.
-MACOS_EXCLUDED = {
-    # Docker cannot pass Metal into a container; `import docker` is lazy inside
-    # _build_engine_driver, so omitting it is safe (Metal design §9).
-    "docker": "Linux sibling-container engine driver only",
-}
+MACOS_EXCLUDED: dict[str, str] = {}
 
 # macOS-only packages the bundle must carry.
 MACOS_REQUIRED = {
     "mlx-lm",  # the MLX engine (mlx_lm.server)
-    "pyobjc-framework-metal",  # MTLDevice.recommendedMaxWorkingSetSize probe
     "transformers",  # app/proxy/tokenizers.py; on Linux it comes from the vllm base image
     "huggingface-hub",  # app/models/discovery.py, pull_task.py; same
 }

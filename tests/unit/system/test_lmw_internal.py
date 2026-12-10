@@ -22,7 +22,7 @@ from typing import Any
 import httpx
 import pytest
 
-from app.system import gpu, gpu_nvml, lmw_internal
+from app.system import gpu, lmw_internal
 
 SECRET = "ab" * 32
 URL = "http://127.0.0.1:9"
@@ -58,7 +58,6 @@ def test_constants():
     assert lmw_internal.ENV_URL == "LMW_INTERNAL_URL"
     assert lmw_internal.ENV_SECRET == "LMW_INTERNAL_SECRET"
     assert lmw_internal.CALL_TIMEOUT_S == 30.0
-    assert lmw_internal.NVML_TIMEOUT_S == 6.0
 
 
 async def test_call_sends_the_bearer_and_returns_result(behind, monkeypatch):
@@ -129,7 +128,7 @@ def test_health_mirror_updated_from_envelope(behind, monkeypatch):
 async def test_failures_raise_unavailable_and_keep_the_mirror(
     behind, monkeypatch, response, reason
 ):
-    gpu._record_primary_probe("ok", None)
+    gpu._gpu_probe_health = gpu.GpuProbeHealth(state="ok", since=1.0, checked_at=2.0)
     before = gpu.gpu_probe_health().as_dict()
     _mock(monkeypatch, lambda req: response)
     with pytest.raises(lmw_internal.Unavailable) as exc:
@@ -333,10 +332,9 @@ async def test_connection_reset_mid_request_degrades(behind, monkeypatch, one_sh
 
 
 def test_client_timeout_exceeds_probe_worst_case(behind, monkeypatch, one_shot_server):
-    """Review Focus 2: lmw's worst case is 20 s and NVML's cap 5 s; an answer
-    after 6 s (lmw killing a hung nvidia-smi at 5 s, then answering) is read."""
+    """Review Focus 2: lmw's worst case is 20 s; an answer after 6 s (lmw killing
+    a hung nvidia-smi at 5 s, then answering) is read."""
     assert lmw_internal.CALL_TIMEOUT_S > 20
-    assert lmw_internal.NVML_TIMEOUT_S > gpu_nvml.PROBE_TIMEOUT_S
 
     body = json.dumps(_envelope({"late": True})).encode()
 

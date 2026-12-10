@@ -1,5 +1,5 @@
-//! `lmw`'s docker runs against the golden traces docker-py 7.1.0 produced for
-//! `DockerSocketDriver` (`tests/fixtures/docker_driver/`, see its `generate.py`): every case
+//! `lmw`'s docker runs against the golden traces docker-py 7.1.0 produced for the former
+//! Python docker driver (frozen in `tests/fixtures/docker_driver/`): every case
 //! runs through the engine table against an in-process replay of the fake daemon's recorded
 //! answers ([`FakeDaemon::replay`]), so this needs no Python. The requests `lmw` sent
 //! (method, path, query pairs in order, the `Content-Type` and `X-Registry-Auth` headers,
@@ -9,9 +9,10 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use lmw::engine::docker::fake::FakeDaemon;
+use lmw::engine::docker::fake::{FakeDaemon, Listen};
 use lmw::engine::docker::run::{container_name, DockerSpawn};
 use lmw::engine::docker::DockerError;
+use lmw::engine::load::proxy::EnvSource;
 use lmw::engine::table::{DockerSettings, EngineTable, SpawnError, StatsOutcome, WaitOutcome};
 use serde_json::{json, Value};
 
@@ -78,10 +79,14 @@ fn spawn_request(case: &Value, log_dir: &Path) -> DockerSpawn {
 }
 
 async fn golden(name: &str) {
+    golden_on(name, Listen::Unix).await
+}
+
+async fn golden_on(name: &str, listen: Listen) {
     let case = read_json(&fixtures().join(format!("cases/{name}.json")));
     let expected = read_json(&fixtures().join(format!("expected/{name}.json")));
     let want_requests = expected["requests"].as_array().unwrap().clone();
-    let fake = FakeDaemon::replay(want_requests.clone()).await;
+    let fake = FakeDaemon::replay_on(listen, want_requests.clone()).await;
     let tmp = tempfile::tempdir().unwrap();
     let config_paths = match case.get("docker_config") {
         Some(cfg) => {
@@ -97,9 +102,11 @@ async fn golden(name: &str) {
         .and_then(Value::as_f64)
         .map_or(Duration::from_secs(60), Duration::from_secs_f64);
     let table = EngineTable::with_docker(DockerSettings {
-        host: Some(format!("unix://{}", fake.socket().display())),
+        host: Some(fake.docker_host()),
         timeout,
         config_paths,
+        env: EnvSource::fixed(&[]),
+        helper_path: None,
     });
     let log_dir = tmp.path().join("logs");
     let req = spawn_request(&case, &log_dir);
@@ -243,6 +250,103 @@ goldens!(
     terminate_running,
     terminate_stop_times_out,
 );
+
+/// The same golden through the daemon's TCP listener: the request bytes are the unix ones.
+#[tokio::test]
+async fn spawn_basic_vllm_over_tcp() {
+    golden_on("spawn_basic_vllm", Listen::Tcp).await;
+}
+
+/// Spawns `case` with the docker config `cfg` and helpers from `helpers` (a `#!/bin/sh` body
+/// per helper name) on the helper `PATH`: the spawn result and the requests the daemon saw.
+async fn spawn_with_helpers(
+    case_name: &str,
+    cfg: Value,
+    helpers: &[(&str, &str)],
+) -> (
+    Result<(), SpawnError>,
+    Vec<Value>,
+    PathBuf,
+    tempfile::TempDir,
+) {
+    use std::os::unix::fs::PermissionsExt;
+    let case = read_json(&fixtures().join(format!("cases/{case_name}.json")));
+    let expected = read_json(&fixtures().join(format!("expected/{case_name}.json")));
+    let fake = FakeDaemon::replay(expected["requests"].as_array().unwrap().clone()).await;
+    let tmp = tempfile::tempdir().unwrap();
+    let config = tmp.path().join("config.json");
+    std::fs::write(&config, cfg.to_string()).unwrap();
+    let bin = tmp.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    for (name, body) in helpers {
+        let p = bin.join(format!("docker-credential-{name}"));
+        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let table = EngineTable::with_docker(DockerSettings {
+        host: Some(format!("unix://{}", fake.socket().display())),
+        timeout: Duration::from_secs(60),
+        config_paths: vec![config],
+        env: EnvSource::fixed(&[]),
+        helper_path: Some(bin.clone().into_os_string()),
+    });
+    let req = spawn_request(&case, &tmp.path().join("logs"));
+    let result = match table.spawn_docker(req).await {
+        Ok(s) => {
+            let _ = table.terminate(&s.run_id, Duration::ZERO).await;
+            Ok(())
+        }
+        Err(e) => Err(e),
+    };
+    (result, fake.requests(), bin, tmp)
+}
+
+const HELPER_ANSWER: &str = "cat >/dev/null; printf '{\"Username\":\"hu\",\"Secret\":\"hs\"}'";
+
+#[tokio::test]
+async fn a_helper_logs_in_the_pull() {
+    let cfg = json!({"credHelpers": {"registry.example.com": "t"}});
+    let (result, reqs, _bin, _tmp) =
+        spawn_with_helpers("spawn_pull_with_auth", cfg, &[("t", HELPER_ANSWER)]).await;
+    result.expect("the spawn succeeds");
+    let pull = reqs
+        .iter()
+        .find(|r| r["method"] == "POST" && r["path"] == "/v1.44/images/create")
+        .expect("a pull was sent");
+    assert_eq!(
+        pull["headers"]["X-Registry-Auth"],
+        "eyJTZXJ2ZXJBZGRyZXNzIjogInJlZ2lzdHJ5LmV4YW1wbGUuY29tIiwgIlVzZXJuYW1lIjogImh1IiwgIlBhc3N3b3JkIjogImhzIn0="
+    );
+}
+
+#[tokio::test]
+async fn a_missing_helper_fails_the_load_verbatim() {
+    let cfg = json!({"credsStore": "nope"});
+    let (result, reqs, _bin, _tmp) = spawn_with_helpers("spawn_pull_with_auth", cfg, &[]).await;
+    match result {
+        Err(SpawnError::Docker(e @ DockerError::Store(_))) => assert_eq!(
+            e.to_string(),
+            "Credentials store error: StoreError('docker-credential-nope not installed or not available in PATH')"
+        ),
+        other => panic!("expected a store error, got {other:?}"),
+    }
+    assert!(
+        !reqs.iter().any(|r| r["path"]
+            .as_str()
+            .is_some_and(|p| p.ends_with("/images/create"))),
+        "no pull may be sent: {reqs:#?}"
+    );
+}
+
+#[tokio::test]
+async fn no_pull_runs_no_helper() {
+    let cfg = json!({"credsStore": "t"});
+    let body = "cat >/dev/null; touch \"$(dirname \"$0\")/asked\"; printf '{}'";
+    let (result, _reqs, bin, _tmp) =
+        spawn_with_helpers("spawn_basic_vllm", cfg, &[("t", body)]).await;
+    result.expect("the spawn succeeds");
+    assert!(!bin.join("asked").exists(), "a helper ran without a pull");
+}
 
 #[test]
 fn every_case_has_a_golden_test() {

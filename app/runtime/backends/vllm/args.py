@@ -63,7 +63,7 @@ def engine_bind_host(driver: str) -> str:
     driver (app/config.py) i.e. what production actually runs (a Kubernetes
     pod). The engine is a child process sharing the warden's own network
     namespace, so the control plane reaches it over loopback
-    (``LocalSubprocessDriver.engine_host`` returns ``127.0.0.1``) and
+    (``LmwSubprocessDriver.engine_host`` returns ``127.0.0.1``) and
     ``0.0.0.0`` buys nothing except exposure: on the pod IP, ports
     10000-10999 become a free, unmetered LLM API for every other pod in the
     cluster. Loopback it is. This is issue #211; the pre-#211 default was

@@ -1,10 +1,10 @@
-//! The engine-log sweep on `lmw`'s own tick (`_sweep_engine_logs` in
-//! `app/runtime/watchdog.py`, #216).
+//! The engine-log sweep on `lmw`'s own tick (the Python watchdog's engine-log sweep,
+//! #216).
 //!
 //! A long-lived engine appends to its log through the same `O_APPEND` fd for weeks, so the
 //! spawn-time rotation never sees it; every interval the logs of the engines running now
 //! that have grown past the cap are copy-truncated ([`super::log::sweep`], MR2's
-//! `sweep-logs` work). Only live local runs: a stopped model's log has no writer and must
+//! sweep work). Only live local runs: a stopped model's log has no writer and must
 //! keep its tail for the Live Logs backlog, and a docker run's log is its pump's. It runs
 //! whether or not the watchdog's probing is enabled, as in Python: housekeeping, not health.
 //!

@@ -15,18 +15,9 @@ def test_engine_spec_defaults():
 
 def test_protocols_are_runtime_checkable():
     # Protocols must be importable and usable in isinstance checks.
-    assert hasattr(EngineDriver, "spawn")
-    assert hasattr(EngineHandle, "wait")
+    assert hasattr(EngineDriver, "spawn_body")
+    assert hasattr(EngineHandle, "returncode")
     assert hasattr(EngineDriver, "engine_host")
-
-
-def test_local_subprocess_engine_host_is_loopback():
-    # The in-container subprocess shares the control-plane's network
-    # namespace, so the engine is reachable on loopback.
-    from app.runtime.engine.local_subprocess import LocalSubprocessDriver
-
-    drv = LocalSubprocessDriver(log_dir="/tmp")
-    assert drv.engine_host("m1") == "127.0.0.1"
 
 
 def test_engine_spec_carries_the_backend_name():
@@ -40,16 +31,12 @@ def test_engine_spec_carries_the_backend_name():
 
 def test_drivers_satisfy_the_engine_driver_protocol(tmp_path):
     """Every driver the app can select has the protocol's members, and so do
-    the handles the subprocess drivers return."""
+    the handles ``LmwSupervisor`` keeps."""
     from app.runtime.engine.lmw_driver import LmwDockerDriver, LmwHandle, LmwSubprocessDriver
-    from app.runtime.engine.local_subprocess import LocalSubprocessDriver
 
-    for drv in (
-        LocalSubprocessDriver(log_dir=str(tmp_path)),
-        LmwSubprocessDriver(log_dir=str(tmp_path)),
-    ):
-        assert isinstance(drv, EngineDriver), type(drv).__name__
-        assert drv.supports_engine_image is False
+    drv = LmwSubprocessDriver(log_dir=str(tmp_path))
+    assert isinstance(drv, EngineDriver), type(drv).__name__
+    assert drv.supports_engine_image is False
     docker = LmwDockerDriver(image="img:tag", log_dir=str(tmp_path))
     assert isinstance(docker, EngineDriver)
     assert docker.supports_engine_image is True

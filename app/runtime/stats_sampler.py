@@ -18,10 +18,9 @@ then writes:
 
 Cards that report ``[Not Supported]`` for power.draw produce
 ``power_w=None`` rows, and the sampler skips the power write for those —
-util/mem still flow normally. The probe is bounded by the existing 5s
-nvidia-smi timeout (app/system/gpu.py::_run_nvidia_smi); if the entire
-probe times out the sampler swallows the failure and continues to the
-next tick (same shape as before S7 — degraded but not fatal).
+util/mem still flow normally. The reading is lmw's (``gpu/gpus``, which
+bounds nvidia-smi at 5 s); when lmw does not answer, ``query_gpus`` returns
+[] and the sampler writes nothing for that tick (degraded but not fatal).
 """
 
 import asyncio

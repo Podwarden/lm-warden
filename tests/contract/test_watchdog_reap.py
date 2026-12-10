@@ -1,7 +1,7 @@
-"""The watchdog restart's orphan reap, on both targets (LMW_CONTRACT_TARGET=python|lmw).
+"""The watchdog restart's orphan reap (LMW_CONTRACT_TARGET=lmw; the module skips on python).
 
-Behind lmw the reap runs in lmw (``POST /internal/v1/models/<id>/reap-orphans``, slice 1
-MR5a); standalone it is the Python watchdog's own. Either way, a fake engine that dies
+The reap runs in lmw (``POST /internal/v1/models/<id>/reap-orphans``, slice 1 MR5a). A
+fake engine that dies
 and leaves a "vllm" worker of its session holding a GPU gets restarted by the watchdog
 (the exit path: ``on_exit`` marks the row failed, the next tick restores it), the worker
 is SIGKILLed before the reload, and a GPU process of another session is left alone with
@@ -9,7 +9,7 @@ today's reason in the log.
 
 A GPU compute app is faked: the server's fake nvidia-smi (tests/contract/bin) lists the
 running pids of ``LMW_FAKE_GPU_APPS`` as compute apps (lmw reads the apps through
-nvidia-smi in the ``nvidia-smi`` probe mode, as the Python reaper does with no NVML), and
+nvidia-smi in the ``nvidia-smi`` probe mode), and
 the engine shim's ``orphan_worker`` knob appends its worker there.
 """
 
@@ -26,7 +26,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from tests.contract.conftest import EngineServer, contract_target, start_engine_server
+from tests.contract.conftest import EngineServer, contract_target, needs_lmw, start_engine_server
 from tests.contract.fake_engine_shim import set_knobs
 from tests.contract.test_engine_spawn import (
     Engines,
@@ -36,6 +36,8 @@ from tests.contract.test_engine_spawn import (
     _stat,
     _wait,
 )
+
+pytestmark = needs_lmw
 
 #: One restart, kill and reload end to end; the watchdog ticks every second here.
 RESTART_TIMEOUT_S = 30.0
@@ -79,9 +81,8 @@ def reap(reap_server: ReapServer) -> Iterator[tuple[Engines, ReapServer]]:
 
 
 def _reaper() -> str:
-    """How the reaper's log lines start: behind lmw lmw prints them (``lmw: `` on its
-    stderr); standalone the Python watchdog logs them."""
-    return "lmw: " if contract_target() == "lmw" else ""
+    """How the reaper's log lines start: lmw prints them (``lmw: `` on its stderr)."""
+    return "lmw: "
 
 
 def _listed(apps_file: Path) -> list[int]:

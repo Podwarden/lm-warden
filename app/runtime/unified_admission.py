@@ -1,27 +1,23 @@
-"""Load admission for unified-memory hosts (Metal design s10, "The GpuOwnership trap").
+"""Load admission sizes for unified-memory hosts (Metal design s10).
 
-The supervisor admits every load through one collaborator with
-``claim(model_id, gpu_indices, *, label, model)`` / ``release(model_id)``.
-On discrete GPUs that is ``GpuOwnership`` (one model per card, unchanged).
-On a Mac every row is ``gpu_indices == [0]``, so ``GpuOwnership`` would
-refuse the SECOND model and silently serialise the product to one model per
-machine. There is nothing to own on unified memory -- the question is bytes:
-``UnifiedMemoryAdmission`` refuses only when ``resident + estimate > budget``.
+On discrete GPUs ``lmw`` admits by ownership: one model per card. On a Mac every
+row is ``gpu_indices == [0]``, so ownership would refuse the SECOND model and
+silently serialise the product to one model per machine. There is nothing to
+own on unified memory -- the question is bytes: ``lmw`` refuses a load only when
+``resident + estimate > budget`` (lmw/src/engine/supervisor/, its ledger of the
+estimates it admitted). This module measures what ``lmw`` is told: the budget
+(``unified_budget``, sent once by ``configure_admission``) and each load's sizes
+(sent in the load's claim by ``LmwSupervisor``), and words today's refusals.
 
 Choices (kept deliberately small; each is a seam, not a final answer):
 
-* **Resident bytes are the admission's own ledger** of the estimates it
-  admitted, released through the same ``release`` calls the supervisor
-  already makes on unload, crash and failed spawn. The claim happens before
-  the engine exists, so there is no pid to measure yet; measured
-  ``phys_footprint`` (``app/system/apple/proc.py``) can replace the ledger
-  later without changing the seam.
-* **The estimate is injected** (``model -> bytes``). The profile factory
-  sizes the newest snapshot's files that the row's pull patterns select --
-  the pinned GGUF, its shard siblings, the mmproj projector and the
-  config/tokenizer text files (the whole snapshot for a row that pins no
-  filename) -- following the snapshot's symlinks into ``blobs/``.
-* **The KV cache is a second injected estimate** (``(model, overrides) ->
+* **The weights estimate** (``model -> bytes``) sizes the newest snapshot's
+  files that the row's pull patterns select -- the pinned GGUF, its shard
+  siblings, the mmproj projector and the config/tokenizer text files (the whole
+  snapshot for a row that pins no filename) -- following the snapshot's
+  symlinks into ``blobs/``. The claim happens before the engine exists, so
+  there is no pid to measure yet.
+* **The KV cache is a second estimate** (``(model, overrides) ->
   KvReserve | None``), sized by ``kv_cache_reserve`` from the snapshot's
   ``config.json`` with the same formula as the load preflight
   (``app/models/fit.kv_reserve_bytes``). One rule serves MLX and llama.cpp;
@@ -37,10 +33,8 @@ Choices (kept deliberately small; each is a seam, not a final answer):
     charged SOFTLY. Neither engine allocates it at load -- llama.cpp's
     ``--fit`` shrinks an unflagged context to what is free, mlx_lm grows
     lazily -- so it is never the cause of a refusal. Admission counts only
-    FIRM bytes (weights + firm KV); soft wants then share whatever the firm
-    bytes leave, first-claimed first, recomputed after every claim and
-    release. A later load therefore reclaims soft room instead of being
-    refused by it, and the ledger total never exceeds the budget.
+    FIRM bytes (weights + firm KV); soft wants share whatever the firm bytes
+    leave, first-claimed first.
   - An unreadable shape (no config.json -- most GGUF-only repos) falls back
     to a soft quarter of the weights (``KV_FALLBACK_DIVISOR``): never 0, and
     never a refusal the weights-only rule would not have made.
@@ -54,17 +48,11 @@ from __future__ import annotations
 
 import fnmatch
 import json
-import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
-from threading import Lock
 from typing import Any
-
-from app.runtime.gpu_ownership import GpuConflict, GpuOwnership
-
-logger = logging.getLogger(__name__)
 
 _GIB = 1024**3
 
@@ -249,105 +237,6 @@ def over_budget_message(
     )
 
 
-class UnifiedMemoryAdmission:
-    """Admit loads against a unified-memory weights budget, in bytes."""
-
-    def __init__(
-        self,
-        *,
-        budget_bytes: int,
-        estimate: Callable[[Any], int],
-        kv_estimate: Callable[[Any, dict[str, Any] | None], KvReserve | None] | None = None,
-    ) -> None:
-        self.budget_bytes = budget_bytes
-        self._estimate = estimate
-        self._kv_estimate = kv_estimate
-        # model_id -> firm bytes (weights + firm KV), the only bytes admission
-        # counts; soft wants and the share of the free room each one holds.
-        self._firm: dict[str, int] = {}
-        self._soft_want: dict[str, int] = {}
-        self._soft_held: dict[str, int] = {}
-        self._labels: dict[str, str] = {}
-        self._lock = Lock()
-
-    def claim(
-        self,
-        model_id: str,
-        gpu_indices: list[int],
-        *,
-        label: str | None = None,
-        model: Any = None,
-        overrides: dict[str, Any] | None = None,
-    ) -> None:
-        name = label or model_id
-        with self._lock:
-            if model_id in self._firm:
-                return  # re-claim by the holder: already counted
-            if self.budget_bytes <= 0:
-                raise GpuConflict(budget_unknown_message(name))
-            try:
-                needed = int(self._estimate(model))
-            except Exception as error:
-                logger.warning("unified admission: estimate for %s failed: %s", model_id, error)
-                needed = 0
-            if needed <= 0:
-                raise GpuConflict(size_unknown_message(name))
-            kv = self._kv(model_id, model, overrides, needed)
-            firm = needed + (kv.nbytes if kv.firm else 0)
-            used = sum(self._firm.values())
-            if used + firm > self.budget_bytes:
-                raise GpuConflict(self._refusal(name, firm, used, needed, kv))
-            self._firm[model_id] = firm
-            self._soft_want[model_id] = 0 if kv.firm else kv.nbytes
-            self._share_soft_room()
-            if label:
-                self._labels[model_id] = label
-
-    def _share_soft_room(self) -> None:
-        """Hand the room firm bytes leave to soft wants, first-claimed first. Caller holds the lock."""
-        free = max(0, self.budget_bytes - sum(self._firm.values()))
-        for model_id, want in self._soft_want.items():
-            self._soft_held[model_id] = min(want, free)
-            free -= self._soft_held[model_id]
-
-    def _kv(
-        self, model_id: str, model: Any, overrides: dict[str, Any] | None, weights: int
-    ) -> KvReserve:
-        """The KV reserve, or the soft fallback when it cannot be sized."""
-        if self._kv_estimate is None:
-            return KvReserve(nbytes=0, context=0, firm=False)
-        try:
-            kv = self._kv_estimate(model, overrides)
-        except Exception as error:
-            logger.warning("unified admission: KV estimate for %s failed: %s", model_id, error)
-            kv = None
-        if kv is None:
-            logger.info(
-                "unified admission: KV shape of %s unknown; reserving %s softly",
-                model_id,
-                _gib(weights // KV_FALLBACK_DIVISOR),
-            )
-            return KvReserve(nbytes=weights // KV_FALLBACK_DIVISOR, context=0, firm=False)
-        return kv
-
-    def _refusal(self, name: str, needed: int, used: int, weights: int, kv: KvReserve) -> str:
-        """Name the occupants and the way out. Caller holds the lock."""
-        holders = [(self._labels.get(m, m), b) for m, b in self._firm.items()]
-        return over_budget_message(name, needed, used, weights, kv, self.budget_bytes, holders)
-
-    def release(self, model_id: str) -> None:
-        with self._lock:
-            self._firm.pop(model_id, None)
-            self._soft_want.pop(model_id, None)
-            self._soft_held.pop(model_id, None)
-            self._labels.pop(model_id, None)
-            self._share_soft_room()
-
-    def resident(self) -> dict[str, int]:
-        with self._lock:
-            return {m: b + self._soft_held.get(m, 0) for m, b in self._firm.items()}
-
-
 def _loaded_files_estimate(hf_cache_dir: Path) -> Callable[[Any], int]:
     from app.models.pull_task import allow_patterns_for
     from app.runtime.backends.paths import _snapshot_dir
@@ -405,29 +294,12 @@ def _config_kv_estimate(hf_cache_dir: Path) -> Callable[[Any, dict[str, Any] | N
 
 async def unified_budget() -> int:
     """The unified-memory model budget in bytes: ``unified_weights_budget`` of the
-    live capacity reading (see ``admission_for_profile``)."""
+    live capacity reading (``gpu._apple_capacity``, the same reading the GPU table
+    and the shell feed use): the device ceiling ``recommendedMaxWorkingSetSize``
+    lowered by ``iogpu.wired_limit_mb``, with no OS reserve on top (the ceiling
+    already leaves the OS its share). Fail closed: no ceiling -> hw.memsize less
+    the OS reserve taken of ``hw.memsize_usable`` (the pre-P6 stand-in); no
+    hw.memsize -> budget 0, which refuses every load."""
     from app.system import gpu
 
     return (await gpu._apple_capacity()).weights_budget()
-
-
-async def admission_for_profile(profile: str, *, hf_cache_dir: Any) -> Any:
-    """Choose the supervisor's admission once, from the deployment profile.
-
-    ``linux`` -> ``GpuOwnership`` (no probe runs). ``apple`` ->
-    ``UnifiedMemoryAdmission`` whose budget is ``unified_weights_budget`` of
-    the live capacity reading (``gpu._apple_capacity``, the same reading the
-    GPU table and the shell feed use): the device ceiling
-    ``recommendedMaxWorkingSetSize`` lowered by ``iogpu.wired_limit_mb``,
-    with no OS reserve on top (the ceiling already leaves the OS its share).
-    Fail closed: no ceiling -> hw.memsize less the OS reserve taken of
-    ``hw.memsize_usable`` (the pre-P6 stand-in); no hw.memsize -> budget 0,
-    which refuses every load.
-    """
-    if profile != "apple":
-        return GpuOwnership()
-    return UnifiedMemoryAdmission(
-        budget_bytes=await unified_budget(),
-        estimate=_loaded_files_estimate(hf_cache_dir),
-        kv_estimate=_config_kv_estimate(hf_cache_dir),
-    )

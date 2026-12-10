@@ -150,11 +150,17 @@ class FakeDocker:
         fail: dict[str, dict[str, Any]] | None = None,
         real_process: bool = False,
         commands: dict[str, list[str]] | None = None,
+        tcp: bool = False,
     ) -> None:
         # A unix socket path is capped at ~104 bytes (macOS) / 108 (Linux),
         # which pytest's tmp_path can exceed: default to a short private dir.
+        # tcp=True listens on 127.0.0.1 (a free port) instead: no socket path.
+        self.tcp = tcp
+        self.port: int | None = None
         self._own_dir: str | None = None
-        if socket_path is None:
+        if tcp:
+            socket_path = ""
+        elif socket_path is None:
             self._own_dir = _short_tempdir()
             socket_path = os.path.join(self._own_dir, "docker.sock")
         self.socket_path = str(socket_path)
@@ -176,7 +182,7 @@ class FakeDocker:
         self._counter = 0
         self._lock = threading.RLock()
         self._changed = threading.Condition(self._lock)
-        self._server: _Server | None = None
+        self._server: _Server | _TcpServer | None = None
         self._thread: threading.Thread | None = None
         if leftover is not None:
             self.add_leftover(leftover)
@@ -185,11 +191,19 @@ class FakeDocker:
 
     @property
     def base_url(self) -> str:
+        if self.tcp:
+            if self.port is None:
+                raise RuntimeError("start the fake first")
+            return f"tcp://127.0.0.1:{self.port}"
         return f"unix://{self.socket_path}"
 
     def start(self) -> FakeDocker:
-        Path(self.socket_path).unlink(missing_ok=True)
-        self._server = _Server(self.socket_path, _Handler)
+        if self.tcp:
+            self._server = _TcpServer(("127.0.0.1", 0), _Handler)
+            self.port = self._server.server_address[1]
+        else:
+            Path(self.socket_path).unlink(missing_ok=True)
+            self._server = _Server(self.socket_path, _Handler)
         self._server.fake = self
         self._thread = threading.Thread(
             target=self._server.serve_forever,
@@ -214,7 +228,8 @@ class FakeDocker:
             self._server.shutdown()
             self._server.server_close()
             self._server = None
-        Path(self.socket_path).unlink(missing_ok=True)
+        if not self.tcp:
+            Path(self.socket_path).unlink(missing_ok=True)
         if self._own_dir is not None:
             shutil.rmtree(self._own_dir, ignore_errors=True)
 
@@ -311,6 +326,12 @@ class _Server(socketserver.ThreadingUnixStreamServer):
     fake: FakeDocker
 
 
+class _TcpServer(socketserver.ThreadingTCPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+    fake: FakeDocker
+
+
 def _short_tempdir() -> str:
     path = tempfile.mkdtemp(prefix="fdk-")
     if len(path) > 80:
@@ -336,7 +357,7 @@ def _frame(stream: int, payload: bytes) -> bytes:
 
 class _Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    server: _Server
+    server: _Server | _TcpServer
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         pass

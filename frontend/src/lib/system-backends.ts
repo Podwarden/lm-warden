@@ -37,6 +37,13 @@ export interface BackendCapability {
    * change.
    */
   version_pin_reason_code: VersionPinReasonCode;
+  /**
+   * An engine module's installed versions, newest first, prereleases included: what a
+   * model's `engine_module_version` may name. Empty for a built-in engine.
+   */
+  module_versions: string[];
+  /** False when every installed version is a prerelease: a model must then pin one. */
+  has_release: boolean;
 }
 
 export interface SystemBackends {

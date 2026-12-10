@@ -143,7 +143,7 @@ async def learn_once(state: Any, models: Iterable[Any], fetch: Fetch = _default_
         try:
             if m.status != "loaded":
                 continue
-            backend = backend_registry.get(getattr(m, "backend", None))
+            backend = backend_registry.for_model(m)
             caps = backend.capabilities
             if not caps.kv_block_size_in_metrics or caps.metrics_path is None:
                 continue

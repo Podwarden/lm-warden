@@ -297,7 +297,7 @@ def _drain() -> None:
     starts a new one.
 
     **The size ceiling is fail-safe: it stops, it does not rotate.** The
-    engine log (``LocalSubprocessDriver._rotate``, ``VW_ENGINE_LOG_MAX_BYTES``)
+    engine log (rotated by ``lmw``, ``VW_ENGINE_LOG_MAX_BYTES``)
     keeps one ``.1`` generation, which is right for a log nobody depends on
     the history of. It is wrong here. The hazard is an outage — the SQLite
     database shares this volume, and the 2026-06-15 ENOSPC incident took it

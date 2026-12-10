@@ -1,14 +1,11 @@
-"""The supervisor behind ``lmw``: the model table, the port pool and the GPU
-admission live in ``lmw`` (lmw/src/engine/supervisor/), and this module is
-their client.
+"""The supervisor: the model table, the port pool and the GPU admission live
+in ``lmw`` (lmw/src/engine/supervisor/), and this module is their client.
 
-``LmwSupervisor`` keeps the whole public surface of ``Supervisor`` (it is a
-subclass), so no caller changes. Python still decides *what* to launch: the KV
-checks, the pins, the backend plan, the ``EngineSpec``, the variant, the
-engine's model id, and on Apple the admission sizes, all with ``Supervisor``'s
-own code. ``lmw`` owns the rest: ``POST models/<id>/load`` takes the GPU claim
-and spawns under one lock, the state moves in ``lmw``, ``lmw`` releases the
-port and the GPUs when the engine exits or is unloaded, and ``lmw`` keeps the
+Python decides *what* to launch: the KV checks, the pins, the backend plan, the
+``EngineSpec``, the variant, the engine's model id, and on Apple the admission
+sizes. ``lmw`` owns the rest: ``POST models/<id>/load`` takes the GPU claim and
+spawns under one lock, the state moves in ``lmw``, ``lmw`` releases the port and
+the GPUs when the engine exits or is unloaded, and ``lmw`` keeps the
 generations and the per-model claims.
 
 The getters the proxy calls on every request (``get_port``, ``get_host``,
@@ -16,7 +13,7 @@ The getters the proxy calls on every request (``get_port``, ``get_host``,
 ``get_generation``, ``is_running``, ``get_state``, ``get_pid``) read a local
 mirror and never call ``lmw``. The mirror has one writer, this object: the
 answers to its own load, mark and unload calls, and the exit long-poll
-(``GET models/<id>/exit?generation=``), which plays ``_watch_exit``'s part.
+(``GET models/<id>/exit?generation=``).
 
 A load given ``runner`` (``meta.runner``, MR4b-2) is run by lmw after the
 spawn: the health wait, the log watcher, the stall policy and the give-up
@@ -25,35 +22,62 @@ returns the load's timings with the ``ready`` mark, and ``end_load`` stops it.
 ``start_engine`` (app/models/routes_api.py) drives these and makes every
 database write itself.
 
-``LmwPortAllocator`` is ``PortAllocator`` over ``POST ports/allocate`` and
+``LmwPortAllocator`` is the port pool over ``POST ports/allocate`` and
 ``ports/release``. ``configure_admission`` tells ``lmw`` at startup whether it
 admits by GPU ownership or, on the Apple profile, by the unified-memory budget
-Python computes today.
+Python computes.
 
-Selected by ``app.main`` behind ``lmw`` unless ``VW_ENGINE_SPAWN=python``.
+Built by ``app.main``. Without ``lmw`` (``LMW_INTERNAL_URL`` not set) every call
+to it raises ``lmw_internal.Unavailable``.
 """
 
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import logging
 import threading
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal, TypeGuard
 from urllib.parse import quote
 
 from app.config import Settings
+from app.db.database import open_db
+from app.runtime.backends import registry
+from app.runtime.backends.llamacpp.slot_dir import (
+    clear_default_slot_dir,
+    set_disk_root,
+    usable_disk_root,
+)
+from app.runtime.backends.module_backend import ModuleBackend
+from app.runtime.backends.paths import resolve_model_paths
+from app.runtime.backends.vllm.engines import (
+    bundled_engine_bin,
+    bundled_pin,
+    list_bundled_engines,
+)
+from app.runtime.engine import EngineSpec
 from app.runtime.engine.lmw_driver import SPAWN_TIMEOUT_S, LmwHandle, spawn_result
-from app.runtime.gpu_ownership import GpuConflict, conflict_message
-from app.runtime.port_alloc import PortExhausted
+from app.runtime.kv_store import (
+    DEFAULT_NVME_CAP_GB,
+    REATTACH_WINDOW_S,
+    KvRevisionUnresolved,
+    check_kv_driver,
+    kv_enabled,
+    kv_launch_kwargs,
+    without_kv,
+)
 from app.runtime.supervisor import (
     UNLOAD_GRACE_SECONDS,
+    EnginePinUnsupported,
     ModelState,
-    Supervisor,
     UnloadRefused,
+    _resolve_engine_image,
     require_installed_engine,
     wait_for_health,
 )
@@ -64,20 +88,25 @@ from app.runtime.unified_admission import (
     over_budget_message,
     size_unknown_message,
 )
+from app.runtime.variants import Variant, runtime_facts, variant_of
 from app.system import lmw_internal
 
 __all__ = [
+    "GpuConflict",
     "LmwAdmission",
     "LoadOutcome",
+    "PortExhausted",
     "ReadyTimes",
-    "behind_lmw",
     "LmwPortAllocator",
     "LmwSupervisor",
+    "conflict_message",
     "configure_admission",
     "wait_for_health",
 ]
 
 logger = logging.getLogger(__name__)
+# The launch-planning log lines keep the logger they were written under.
+_launch_logger = logging.getLogger("app.runtime.supervisor")
 
 AdmissionKind = Literal["gpus", "unified"]
 
@@ -88,7 +117,7 @@ EXIT_SLACK_S = 10.0
 # Seconds between exit polls after a transport error or a 5xx.
 RETRY_S = 1.0
 # The unload call: lmw terminates with a 30 s grace; a docker run's stop, code
-# and remove are bounded by lmw at 60 s each (lmw_driver._docker_terminate_timeout).
+# and remove are bounded by lmw at 60 s each.
 UNLOAD_TIMEOUT_S = UNLOAD_GRACE_SECONDS + (UNLOAD_GRACE_SECONDS + 60.0) + 10.0 + 60.0 + 30.0
 # A local load: lmw's fork, after any unload lmw is finishing under its load
 # lock (the unload's grace), with the MR2 spawn's own bound and slack. A docker
@@ -152,11 +181,28 @@ def _jsonable(value: Any) -> Any:
     return str(value)
 
 
-def behind_lmw(sup: Any) -> TypeGuard[LmwSupervisor]:
-    """Whether ``sup`` is the supervisor behind ``lmw``: lmw runs its loads
-    after the spawn and keeps their progress (``VW_ENGINE_SPAWN=python`` or no
-    ``lmw``: the Python ``Supervisor``, and everything stays in Python)."""
-    return isinstance(sup, LmwSupervisor)
+class GpuConflict(RuntimeError):
+    """A load refused for its GPUs: another model holds them, or on unified memory
+    the budget does not admit it (the texts are lmw's and ``conflict_message``'s)."""
+
+
+class PortExhausted(RuntimeError):
+    """No free port in lmw's engine port pool."""
+
+
+def conflict_message(conflicts: list[int], occupant: Callable[[int], str]) -> str:
+    """The refusal for a load whose ``conflicts`` GPUs are held by other models;
+    ``occupant(gpu)`` names the model on ``gpu`` (its label, else its id)."""
+    if len(conflicts) == 1:
+        gpu = conflicts[0]
+        head = f"GPU {gpu} is already serving '{occupant(gpu)}'"
+    else:
+        listed = ", ".join(f"{g} ('{occupant(g)}')" for g in conflicts)
+        head = f"GPUs {listed} are already serving other models"
+    return (
+        f"{head} — unload it first, or load this model on a free GPU. "
+        "LM Warden runs one loaded model per GPU."
+    )
 
 
 @dataclass(frozen=True)
@@ -211,15 +257,14 @@ def _ready_times(body: Any) -> ReadyTimes | None:
 
 
 class LmwPortAllocator:
-    """``PortAllocator`` with the pool in ``lmw`` (10000-10999, lowest first, a
+    """The engine port pool, kept in ``lmw`` (10000-10999, lowest first, a
     released port first in line again). Synchronous, as its callers use it.
 
     It counts the outstanding holders of each port it handed out: ``allocate``
     adds one, ``release`` and ``forget`` take one, never below zero, and only
     the ``release`` that brings a port to zero gives it back to ``lmw``. So a
     release of a port that is not out (released already, or returned by ``lmw``
-    with its model) is a no-op, as ``PortAllocator.release`` of a port not in
-    use is; and a late ``forget`` of an exited model's port cannot take the
+    with its model) is a no-op; and a late ``forget`` of an exited model's port cannot take the
     port away from the load ``lmw`` handed it to next."""
 
     def __init__(self) -> None:
@@ -293,7 +338,7 @@ async def _post_admission(body: dict[str, Any]) -> str | None:
 async def configure_admission(profile: str) -> LmwAdmission:
     """Tell ``lmw`` how to admit loads: ``{"kind": "gpus"}`` (one model per GPU),
     or on the Apple profile ``{"kind": "unified", "budget_bytes": n}`` with the
-    budget ``admission_for_profile`` computes.
+    budget ``unified_budget`` computes.
 
     Never raises: the app starts even while the internal API is down (as the
     GPU readers degrade). When ``lmw`` does not take it now, the answer says so
@@ -317,7 +362,7 @@ async def configure_admission(profile: str) -> LmwAdmission:
 
 
 class _LmwGpus:
-    """``Supervisor.gpus`` behind ``lmw``: who owns which GPU, read from the
+    """``LmwSupervisor.gpus``: who owns which GPU, read from the
     mirror (filled from load answers, emptied on exit and unload). ``lmw`` takes
     and releases the claims itself, inside the load and on exit or unload, so
     ``claim`` and ``release`` are not for callers and raise."""
@@ -350,8 +395,8 @@ class _LmwGpus:
             self._owner = {g: m for g, m in self._owner.items() if m != model_id}
 
 
-class LmwSupervisor(Supervisor):
-    """``Supervisor`` whose state lives in ``lmw``; see the module docstring.
+class LmwSupervisor:
+    """The supervisor, its state in ``lmw``; see the module docstring.
 
     ``driver`` is ``LmwSubprocessDriver`` or ``LmwDockerDriver`` (its
     ``spawn_body`` is the load's spawn). ``admission_kind`` is what
@@ -359,15 +404,14 @@ class LmwSupervisor(Supervisor):
     ``lmw`` has not taken it yet (sent again before the next load). On ``"unified"`` each load sends
     its sizes, measured with ``estimate`` (``model -> bytes``) and
     ``kv_estimate`` (``(model, overrides) -> KvReserve | None``), by default
-    the estimators ``admission_for_profile`` uses; ``kv_estimate=None`` means no
-    KV estimator (no KV is charged), as in ``UnifiedMemoryAdmission``."""
+    ``_loaded_files_estimate`` and ``_config_kv_estimate``; ``kv_estimate=None``
+    means no KV estimator (no KV is charged)."""
 
     def __init__(
         self,
         settings: Settings,
         *,
         driver: Any,
-        on_wrapper_spawn: Callable[[str, int], None] | None = None,
         admission_kind: AdmissionKind = "gpus",
         admission_pending: dict[str, Any] | None = None,
         budget_bytes: int | None = None,
@@ -380,16 +424,76 @@ class LmwSupervisor(Supervisor):
             raise ValueError(f"unknown admission kind {admission_kind!r}")
         if not callable(getattr(driver, "spawn_body", None)):
             raise TypeError("LmwSupervisor needs an lmw engine driver (with spawn_body)")
-        self._lmw_gpus = _LmwGpus()
-        self._lmw_driver: Any = driver
-        super().__init__(
-            settings,
-            driver=driver,
-            on_wrapper_spawn=on_wrapper_spawn,
-            admission=self._lmw_gpus,
-            ports=ports,
-            kv_store=kv_store,
-        )
+        self.settings = settings
+        # KvStoreSupervisor (or None): a load with kv_store on waits for its
+        # daemon so the engine's connector does not fail open for the whole run.
+        self._kv_store = kv_store
+        # model_id -> (daemon generation the engine loaded under, why its tier is off).
+        # Only for engines whose row has kv_store on; cleared with the other per-engine
+        # state. A generation of None, or a reason, means the tier is off until reload.
+        self._kv_loads: dict[str, tuple[int | None, str | None]] = {}
+        on_restart = getattr(kv_store, "on_restart", None)
+        if callable(on_restart):
+            on_restart(self._kv_daemon_restarted)
+        set_running = getattr(kv_store, "set_running_workers_probe", None)
+        if callable(set_running):
+            set_running(self._kv_running_workers)
+        set_attached = getattr(kv_store, "set_attached_probe", None)
+        if callable(set_attached):
+            # The daemon stays up while an engine loaded with a working tier still runs.
+            set_attached(self._kv_engine_attached)
+        # The engine port pool (verified finding #3). Once load() registers an engine, lmw
+        # returns its port on every way the engine goes away: unload (including a
+        # force-unload mid-spawn) and exit; the pool is told to ``forget`` it. Callers
+        # release only a port that never reached a registered engine (a failed spawn).
+        self._port_pool = ports
+        # Who owns which GPU, as lmw's answers say (lmw admits the loads: by GPU
+        # ownership, or on a Mac by unified-memory bytes, chosen once at startup).
+        self.gpus = _LmwGpus()
+        self._driver: Any = driver
+        # model_id -> LmwHandle (the engine's run in lmw's table).
+        self._handles: dict[str, LmwHandle] = {}
+        self._ports: dict[str, int] = {}
+        # model_id -> host the control-plane reaches the engine on. Driver-
+        # owned (loopback for the subprocess driver, the engine container's
+        # DNS name for the docker driver). Populated at spawn alongside the
+        # port; consumed by the health probe, warmup and the client proxy.
+        self._hosts: dict[str, str] = {}
+        # Per-model overrides dict (the kwarg passed to ``load``). Tracks
+        # the LIVE configuration of each running model so callers can
+        # snapshot it before reloading and restore it later. ``None`` means
+        # "row defaults" (load was called with overrides=None); a dict means
+        # those keys override row defaults.
+        # Populated by ``load()``; cleared by ``unload()`` / the exit watcher.
+        self._overrides: dict[str, dict[str, Any] | None] = {}
+        # model_id -> the VARIANT the running engine was launched as
+        # (app/runtime/variants.py). Fixed at spawn, so a later edit of the
+        # models row does not re-attribute the engine's traffic until it is
+        # restarted. Cleared with the other per-engine state.
+        self._variants: dict[str, Variant] = {}
+        # model_id -> the id the running engine serves (Backend.engine_model_id
+        # with the SAME resolved paths plan() used: MLX's id is the local path,
+        # which only the launch knows). Fixed at spawn like the variant, read
+        # by the proxy on every request -- a dict lookup, no disk. Cleared with
+        # the other per-engine state.
+        self._engine_ids: dict[str, str] = {}
+        self._watchers: dict[str, asyncio.Task[None]] = {}
+        self._state: dict[str, ModelState] = {}
+        # model_id -> load-attempt counter: the generation lmw gave the model's
+        # last load (lmw bumps it on each spawn, never resets or reuses it). A load runner
+        # (routes_api.start_engine) captures the value ``load()`` returns and
+        # re-checks it against ``get_generation()`` before writing a terminal
+        # status, so a runner whose load was superseded (force-unloaded while
+        # still spawning) can never clobber a NEWER load's row once its own
+        # health-wait eventually gives up (#275 root cause).
+        self._generation: dict[str, int] = {}
+        # model_id -> the load runner task (health wait + warmup) started for
+        # its current/last load attempt. unload() cancels this directly so a
+        # force-unloaded load's wait_for_health does not keep running against
+        # an engine that is already gone, racing a later load for the same
+        # model_id (#275 root cause; get_generation() above is the backstop).
+        self._load_runners: dict[str, asyncio.Task[None]] = {}
+        self._lock = asyncio.Lock()
         self._admission_kind: AdmissionKind = admission_kind
         # The ``POST admission`` body lmw has not taken yet (configure_admission
         # could not reach it at startup); sent before the next load.
@@ -423,6 +527,454 @@ class LmwSupervisor(Supervisor):
         # the watcher with it).
         self._on_exits: dict[str, Callable[[int], Awaitable[None]] | None] = {}
 
+    # ---- launch planning (Python decides what to launch) --------------------
+
+    async def _prepare_kv(
+        self, model: Any
+    ) -> tuple[Any, dict[str, Any], tuple[int | None, str | None] | None]:
+        """The KV steps a load takes before its lock: the driver check, the daemon wait and
+        the KV launch kwargs. Returns ``(plan_model, kv_kwargs, kv_load)``."""
+        # Before anything else: a docker-driver engine cannot reach the daemon, so a
+        # kv_store row is refused rather than launched with a connector that cannot work.
+        check_kv_driver(model, getattr(self.settings, "engine_driver", "local"))
+        kv_load: tuple[int | None, str | None] | None = None
+        if self._kv_store is not None and kv_enabled(model):
+            # Before the lock: a slow daemon boot must not stall other loads.
+            if await self._kv_store.ensure_running():
+                kv_load = (self._kv_store.generation(), None)
+            else:
+                kv_load = (None, "the KV store daemon was not healthy when the model loaded")
+                _launch_logger.warning(
+                    "kv store daemon is not healthy; model %s loads with its KV tier off "
+                    "until it is reloaded",
+                    model.id,
+                )
+        # The KV plan kwargs, with the revision resolved to the commit the engine loads.
+        # Off the loop (it reads the HF cache). A revision with no known commit runs this
+        # load with the tier off, never keyed by a branch name that can move.
+        plan_model = model
+        kv_kwargs: dict[str, Any] = {}
+        if kv_enabled(model):
+            try:
+                kv_kwargs = await asyncio.to_thread(kv_launch_kwargs, self.settings, model)
+            except KvRevisionUnresolved as exc:
+                plan_model = without_kv(model)
+                kv_load = (None, f"the KV tier is off for this load: {exc}")
+                _launch_logger.warning(
+                    "kv store: model %s loads with its KV tier off until it is reloaded: %s",
+                    model.id,
+                    exc,
+                )
+        return plan_model, kv_kwargs, kv_load
+
+    def _check_pins(self, model: Any) -> str | None:
+        """Resolve the engine-image pin and refuse the pins this driver or image cannot
+        honour. Returns the engine image (reused for ``EngineSpec``)."""
+        # Resolve the engine-image pin once (reused for EngineSpec below)
+        # and refuse it up front — BEFORE claiming any GPU — when the
+        # active driver cannot swap the engine image. Otherwise the pin is
+        # silently discarded and the warden-baked vLLM launches instead
+        # (the #177 bug). Unknown/test stand-in drivers default to capable.
+        engine_image = _resolve_engine_image(model)
+        if engine_image and not getattr(self._driver, "supports_engine_image", True):
+            raise EnginePinUnsupported(
+                f"engine version pin ({engine_image}) cannot be honored: "
+                "this deployment runs the in-container subprocess engine, "
+                "whose vLLM version is fixed by the warden image. Clear the "
+                "engine pin on this model, or run LM Warden with "
+                "VW_ENGINE_DRIVER=docker to select engine versions."
+            )
+        # A bare engine_vllm_version names a bundled install. A pin naming
+        # an install this image does not carry is refused BEFORE any GPU is
+        # claimed, the same way the image pin above is: a load that is going
+        # to fail must not hold a card.
+        pin = bundled_pin(model)
+        if pin and bundled_engine_bin(pin) is None:
+            raise EnginePinUnsupported(
+                f"bundled vLLM engine '{pin}' is not in this image "
+                f"(present: {', '.join(list_bundled_engines()) or 'none'})"
+            )
+        return engine_image
+
+    async def _build_launch(
+        self,
+        model: Any,
+        plan_model: Any,
+        *,
+        port: int,
+        overrides: dict[str, Any] | None,
+        kv_kwargs: dict[str, Any],
+        engine_image: str | None,
+    ) -> tuple[EngineSpec, Variant, str]:
+        """Everything a load decides before the spawn: the backend plan, the launch
+        preparation, the ``EngineSpec``, the variant and the engine's model id."""
+        hf_token_path = Path(self.settings.hf_token_path)
+
+        def _read_hf_token() -> str:
+            return hf_token_path.read_text().strip() if hf_token_path.exists() else ""
+
+        hf_token = await asyncio.to_thread(_read_hf_token)
+        # D6 — models.backend is nullable and NULL decodes to "vllm";
+        # registry.get owns that default. An unknown name raises
+        # UnknownBackendError here, INSIDE the try that releases the
+        # GPU claim below, so a row asking for a backend this build
+        # does not have fails before anything is spawned rather than
+        # silently launching vLLM under the operator's chosen name.
+        backend_name = getattr(model, "backend", None)
+        # The model's pinned module version: require_installed_engine refused a pin that is
+        # not installed before any GPU claim.
+        pinned = registry.pin_of(model)
+        backend = registry.get(backend_name, pinned) if pinned else registry.get(backend_name)
+        if pinned and getattr(backend, "version", None) != pinned:
+            # Never run another version than the pin: the module changed after the check.
+            raise registry.UnknownBackendError(
+                registry.version_refusal(backend_name, pinned)
+                or f"engine module '{backend_name}' version '{pinned}' is not installed"
+            )
+        # #211 / #210 — the DRIVER decides how wide the engine binds
+        # its (unauthenticated) OpenAI server and whether the shm
+        # mitigation applies; the BACKEND decides what the flag and the
+        # env are called. getattr so stand-in settings in tests still
+        # resolve to the safe local/loopback default.
+        driver_name = getattr(self.settings, "engine_driver", "local")
+        # Resolve the row's pinned files ONCE, here, so Backend.plan()
+        # stays pure and so a missing file is reported as itself rather
+        # than as a subprocess that exits rc=1 forty seconds later. This
+        # runs inside the try/except that releases the GPU claim, so a
+        # mistyped filename cannot leave a card reserved.
+        #
+        # ONLY for a backend that actually needs a path. vLLM takes a
+        # repo id and does its own lookup, so resolving on its behalf is
+        # a cache scan of a directory it never opens -- and Path.is_dir()
+        # propagates EACCES, so an unreadable hf_cache_dir would fail a
+        # vLLM load that has no business reading that directory at all.
+        # Gated on the CAPABILITY, never on the backend's name: a name
+        # check here is per-backend branching in the control plane, which
+        # is the O(n*m) multiplication decision D1 exists to remove.
+        resolved = None
+        if backend.capabilities.needs_local_model_path:
+            resolved = await asyncio.to_thread(
+                resolve_model_paths,
+                model,
+                hf_cache_dir=self.settings.hf_cache_dir,
+            )
+        if backend.capabilities.needs_local_model_path:
+            await self._refresh_slot_disk_root()
+        # Off the loop: a module's plan asks lmw over HTTP, and this runs under the lock.
+        # Every backend's plan takes these keywords; the Backend protocol names fewer.
+        backend_plan: Any = backend.plan
+        plan = await asyncio.to_thread(
+            functools.partial(
+                backend_plan,
+                plan_model,
+                port=port,
+                bind_host=backend.bind_host(driver_name),
+                overrides=overrides,
+                resolved=resolved,
+                hf_token=hf_token,
+                hf_cache_dir=str(self.settings.hf_cache_dir),
+                engine_driver=driver_name,
+                image=engine_image,
+                load_max_s=self.settings.load_max_s,
+                **kv_kwargs,
+            )
+        )
+        # Backend-specific work that must only happen when the engine really starts
+        # (never for the argv preview): llama.cpp's slot-state directory.
+        prep = getattr(backend, "prepare_launch", None)
+        if callable(prep):
+            await asyncio.to_thread(prep, plan_model, plan)
+        spec = EngineSpec(
+            model_id=model.id,
+            model_arg=model.hf_repo,
+            argv=plan.argv,
+            env=plan.env,
+            port=plan.port,
+            image=plan.image,
+            gpu_indices=plan.gpu_indices,
+            backend=backend.capabilities.name,
+        )
+        # The variant this launch IS (app/runtime/variants.py): the row
+        # and overrides plus what the plan resolved -- the image the
+        # driver will actually run (the pin, else the driver's default)
+        # or the in-container engine's baked version, and the commit
+        # the revision points at. Before the spawn, so nothing after
+        # it can fail.
+        default_image = getattr(self._driver, "default_image", None)
+        image_used = plan.image or (default_image if isinstance(default_image, str) else None)
+        facts = await asyncio.to_thread(
+            runtime_facts,
+            backend=backend.capabilities.name,
+            image=image_used,
+            hf_cache_dir=getattr(self.settings, "hf_cache_dir", None),
+            hf_repo=getattr(model, "hf_repo", None),
+            revision=getattr(model, "hf_revision", None),
+            module_version=backend.version if isinstance(backend, ModuleBackend) else None,
+        )
+        variant = variant_of(model, overrides, facts)
+        # Before the spawn, inside the try that releases the GPU claim:
+        # a backend that cannot name its id fails the load, not every
+        # later request.
+        engine_id = backend.engine_model_id(model, resolved)
+        return spec, variant, engine_id
+
+    def kv_tier(self, model_id: str) -> dict[str, Any] | None:
+        """The KV tier of a running engine whose row has kv_store on, else None.
+
+        ``state`` is ``on``; ``unavailable`` (the daemon does not answer right now);
+        ``reattaching`` (the daemon restarted after the model loaded: the engine skips the
+        tier meanwhile and attaches to the new daemon by itself, which the api sees when
+        the engine registers with it again, and then it is ``on``); or ``off_until_reload``
+        (the engine's connector is off until the model is reloaded: the daemon was not up
+        when it loaded, or the engine did not register with a restarted daemon within
+        ``REATTACH_WINDOW_S``, an older build or a failed reattach). ``reason`` says why
+        for every state but ``on``.
+        """
+        rec = self._kv_loads.get(model_id)
+        if rec is None or self._kv_store is None:
+            return None
+        gen, reason = rec
+        current = self._kv_store.generation()
+        if reason is None and gen != current:
+            if self._kv_reattached(model_id):
+                self._kv_loads[model_id] = (current, None)  # it registered with the new daemon
+                gen = current
+            else:
+                since = getattr(self._kv_store, "healthy_since", None)
+                waited = time.monotonic() - since() if callable(since) else REATTACH_WINDOW_S
+                if self._kv_store.healthy() and waited < REATTACH_WINDOW_S:
+                    return {
+                        "state": "reattaching",
+                        "reason": self._kv_reattach_reason(),
+                        "generation": gen,
+                    }
+                reason = (
+                    "the KV store daemon restarted and the engine did not reattach to it "
+                    "(an older build, or the reattach failed)"
+                )
+        if reason is not None:
+            return {"state": "off_until_reload", "reason": reason, "generation": gen}
+        if not self._kv_store.healthy():
+            return {
+                "state": "unavailable",
+                "reason": "the KV store daemon does not answer",
+                "generation": gen,
+            }
+        return {"state": "on", "reason": None, "generation": gen}
+
+    def _kv_running_workers(self) -> int:
+        """Engine workers of running engines that use the KV store: the GPUs they hold. The
+        daemon's pool sizing reserves memory only for workers that have not started."""
+        claims = getattr(self.gpus, "all_claims", None)
+        if not callable(claims):
+            return 0
+        try:
+            return sum(1 for owner in claims().values() if owner in self._kv_loads)
+        except Exception:  # noqa: BLE001
+            return 0
+
+    def _kv_reattach_reason(self) -> str:
+        """Why an engine is not back yet: the daemon has no RAM pool (and why), or the engine
+        has not registered with it."""
+        pool = getattr(self._kv_store, "daemon_pool", None)
+        got = pool() if callable(pool) else None
+        if got is not None and not got[0]:
+            return (
+                "the KV store daemon restarted and has no RAM pool yet"
+                + (f" ({got[1]})" if got[1] else "")
+                + "; the engine attaches once it has one"
+            )
+        return "the KV store daemon restarted; the engine is attaching to the new one"
+
+    def _kv_reattached(self, model_id: str) -> bool:
+        """Has the engine of ``model_id`` registered with the current daemon again?"""
+        owners = getattr(self._kv_store, "owners", None)
+        got = owners() if callable(owners) else None
+        return got is not None and model_id in got
+
+    def _kv_engine_attached(self) -> bool:
+        """A running engine loaded against a healthy daemon (its connector may still use it)."""
+        return any(gen is not None and reason is None for gen, reason in self._kv_loads.values())
+
+    def kv_tiers(self) -> dict[str, dict[str, Any]]:
+        """``kv_tier`` for every running engine whose row has kv_store on."""
+        out = {}
+        for model_id in sorted(self._kv_loads):
+            tier = self.kv_tier(model_id)
+            if tier is not None:
+                out[model_id] = tier
+        return out
+
+    def _kv_daemon_restarted(self, generation: int) -> None:
+        """A new daemon is up: every engine loaded under an older one is attaching to it."""
+        for model_id, (gen, reason) in sorted(self._kv_loads.items()):
+            if reason is None and gen != generation:
+                _launch_logger.warning(
+                    "kv store: model %s loaded under daemon generation %s; its KV tier is "
+                    "off until the engine reattaches (the daemon is now at generation %d); "
+                    "reload the model if it does not",
+                    model_id,
+                    gen,
+                    generation,
+                )
+
+    def get_port(self, model_id: str) -> int | None:
+        return self._ports.get(model_id)
+
+    def get_host(self, model_id: str) -> str | None:
+        """Host the control-plane reaches this model's engine on, or
+        ``None`` if no engine is registered. Loopback for the in-container
+        subprocess driver; the engine container's DNS name for the docker
+        driver. Consumed by the health probe, warmup and the client proxy."""
+        return self._hosts.get(model_id)
+
+    def get_pid(self, model_id: str) -> int | None:
+        """Live PID of the running vLLM subprocess, or ``None`` if no
+        process is registered (e.g. unload happened between caller's
+        health-ok check and this read).
+
+        Callers should treat ``None`` as "process crashed mid-operation"
+        and classify accordingly. Public replacement for the previous
+        ``sup._processes[model_id].pid`` private-state read.
+        """
+        h = self._handles.get(model_id)
+        return h.pid if h is not None else None
+
+    def get_state(self, model_id: str) -> ModelState | None:
+        """Current supervisor lifecycle state for ``model_id``.
+
+        ``None`` if no process is registered. Public read for callers
+        that need to display lifecycle (e.g. the UI status badge).
+        """
+        return self._state.get(model_id)
+
+    def get_generation(self, model_id: str) -> int:
+        """Load-attempt counter for ``model_id`` (0 if never loaded).
+
+        A load runner reads this once, right after ``load()`` returns, and
+        compares it again before writing a terminal ('failed'/'loaded')
+        status; a mismatch means a newer load has since started for this
+        model_id and the write must be dropped (#275 root cause).
+        """
+        return self._generation.get(model_id, 0)
+
+    def register_load_runner(self, model_id: str, task: asyncio.Task[None]) -> None:
+        """Track the health-wait/warmup task for model_id's current load, so
+        unload() can cancel it directly instead of leaving it to run to its
+        own timeout against an engine unload() already tore down (#275)."""
+        self._load_runners[model_id] = task
+
+    def get_overrides(self, model_id: str) -> dict[str, Any] | None:
+        """Snapshot of the overrides dict in effect for ``model_id``.
+
+        Returns the same shape the caller passed to :meth:`load`:
+        ``None`` if the model was loaded with row defaults, a dict
+        otherwise. Returns ``None`` if no model is registered — callers
+        in that state should treat the absence as "nothing to restore".
+        """
+        return self._overrides.get(model_id)
+
+    def get_variant(self, model_id: str) -> Variant | None:
+        """The variant ``model_id``'s engine was launched as, or None when it
+        was not launched by this supervisor (or is not running)."""
+        return self._variants.get(model_id)
+
+    def get_engine_model_id(self, model_id: str) -> str | None:
+        """The id ``model_id``'s engine serves (fixed at launch), or None when
+        it was not launched by this supervisor (or is not running)."""
+        return self._engine_ids.get(model_id)
+
+    def is_running(self, model_id: str) -> bool:
+        h = self._handles.get(model_id)
+        return h is not None and h.returncode is None
+
+    def parent_pid_to_model(self) -> dict[int, str]:
+        """Snapshot of {parent_pid: model_id} for live PID→model attribution.
+
+        Only includes engines still running (``returncode is None``). Used by
+        the live GPU probe to label nvidia-smi compute holders.
+        """
+        out: dict[int, str] = {}
+        for model_id, h in self._handles.items():
+            if h.returncode is None and h.pid is not None:
+                out[h.pid] = model_id
+        return out
+
+    def live_engine_ids(self) -> set[str]:
+        """The model ids whose engine handle is still running.
+
+        Call this on the event-loop thread: ``_handles`` is owned by the
+        loop (load and unload mutate it), so reading it from a worker
+        thread races them — a concurrent mutation raises 'dictionary
+        changed size during iteration'. The watchdog builds the set here
+        and sends only the returned set to the worker thread.
+        """
+        return {mid for mid, h in self._handles.items() if getattr(h, "returncode", None) is None}
+
+    async def ensure_unloadable(self, model_id: str, *, force: bool = False) -> None:
+        """Fast pre-flight check: raise :class:`UnloadRefused` if the model is
+        in a transient state (LOADING/WARMING/…) and ``force`` is not set.
+
+        #166 — split out from :meth:`unload` so the route can surface the
+        refusal **synchronously** (HTTP 409) while running the slow engine
+        teardown in a background task. Does no teardown and holds the lock only
+        briefly. :meth:`unload` re-checks under the same lock, so this is an
+        advisory pre-flight, not a substitute for the in-``unload`` guard.
+        """
+        async with self._lock:
+            cur = self._state.get(model_id)
+            if cur is not None and cur is not ModelState.READY and not force:
+                raise UnloadRefused(model_id, cur)
+
+    async def _refresh_slot_disk_root(self) -> None:
+        """Where session states go for this load: under the KV disk folder when one is set.
+
+        The folder and its cap are runtime settings; a read failure means the HF cache
+        fallback. The cap is the one the block tier uses (``kv_store_nvme_cap_gb``).
+        """
+        root = None
+        cap = None
+        try:
+            from app.db.repos.settings import SettingsRepo
+
+            async with open_db(self.settings.db_path) as db:
+                kv = await SettingsRepo(db).get_many(
+                    ["kv_store_nvme_dir", "kv_store_nvme_cap_gb", "kv_store_nvme_marker"]
+                )
+            marker = str(kv.get("kv_store_nvme_marker") or "").strip().lower() in {
+                "1",
+                "true",
+                "yes",
+                "on",
+            }
+            root = usable_disk_root(str(kv.get("kv_store_nvme_dir") or "").strip(), marker)
+            if root is not None:
+                try:
+                    cap = int(float(kv.get("kv_store_nvme_cap_gb") or DEFAULT_NVME_CAP_GB) * 1e9)
+                except (TypeError, ValueError):
+                    cap = int(DEFAULT_NVME_CAP_GB * 1e9)
+        except Exception:  # noqa: BLE001 -- the tier never fails a load
+            _launch_logger.debug("slot tier: could not read the KV disk settings", exc_info=True)
+        set_disk_root(root, cap)
+
+    async def unload(self, model_id: str, *, force: bool = False) -> None:
+        had_kv: list[bool] = []
+        try:
+            await self._unload(model_id, force=force, had_kv=had_kv)
+        finally:
+            # Saved slot states are only valid for the engine run that wrote them.
+            await asyncio.to_thread(clear_default_slot_dir, model_id)
+            if had_kv and had_kv[0]:
+                await self._release_kv_owner(model_id)
+
+    async def _release_kv_owner(self, model_id: str) -> None:
+        """The engine of a ``kv_store`` row went away: drop its owner from the daemon's
+        namespaces (I3), so a ``ram`` row no longer keeps NVMe off. Best effort."""
+        # Late: app.kv imports the DB repos, which import this package.
+        from app.kv.policy_sync import release_owner
+
+        await release_owner(self._kv_store, model_id)
+
     # ---- load -------------------------------------------------------------
 
     async def load(
@@ -434,7 +986,7 @@ class LmwSupervisor(Supervisor):
         overrides: dict[str, Any] | None = None,
         runner: dict[str, Any] | None = None,
     ) -> None:
-        """``Supervisor.load`` in lmw. ``runner``: the load's ``meta.runner``
+        """Load ``model`` on ``port`` in lmw. ``runner``: the load's ``meta.runner``
         (lmw then runs the load after the spawn; see ``wait_load_outcome``)."""
         plan_model, kv_kwargs, kv_load = await self._prepare_kv(model)
         async with self._lock:
@@ -445,9 +997,9 @@ class LmwSupervisor(Supervisor):
             engine_image = self._check_pins(model)
             await self._ensure_admission()
             label = getattr(model, "served_model_name", None)
-            # Python claimed the GPUs here, before the plan: a GPU taken by
-            # another model is refused with its text first, as before. lmw's
-            # claim inside the load stays the authority.
+            # Before the plan: a GPU taken by another model is refused with its
+            # text first, from lmw's table. lmw's claim inside the load stays the
+            # authority.
             if self._admission_kind == "gpus":
                 await self._gpu_precheck(model)
             claim = await self._claim_body(model, overrides, label)
@@ -460,7 +1012,7 @@ class LmwSupervisor(Supervisor):
                 kv_kwargs=kv_kwargs,
                 engine_image=engine_image,
             )
-            spawn = self._lmw_driver.spawn_body(spec)
+            spawn = self._driver.spawn_body(spec)
             docker = spawn.get("driver") == "docker"
             meta_in: dict[str, Any] = {
                 "overrides": overrides,
@@ -478,9 +1030,6 @@ class LmwSupervisor(Supervisor):
 
             handle = LmwHandle(run_id=run_id, pid=pid)
             self._handles[model.id] = handle
-            # Spawn-time record of the wrapper pid (#278 slice 3), as Supervisor.load.
-            if self._on_wrapper_spawn is not None and handle.pid is not None:
-                self._on_wrapper_spawn(model.id, handle.pid)
             self._ports[model.id] = port
             self._hosts[model.id] = host
             self._overrides[model.id] = overrides
@@ -493,7 +1042,7 @@ class LmwSupervisor(Supervisor):
             self._entry_gen[model.id] = generation
             self._lmw_gen[model.id] = max(generation, self._lmw_gen.get(model.id, 0))
             if self._admission_kind == "gpus":
-                self._lmw_gpus._set(model.id, list(model.gpu_indices))
+                self.gpus._set(model.id, list(model.gpu_indices))
             elif firm is not None:
                 self._unified[model.id] = (label or model.id, firm)
             self._on_exits[model.id] = on_exit
@@ -513,8 +1062,7 @@ class LmwSupervisor(Supervisor):
     def _unified_precheck(
         self, model_id: str, label: str | None, claim: dict[str, Any]
     ) -> int | None:
-        """On unified memory, refuse before the plan with today's texts, as
-        ``UnifiedMemoryAdmission.claim`` did before the build: budget unknown,
+        """On unified memory, refuse before the plan with today's texts: budget unknown,
         size unknown, or over budget next to the running models (this mirror's
         view of lmw's ledger; lmw's claim inside the load stays the authority).
         Returns the load's firm bytes; None when not on unified memory or the
@@ -573,8 +1121,8 @@ class LmwSupervisor(Supervisor):
     async def _claim_body(
         self, model: Any, overrides: dict[str, Any] | None, label: str | None
     ) -> dict[str, Any]:
-        """The load's claim: the GPUs and, on unified memory, the sizes
-        ``UnifiedMemoryAdmission.claim`` measured (lmw decides with them)."""
+        """The load's claim: the GPUs and, on unified memory, the sizes of the
+        weights and the KV cache (lmw decides with them)."""
         claim: dict[str, Any] = {
             "gpu_indices": list(model.gpu_indices),
             "label": label,
@@ -729,7 +1277,7 @@ class LmwSupervisor(Supervisor):
         handle: LmwHandle,
         on_exit: Callable[[int], Awaitable[None]] | None,
     ) -> None:
-        """``_watch_exit`` behind lmw: lmw already freed the port and the GPUs.
+        """The exit watcher: lmw already freed the port and the GPUs.
         ``on_exit`` runs once, and only when the run of ``generation`` exited
         while it was still the registered one (an unload cancels this first)."""
         try:
@@ -766,7 +1314,7 @@ class LmwSupervisor(Supervisor):
         self._state.pop(model_id, None)
         self._entry_gen.pop(model_id, None)
         self._on_exits.pop(model_id, None)
-        self._lmw_gpus._drop(model_id)
+        self.gpus._drop(model_id)
         self._unified.pop(model_id, None)
         return had_kv
 
@@ -774,10 +1322,6 @@ class LmwSupervisor(Supervisor):
         forget = getattr(self._port_pool, "forget", None)
         if port is not None and callable(forget):
             forget(port)
-
-    def _release_port(self, port: int | None) -> None:
-        # lmw returns a registered model's port itself.
-        self._forget_port(port)
 
     # ---- the load runner (MR4b-2) -----------------------------------------
 
@@ -882,8 +1426,13 @@ class LmwSupervisor(Supervisor):
         await self._mark(model_id, ModelState.READY)
 
     def claim(self, model_id: str, holder: str) -> str | None:
-        """``Supervisor.claim`` with the claims in lmw (a short blocking call:
-        its callers are synchronous)."""
+        """Take model_id's per-model claim for ``holder`` (#278 slice 1), in lmw
+        (a short blocking call: its callers are synchronous).
+
+        Returns ``None`` when the claim was granted (free, or already held by
+        ``holder`` — re-claiming is idempotent so a restart may re-enter),
+        or the name of the holder that has it. The caller that loses must
+        back off instead of touching the model."""
         answer = lmw_internal.post_blocking(
             _path(model_id, "claim"), {"holder": holder}, timeout=SHORT_TIMEOUT_S
         )
@@ -895,8 +1444,9 @@ class LmwSupervisor(Supervisor):
         raise lmw_internal.note_failure(f"lmw could not claim {model_id}: {_reason(answer)}")
 
     def release_claim(self, model_id: str, holder: str) -> None:
-        """``Supervisor.release_claim`` with the claims in lmw. Never raises (it
-        runs in ``finally`` blocks and done-callbacks); a failure is logged."""
+        """Release model_id's claim in lmw, but only when ``holder`` still holds
+        it. Never raises (it runs in ``finally`` blocks and done-callbacks); a
+        failure is logged."""
         try:
             answer = lmw_internal.post_blocking(
                 _path(model_id, "release-claim"), {"holder": holder}, timeout=SHORT_TIMEOUT_S
@@ -921,7 +1471,9 @@ class LmwSupervisor(Supervisor):
             if watcher is not None and not watcher.done():
                 watcher.cancel()
                 await asyncio.wait({watcher})
-            # #275 -- the load runner too, as Supervisor._unload.
+            # #275 -- the load runner too: a force-unloaded load's health wait must
+            # not run on against an engine that is gone (get_generation() is the
+            # backstop for the window before this cancellation lands).
             runner = self._load_runners.pop(model_id, None)
             if runner is not None and not runner.done():
                 runner.cancel()
@@ -931,8 +1483,8 @@ class LmwSupervisor(Supervisor):
                 self._state[model_id] = ModelState.UNLOADING
             refused = False
             try:
-                # Nothing in the mirror: nothing for lmw to refuse either (Python's
-                # unload of an unknown model succeeds); lmw still drops a stale claim.
+                # Nothing in the mirror: nothing for lmw to refuse either (an unload
+                # of an unknown model succeeds); lmw still drops a stale claim.
                 try:
                     answer = await lmw_internal.post(
                         _path(model_id, "unload"),
@@ -940,8 +1492,8 @@ class LmwSupervisor(Supervisor):
                         timeout=UNLOAD_TIMEOUT_S,
                     )
                 except lmw_internal.Unavailable as e:
-                    # The outcome is unknown, but the mirror is dropped below as
-                    # Python released in its finally. lmw runs an unload it received
+                    # The outcome is unknown, but the mirror is dropped below (a
+                    # teardown never strands it). lmw runs an unload it received
                     # to the end by itself; if it never received it, the model is
                     # still registered there and not in the mirror, so the next
                     # unload of it sends force=True (``cur is None``) and tears it

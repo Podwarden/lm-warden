@@ -8,7 +8,6 @@ engine version for the in-container engine).
 from __future__ import annotations
 
 import sqlite3
-from datetime import timedelta
 
 import pytest
 
@@ -236,14 +235,14 @@ async def test_usual_separates_by_fingerprint(tmp_data_dir):
 
 
 # ---------------------------------------------------------------------------
-# Wiring: recording never fails the load; usual_total_s reaches the API
+# Wiring: recording never fails the load
 # ---------------------------------------------------------------------------
 
 
 async def test_record_failure_never_fails_the_load(tmp_data_dir):
     """A recording error inside LoadHistoryRepo.record must not propagate.
 
-    Simulates the ``on_loaded`` path in ``start_engine``: even if the DB
+    Simulates the load-history record after a ``ready``: even if the DB
     write fails (here a closed connection), the call must return cleanly
     rather than raising and failing the load.
     """
@@ -263,67 +262,24 @@ async def test_record_failure_never_fails_the_load(tmp_data_dir):
     )
 
 
-async def test_usual_total_reaches_the_api(tmp_data_dir):
-    """``usual_total_s`` stored on the tracker reaches the API snapshot via
-    ``build_snapshot``."""
-    from datetime import UTC, datetime
-
-    from app.runtime.load_progress.snapshot import build_snapshot
-    from app.runtime.load_progress.tracker import LoadTracker
-
-    tracker = LoadTracker(
-        model_id="m1",
-        generation=0,
-        backend="vllm",
-        started_at=100.0,
-        started_wall=datetime(2026, 1, 1, tzinfo=UTC),
-        usual={Step.WEIGHTS: 10.0},
-        usual_total_s=60.0,
-    )
-    snap = build_snapshot(
-        tracker,
-        verdict=None,
-        now=110.0,
-        usual_total_s=tracker.usual_total_s,
-        usual_steps=tracker.usual,
-        now_wall=datetime(2026, 1, 1, 0, 1, tzinfo=UTC),
-    )
-    assert snap["usual_total_s"] == 60.0
-    # ready_eta = now_wall + (usual_total_s - elapsed_s) = 00:01 + (60 - 10) = 00:01:50
-    assert snap["ready_eta"] is not None
-    expected_eta = datetime(2026, 1, 1, 0, 1, tzinfo=UTC) + timedelta(seconds=50.0)
-    assert snap["ready_eta"] == expected_eta
-
-
 # ---------------------------------------------------------------------------
-# Fix round 1: usual times fill in off the load path
+# Fix round 1: usual times are read off the event loop
 # ---------------------------------------------------------------------------
-
-
-def _tracker():
-    from datetime import UTC, datetime
-
-    from app.runtime.load_progress.tracker import LoadTracker
-
-    return LoadTracker(
-        model_id="m1",
-        generation=0,
-        backend="vllm",
-        started_at=0.0,
-        started_wall=datetime(2026, 1, 1, tzinfo=UTC),
-    )
 
 
 async def test_read_usual_runs_off_the_event_loop(tmp_data_dir, monkeypatch):
-    """The history read runs in a worker thread, never on the loop's thread."""
+    """The history read runs in a worker thread, never on the loop's thread.
+    It is read for the load's ``meta.runner`` (lmw's runner shows the usual
+    times); tests/unit/models/test_start_engine_lmw.py covers what is sent."""
     import threading
+    from types import SimpleNamespace
 
     import app.models.routes_api as mod
 
     db_path = tmp_data_dir / "vllm-warden.db"
     async with open_db(db_path) as db:
         await apply_migrations(db)
-        await _seed_model(db)
+        row = await _seed_model(db)
         await LoadHistoryRepo(db).record("m1", "fp1", 60.0, {Step.WEIGHTS: 10.0})
 
     seen: list[threading.Thread] = []
@@ -334,55 +290,19 @@ async def test_read_usual_runs_off_the_event_loop(tmp_data_dir, monkeypatch):
         return real_read(path, model_id, fingerprint)
 
     monkeypatch.setattr(mod, "_read_usual_sync", _spy)
-    tracker = _tracker()
-    await mod._fill_usual(tracker, db_path, "m1", "fp1", lambda: True)
+    settings = SimpleNamespace(
+        db_path=db_path,
+        logs_dir=tmp_data_dir / "logs",
+        load_stall_warn_s=300.0,
+        load_stall_timeout_s=1200.0,
+        load_max_s=7200.0,
+    )
+    runner = await mod._lmw_runner_meta(settings, row, "fp1")  # type: ignore[arg-type]
 
     assert seen, "the read was not called"
     assert seen[0] is not threading.current_thread(), "read ran on the event loop thread"
-    assert tracker.usual_total_s == pytest.approx(60.0)
-
-
-async def test_fill_usual_sets_values_when_history_exists(tmp_data_dir):
-    import app.models.routes_api as mod
-
-    db_path = tmp_data_dir / "vllm-warden.db"
-    async with open_db(db_path) as db:
-        await apply_migrations(db)
-        await _seed_model(db)
-        await LoadHistoryRepo(db).record("m1", "fp1", 60.0, {Step.WEIGHTS: 10.0})
-    tracker = _tracker()
-    await mod._fill_usual(tracker, db_path, "m1", "fp1", lambda: True)
-    assert tracker.usual_total_s == pytest.approx(60.0)
-    assert tracker.usual[Step.WEIGHTS] == pytest.approx(10.0)
-
-
-async def test_fill_usual_drops_values_for_a_superseded_load(tmp_data_dir):
-    import app.models.routes_api as mod
-
-    db_path = tmp_data_dir / "vllm-warden.db"
-    async with open_db(db_path) as db:
-        await apply_migrations(db)
-        await _seed_model(db)
-        await LoadHistoryRepo(db).record("m1", "fp1", 60.0, {Step.WEIGHTS: 10.0})
-    tracker = _tracker()
-    await mod._fill_usual(tracker, db_path, "m1", "fp1", lambda: False)
-    assert tracker.usual_total_s is None
-    assert tracker.usual == {}
-
-
-async def test_failing_read_leaves_usual_none_and_does_not_raise(tmp_data_dir, monkeypatch):
-    import sqlite3
-
-    import app.models.routes_api as mod
-
-    def _boom(*_a, **_k):
-        raise sqlite3.OperationalError("database is locked")
-
-    monkeypatch.setattr(mod, "_read_usual_sync", _boom)
-    tracker = _tracker()
-    await mod._fill_usual(tracker, tmp_data_dir / "vllm-warden.db", "m1", "fp1", lambda: True)
-    assert tracker.usual_total_s is None
-    assert tracker.usual == {}
+    assert runner["usual_total_s"] == pytest.approx(60.0)
+    assert runner["usual_steps"] == {"WEIGHTS": pytest.approx(10.0)}
 
 
 def test_read_usual_on_missing_db_returns_no_usual(tmp_data_dir):

@@ -1227,3 +1227,48 @@ async def test_a_failing_running_workers_probe_means_a_cold_start(env, monkeypat
     await _until(sup.healthy)
     assert _launches(env)[0]["args"]["--engine-workers"] == "2"
     await sup.stop()
+
+
+_FD_DUMP = """
+import json, os, sys
+fds = {}
+for fd in os.listdir("/proc/self/fd"):
+    try:
+        fds[fd] = os.readlink("/proc/self/fd/" + fd)
+    except OSError:
+        pass  # the directory fd listdir itself used, gone by now
+with open(sys.argv[1], "w") as out:
+    json.dump(fds, out)
+"""
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc/self/fd"), reason="needs /proc (Linux)")
+def test_spawn_under_uvloop_leaks_no_pipe_into_the_daemon(env, tmp_path):
+    """The KV daemon inherits stdin and its output channel, nothing else.
+
+    The api runs under uvicorn's uvloop, so this spawn goes through uvloop's
+    subprocess code, not CPython's. uvloop 0.24 (libuv 1.53, posix_spawn on
+    Linux) left the write end of its internal error pipe open in every child:
+    it marks that fd inheritable and only closes it in a fork-child hook that
+    posix_spawn never runs. uvloop 0.23 leaves only duplicates of the child's
+    own stdio above fd 2. requirements.txt pins uvloop for this; this test
+    fails if a bump brings the leak back. (Engines are spawned by lmw, whose
+    fd hygiene the contract test_engine_env_and_session pins.)
+    """
+    uvloop = pytest.importorskip("uvloop")
+
+    dump = tmp_path / "fds.json"
+    sup = _sup(env)
+    loop = uvloop.new_event_loop()
+    try:
+        loop.run_until_complete(sup._run_once([sys.executable, "-c", _FD_DUMP, str(dump)]))
+    finally:
+        loop.close()
+
+    fds = json.loads(dump.read_text())
+    stdin = os.readlink("/proc/self/fd/0")
+    out = fds["1"]
+    assert out.startswith(("pipe:", "socket:")), fds  # uvloop pipes stdout through a socketpair
+    assert fds["0"] == stdin, fds
+    assert fds["2"] == out, fds
+    assert set(fds.values()) <= {stdin, out}, fds

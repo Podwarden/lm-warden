@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 import re
 import time
-from typing import Any
+from typing import Any, NamedTuple
 
 from app.platform_profile import PROFILE, PROFILES
 from app.runtime.backends import Backend
@@ -24,7 +24,9 @@ from app.runtime.backends.module_backend import (
     ModuleBackend,
     ModulePlanRefused,
     ModulesUnavailable,
+    ModuleVersionRefused,
     valid_module_id,
+    valid_module_version,
     validate_settings,
 )
 from app.runtime.backends.vllm import VllmBackend
@@ -95,9 +97,19 @@ class EngineDriverMismatch(ValueError):
 
 _log = logging.getLogger(__name__)
 
-# Engine modules read from lmw (template launch only), by id. Replaced whole by
+# Engine modules read from lmw (template launch only), by id: the version an unpinned model
+# uses (the newest release; for an id with only prereleases, the newest prerelease, which
+# answers capability questions but is never loaded unpinned). Replaced whole by
 # ``refresh_modules`` -- never mutated -- so a reader on another thread sees one listing.
 _MODULES: dict[str, ModuleBackend] = {}
+#: Every installed template version of each module, by id then version: what a model's
+#: ``engine_module_version`` pin may name. Replaced together with ``_MODULES``.
+_MODULE_VERSIONS: dict[str, dict[str, ModuleBackend]] = {}
+#: Ids that have a release (a version that is not a prerelease) an unpinned model can use.
+_RELEASED: frozenset[str] = frozenset()
+# The three are assigned one after another, not as one object: ``refresh_modules`` runs once,
+# in the app's startup (app/main.py), before any request is served. A runtime rescan must
+# swap them as one object first.
 _INVALID_MODULES: list[dict[str, Any]] = []
 #: True when lmw did not answer at startup (after one retry): module rows then say so
 #: instead of "not installed", and writes naming a module are a 503.
@@ -117,6 +129,7 @@ __all__ = [
     "EngineDriverMismatch",
     "EngineSettingsError",
     "ModulePlanRefused",
+    "ModuleVersionRefused",
     "ModulesUnavailable",
 ]
 
@@ -126,8 +139,37 @@ def is_builtin(name: str | None) -> bool:
     return not name or name in _BACKENDS
 
 
-def module_for(name: str | None) -> ModuleBackend | None:
-    return _MODULES.get(name) if name else None
+def module_for(name: str | None, version: str | None = None) -> ModuleBackend | None:
+    """The module ``name`` at ``version`` (``None``: the version an unpinned model uses), or
+    ``None`` when that is not installed."""
+    if not name:
+        return None
+    if version:
+        return _MODULE_VERSIONS.get(name, {}).get(version)
+    return _MODULES.get(name) if name in _RELEASED else None
+
+
+def module_versions(name: str | None) -> list[str]:
+    """The installed versions of module ``name``, newest first (prereleases included)."""
+    by_version = _MODULE_VERSIONS.get(name or "", {})
+    return sorted(by_version, key=_semver_key, reverse=True)
+
+
+def version_refusal(name: str | None, version: str | None) -> str | None:
+    """Why a model on module ``name`` pinned to ``version`` cannot use it, or ``None``.
+
+    A built-in engine takes no module pin (``ModelSpec`` refuses one). A pin must name an
+    installed version; no pin needs a release, because a prerelease (a nightly) is only
+    used when a model names it."""
+    if is_builtin(name) or name not in _MODULE_VERSIONS:
+        return None
+    if version:
+        if version in _MODULE_VERSIONS[name]:
+            return None
+        return f"engine module '{name}' version '{version}' is not installed"
+    if name in _RELEASED:
+        return None
+    return f"engine module '{name}' has no released version; " f"pin one with engine_module_version"
 
 
 def invalid_modules() -> list[dict[str, Any]]:
@@ -155,14 +197,24 @@ def missing_engine_reason(name: str | None) -> str | None:
     return f"engine module '{name}' not installed"
 
 
-def load_refusal(name: str | None, driver_name: str) -> str | None:
-    """Why a model on ``name`` cannot be loaded under ``driver_name``, or ``None``: the
-    engine is missing, or the driver cannot run the module."""
+def load_refusal(name: str | None, driver_name: str, version: str | None = None) -> str | None:
+    """Why a model on ``name`` (pinned to ``version``) cannot be loaded under
+    ``driver_name``, or ``None``: the engine is missing, the pinned version is not installed
+    (or there is no pin and no release), or the driver cannot run that module version."""
     missing = missing_engine_reason(name)
     if missing is not None:
         return missing
-    module = module_for(name)
+    refused = version_refusal(name, version)
+    if refused is not None:
+        return refused
+    module = module_for(name, version)
     return module.driver_refusal(driver_name) if module is not None else None
+
+
+def engine_error(name: str | None, version: str | None = None) -> str | None:
+    """What a model row shows when it cannot be loaded for want of its engine: the module is
+    missing, or its pin cannot be honoured. ``None`` when the engine is there."""
+    return missing_engine_reason(name) or version_refusal(name, version)
 
 
 def _semver_core(version: Any) -> tuple[int, int, int] | None:
@@ -178,14 +230,43 @@ def _semver_core(version: Any) -> tuple[int, int, int] | None:
     return int(m.group(1)), int(m.group(2)), int(m.group(3))
 
 
-def _pick_modules(listing: dict[str, Any]) -> tuple[dict[str, ModuleBackend], list[dict[str, Any]]]:
-    """One backend per id: the newest release (not a prerelease) that launches by template,
-    chosen here by comparing SemVer cores (the listing order is not relied on). An id with only
-    prereleases is not offered: there is no per-model version pin yet. A built-in's id (any of
-    ``BUILTIN_BACKEND_NAMES``, whatever the profile) is never taken by a module, and an id with
-    a bundled release takes only bundled releases. A malformed entry is skipped with a warning and returned as an invalid
-    entry (code ``parse_error``): one bad entry never stops the rest."""
-    best: dict[str, tuple[tuple[int, int, int], ModuleBackend]] = {}
+def _semver_key(version: str) -> tuple[Any, ...]:
+    """A sort key that orders SemVer strings by precedence (a prerelease sorts before its
+    release; numeric prerelease fields compare as numbers). Unparsable strings sort first."""
+    m = re.fullmatch(
+        r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?",
+        version,
+    )
+    if m is None:
+        return (-1,)
+    core = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    if m.group(4) is None:
+        return (*core, 1, ())
+    fields = tuple((0, int(f), "") if f.isdigit() else (1, 0, f) for f in m.group(4).split("."))
+    return (*core, 0, fields)
+
+
+class _Picked(NamedTuple):
+    #: id -> the version an unpinned model uses (see ``_MODULES``).
+    default: dict[str, ModuleBackend]
+    #: id -> version -> backend: every pinnable template version.
+    versions: dict[str, dict[str, ModuleBackend]]
+    #: ids with a release an unpinned model can use.
+    released: frozenset[str]
+    malformed: list[dict[str, Any]]
+
+
+def _pick_modules(listing: dict[str, Any]) -> _Picked:
+    """Every template-launched module version, and per id the one an unpinned model uses: the
+    newest release (not a prerelease), chosen by SemVer precedence (the listing order is not
+    relied on). An id with a bundled module takes only bundled versions when unpinned; a
+    model may still pin any installed version, as lmw allows, unless the bundled module
+    launches by behaviour (then the id is not offered at all). An id with only prereleases is
+    offered, but only to a model that pins a version. A built-in's id (any of
+    ``BUILTIN_BACKEND_NAMES``, whatever the profile) is never taken by a module. A malformed
+    entry is skipped with a warning and returned as an invalid entry (code
+    ``parse_error``): one bad entry never stops the rest."""
+    versions: dict[str, dict[str, ModuleBackend]] = {}
     malformed: list[dict[str, Any]] = []
     # An id with ANY valid bundled module (whatever its launch kind, prerelease or not) uses
     # only its bundled releases: a data module never displaces a bundled one (lmw's own
@@ -199,19 +280,15 @@ def _pick_modules(listing: dict[str, Any]) -> tuple[dict[str, ModuleBackend], li
         if not isinstance(entry, dict):
             continue
         mid = entry.get("id")
+        version = entry.get("version")
         if (
             not isinstance(mid, str)
             or not valid_module_id(mid)
             or mid in BUILTIN_BACKEND_NAMES
             or entry.get("launch") != "template"
-            or entry.get("prerelease")
-            or (mid in bundled_ids and entry.get("source") != "bundled")
+            or not isinstance(version, str)
+            or not valid_module_version(version)
         ):
-            continue
-        core = _semver_core(entry.get("version"))
-        if core is None:
-            continue
-        if mid in best and best[mid][0] >= core:
             continue
         try:
             backend = ModuleBackend(entry)
@@ -226,8 +303,27 @@ def _pick_modules(listing: dict[str, Any]) -> tuple[dict[str, ModuleBackend], li
                 }
             )
             continue
-        best[mid] = (core, backend)
-    return {mid: b for mid, (_, b) in best.items()}, malformed
+        versions.setdefault(mid, {})[version] = backend
+    default: dict[str, ModuleBackend] = {}
+    released: set[str] = set()
+    for mid, by_version in list(versions.items()):
+        # Unpinned: bundled versions only when the id has a bundled module.
+        usable = {
+            v: b for v, b in by_version.items() if mid not in bundled_ids or b.source == "bundled"
+        }
+        if not usable:
+            # The bundled module of this id launches by behaviour (not a template): a data
+            # module never takes its id, pinned or not.
+            del versions[mid]
+            continue
+        releases = [v for v in usable if _semver_core(v) is not None]
+        if releases:
+            released.add(mid)
+            default[mid] = usable[max(releases, key=_semver_key)]
+        else:
+            # Only prereleases: this one answers capability questions; a load needs a pin.
+            default[mid] = usable[max(usable, key=_semver_key)]
+    return _Picked(default, versions, frozenset(released), malformed)
 
 
 def _read_listing() -> dict[str, Any] | None:
@@ -254,7 +350,8 @@ def refresh_modules() -> None:
     answer at once; a failed read is retried once after ``REFRESH_RETRY_S``. If it still
     fails the template modules are left absent (fail closed), the built-ins carry on, and
     ``modules_unavailable()`` says so (module rows read "engine modules unavailable")."""
-    global _MODULES, _INVALID_MODULES, _MODULES_UNAVAILABLE, _MODULES_ALLOW_UNSIGNED
+    global _MODULES, _MODULE_VERSIONS, _RELEASED
+    global _INVALID_MODULES, _MODULES_UNAVAILABLE, _MODULES_ALLOW_UNSIGNED
     from app.system import lmw_internal
 
     if not lmw_internal.enabled():
@@ -263,31 +360,40 @@ def refresh_modules() -> None:
     if body is None:
         time.sleep(REFRESH_RETRY_S)
         body = _read_listing()
-    picked: tuple[dict[str, ModuleBackend], list[dict[str, Any]]] | None = None
+    picked: _Picked | None = None
     if body is not None:
         try:
             picked = _pick_modules(body)
         except Exception as e:  # noqa: BLE001 -- never fatal at startup
             _log.warning("engine modules not read: unusable listing (%r)", e)
     if body is None or picked is None:
-        _MODULES, _INVALID_MODULES = {}, []
+        _MODULES, _MODULE_VERSIONS, _RELEASED, _INVALID_MODULES = {}, {}, frozenset(), []
         _MODULES_UNAVAILABLE, _MODULES_ALLOW_UNSIGNED = True, False
         return
-    modules, malformed = picked
-    _MODULES = modules
-    _INVALID_MODULES = [i for i in body.get("invalid") or [] if isinstance(i, dict)] + malformed
+    _MODULES, _MODULE_VERSIONS, _RELEASED = picked.default, picked.versions, picked.released
+    _INVALID_MODULES = [
+        i for i in body.get("invalid") or [] if isinstance(i, dict)
+    ] + picked.malformed
     _MODULES_UNAVAILABLE = False
     _MODULES_ALLOW_UNSIGNED = body.get("allow_unsigned") is True
 
 
-def validate_engine_settings(backend: str, values: dict[str, Any]) -> dict[str, Any]:
-    """``values`` checked against the module's settings by lmw; returns them with defaults
-    filled. Raises ``EngineSettingsError(errors)`` when refused, ``UnknownBackendError`` when
-    ``backend`` is not an installed template module and ``ModulesUnavailable`` when lmw gives
-    no usable answer."""
-    module = _MODULES.get(backend) if valid_module_id(backend) else None
-    if module is None:
+def validate_engine_settings(
+    backend: str, values: dict[str, Any], version: str | None = None
+) -> dict[str, Any]:
+    """``values`` checked by lmw against the settings of module ``backend`` at ``version``
+    (``None``: the version an unpinned model uses); returns them with defaults filled.
+    Raises ``EngineSettingsError(errors)`` when refused, ``ModuleVersionRefused`` when the pin
+    cannot be honoured (see ``version_refusal``), ``UnknownBackendError`` when ``backend`` is
+    not an installed template module and ``ModulesUnavailable`` when lmw gives no usable
+    answer."""
+    if not valid_module_id(backend) or backend not in _MODULE_VERSIONS:
         raise UnknownBackendError(f"unknown engine {backend!r}")
+    refused = version_refusal(backend, version)
+    if refused is not None:
+        raise ModuleVersionRefused(refused)
+    module = module_for(backend, version)
+    assert module is not None  # version_refusal said it is installed
     return validate_settings(module.module_id, module.version, values)
 
 
@@ -304,7 +410,21 @@ def is_known(name: str | None) -> bool:
     return not name or name in _BACKENDS or name in _MODULES
 
 
-def get(name: str | None) -> Backend:
+def pin_of(model: Any) -> str | None:
+    """A model row's engine module version pin; ``None`` when unpinned (anything but a
+    non-empty string reads as unpinned)."""
+    pin = getattr(model, "engine_module_version", None)
+    return pin if isinstance(pin, str) and pin else None
+
+
+def for_model(model: Any) -> Backend:
+    """``get`` for a model row: its backend at its pinned module version."""
+    pin = pin_of(model)
+    name = getattr(model, "backend", None)
+    return get(name, pin) if pin else get(name)
+
+
+def get(name: str | None, version: str | None = None) -> Backend:
     """Resolve a backend name to its implementation.
 
     ``None`` and ``""`` resolve to :data:`DEFAULT_BACKEND` -- decision D6:
@@ -316,6 +436,11 @@ def get(name: str | None) -> Backend:
     if key in _BACKENDS:
         return _BACKENDS[key]
     if key in _MODULES:
+        # A pinned version when it is installed. Otherwise the default version answers:
+        # callers here ask capability questions (paths, cache facts) and must not fail on
+        # the request path; a load is refused first by ``load_refusal``, which checks the pin.
+        if version and version in _MODULE_VERSIONS.get(key, {}):
+            return _MODULE_VERSIONS[key][version]
         return _MODULES[key]
     raise UnknownBackendError(f"unknown backend {key!r}; this build has {', '.join(available())}")
 

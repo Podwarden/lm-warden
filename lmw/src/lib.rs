@@ -18,6 +18,7 @@ pub mod redirects;
 pub mod run;
 pub mod supervise;
 pub mod sysinfo;
+pub mod tls;
 pub mod webui;
 
 pub use run::run;

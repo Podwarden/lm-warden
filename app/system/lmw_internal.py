@@ -1,10 +1,12 @@
 """The client side of ``lmw``'s internal API (lmw/src/internal.rs).
 
-When this process runs behind ``lmw`` (``VW_BEHIND_LMW=1``), ``lmw`` owns the
-GPU probe and the system facts, and the Python readers in ``gpu.py``,
-``gpu_nvml.py``, ``system_info.py`` and ``apple/memory.py`` ask it here instead
-of probing in-process. Without ``VW_BEHIND_LMW`` (a dev run, the unit suite,
-any Python started without ``lmw``) nothing in this module is used.
+``lmw`` owns the GPU probe and the system facts, and the Python readers in
+``gpu.py``, ``system_info.py`` and ``apple/memory.py`` always ask it here; there
+is no in-process probe. Started without ``lmw`` (a dev run, the unit suite: no
+``LMW_INTERNAL_URL``), every call raises ``Unavailable("LMW_INTERNAL_URL not
+set")`` and each reader degrades as it does when ``lmw``'s internal API is down.
+``enabled()`` (``VW_BEHIND_LMW=1``) is still read by the engine-module registry
+and ``lmw_peer``; the GPU and system readers do not read it.
 
 The GPU and system calls (``call``, ``call_blocking``) are
 ``GET {LMW_INTERNAL_URL}/internal/v1/<path>`` with
@@ -49,8 +51,6 @@ ENV_SECRET = "LMW_INTERNAL_SECRET"
 # Above lmw's worst case for one call: NVML 5 s + live nvidia-smi 5 s + the
 # parallel optional probes 5 s + a second throttle spelling 5 s = 20 s.
 CALL_TIMEOUT_S = 30.0
-# gpu/nvml only: lmw caps NVML at 5 s (as gpu_nvml.PROBE_TIMEOUT_S does).
-NVML_TIMEOUT_S = 6.0
 # An engine call with no timeout (``timeout=None``: a docker spawn, which may pull
 # the image) still gives up on connecting after this long.
 CONNECT_TIMEOUT_S = 10.0
@@ -291,8 +291,8 @@ def call_blocking(
 
 # ---- the engine routes: any method, the raw answer ---------------------------
 #
-# The engine routes (``engines``, ``engines/<run>/wait``, ``.../terminate``,
-# ``engines/sweep-logs``) answer their result as the body itself, with no
+# The engine routes (``engines``, ``engines/<run>/wait``, ``.../terminate``)
+# answer their result as the body itself, with no
 # ``gpu_probe_health`` envelope, and their callers act on the status code
 # (a 404 run, a 409 spawn failure). So these helpers return the status and the
 # decoded JSON and leave the meaning to the caller. A transport failure raises
@@ -422,9 +422,10 @@ def models_snapshot_blocking(*, timeout: float = MODELS_TIMEOUT_S) -> dict[str, 
 
 # ---- load progress (lmw/src/engine/supervisor/api.rs) --------------------------
 #
-# Behind lmw the load runner and its progress registry live in lmw: ``GET
-# load-progress`` answers a list of raw snapshots (the MR4b-1 ``build_snapshot``
-# dict, ``layout`` and ``vitals.gpu_mem_total_mib`` null, plus the load's
+# The load runner and its progress registry live in lmw: ``GET load-progress``
+# answers a list of raw snapshots (lmw/src/engine/load/snapshot.rs, ported from
+# the Python ``build_snapshot`` in MR4b-1; ``layout`` and
+# ``vitals.gpu_mem_total_mib`` null, plus the load's
 # ``generation`` and the tracker's ``dp_size``), ``GET load-progress/<id>`` one,
 # or 404 when the model has no active load. A UI poll and the 503 estimate read
 # them, so the timeout is short: their callers degrade to "no active load".
@@ -602,6 +603,6 @@ async def retain_watch(model_ids: list[str]) -> None:
     raise note_failure(f"watchdog retain: {reason}")
 
 
-# At import: the readers that use this module (gpu, gpu_nvml, system_info,
-# apple.memory) are imported by app.main before anything spawns a child.
+# At import: the readers that use this module (gpu, system_info, apple.memory)
+# are imported by app.main before anything spawns a child.
 take_env()

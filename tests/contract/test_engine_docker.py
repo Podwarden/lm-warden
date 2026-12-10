@@ -1,11 +1,11 @@
-"""Docker engines, on both targets (LMW_CONTRACT_TARGET=python|lmw), against a fake daemon.
+"""Docker engines (LMW_CONTRACT_TARGET=lmw; the module skips on python), against a fake daemon.
 
 A real model load and unload through the HTTP API with ``VW_ENGINE_DRIVER=docker``, against
 the fake Docker daemon (tests/fakes/fake_docker.py) in real-process mode: the container's
 ``vllm`` runs on this host as the fake engine (tests/contract/fake_engine_shim.py), bound to
-127.0.0.1 on the engine's port. Standalone the Python app drives the daemon through
-docker-py; behind lmw, lmw does. What the daemon is asked and what the API shows must be the
-same either way, except the one accepted text change (a daemon error's ``last_error``).
+127.0.0.1 on the engine's port. lmw drives the daemon. What the daemon is asked and what the
+API shows are what the Python driver gave, except the one accepted text change (a daemon
+error's ``last_error``).
 
 The warden dials the engine by its container name; the server runs behind
 ``EngineNameProxy`` (tests/contract/conftest.py), which forwards that name to 127.0.0.1, so
@@ -32,6 +32,7 @@ from tests.contract.conftest import (
     EngineServer,
     contract_target,
     docker_engine_env,
+    needs_lmw,
     start_engine_server,
 )
 from tests.contract.fake_engine_shim import set_knobs, write_shim
@@ -45,6 +46,8 @@ from tests.contract.test_engine_spawn import (
     _wait,
 )
 from tests.fakes.fake_docker import FakeDocker
+
+pytestmark = needs_lmw
 
 #: docker-py's ``parse_bytes("16g")``: the default VLLM_ENGINE_SHM_SIZE.
 SHM_16G = 17179869184
@@ -247,9 +250,8 @@ def test_docker_create_error_reaches_last_error(engines: DockerEngines) -> None:
     engines.start_load(m)
     first = engines.wait_status(m, "failed")["last_error"]
     assert message in first, first
-    if engines.es.server.which == "lmw":
-        # The accepted text change: the status and the daemon's message, no request URL.
-        assert f"docker: 500 {message}" in first, first
+    # The accepted text change: the status and the daemon's message, no request URL.
+    assert f"docker: 500 {message}" in first, first
 
     # The failed spawn released its GPU claim and port: with the daemon fixed, it loads.
     fake.fail = {}
@@ -342,8 +344,6 @@ def test_docker_engines_stopped_when_lmw_stops(
     own_docker_engine_server: Callable[..., DockerEngines],
 ) -> None:
     # lmw's exit stops the engine containers it started (they used to outlive the warden).
-    if contract_target() != "lmw":
-        pytest.skip("lmw target only: standalone the containers outlive the app")
     engines = own_docker_engine_server()
     fake = engines.fake
     lmw = engines.es.server
@@ -370,3 +370,35 @@ def test_docker_engines_stopped_when_lmw_stops(
     assert reqs[remove]["query"] == [["v", "False"], ["link", "False"], ["force", "True"]]
     assert fake.container_id(engines.name(m)) is None
     assert not _alive(pid)
+
+
+def test_docker_load_over_tcp(
+    tmp_path_factory: pytest.TempPathFactory, engine_name_proxy: EngineNameProxy
+) -> None:
+    # The same load against a daemon reached as DOCKER_HOST=tcp://127.0.0.1:<port> (the
+    # contract environment's NO_PROXY keeps it direct); docker-py speaks TCP too, so both
+    # targets must pass.
+    with FakeDocker(real_process=True, tcp=True) as fake:
+        assert fake.base_url.startswith("tcp://127.0.0.1:")
+        env = docker_engine_env(fake, engine_name_proxy)
+        assert env["DOCKER_HOST"] == fake.base_url
+        with start_engine_server(contract_target(), tmp_path_factory, env) as es:
+            engines = DockerEngines(es, fake, engine_name_proxy)
+            try:
+                m, _ = engines.docker_model()
+                name = engines.name(m)
+                engines.load(m)
+                reqs = fake.requests
+                probe = _index(reqs, "GET", f"/containers/{name}/json")
+                create = _index(reqs, "POST", "/containers/create")
+                cid = fake.container_id(name)
+                assert cid is not None
+                start = _index(reqs, "POST", f"/containers/{cid}/start")
+                assert probe < create < start, [(r["method"], r["path"]) for r in reqs]
+                assert engines.row(m)["status"] == "loaded"
+
+                engines.unload(m)
+                engines.wait_status(m, "pulled")
+                assert fake.container_id(name) is None
+            finally:
+                engines.cleanup()

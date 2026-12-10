@@ -17,7 +17,7 @@ BEHAVES, taken from what the engine was actually LAUNCHED as:
     HF cache. So a warden upgrade that moves the default engine, or a floating
     ``main`` that moved, is a new variant too.
 
-``Supervisor.load`` computes it after the launch plan and keeps it per model id
+``LmwSupervisor.load`` computes it after the launch plan and keeps it per model id
 until the engine exits or is unloaded, so editing the row while the engine runs
 does not change attribution; ``start_engine`` records it in ``model_variants``.
 The proxy reads the cached one; only for an engine this supervisor did not
@@ -74,7 +74,7 @@ VARIANT_FIELDS: tuple[str, ...] = (
 #: the ref itself when the cache has no entry for it.
 RUNTIME_FIELDS: tuple[str, ...] = ("engine_image_used", "engine_version", "hf_commit")
 
-#: Load-config overrides (``Supervisor.load(overrides=...)``) win over the row
+#: Load-config overrides (``LmwSupervisor.load(overrides=...)``) win over the row
 #: for these, exactly as the backends' argv builders apply them.
 _OVERRIDABLE = frozenset({"quantization", "max_model_len", "max_num_seqs"})
 
@@ -161,6 +161,13 @@ def descriptor_of(
     rt = runtime or {}
     for field in RUNTIME_FIELDS:
         out[field] = _scalar(rt.get(field))
+    # An engine module's version: the one launched when known, else the row's pin. Only
+    # present when there is one, so the ids of variants on built-in engines (and of module
+    # variants recorded before the pin existed) do not change.
+    pin = getattr(model, "engine_module_version", None)
+    module_version = rt.get("module_version") or (pin if isinstance(pin, str) else None)
+    if isinstance(module_version, str) and module_version:
+        out["module_version"] = module_version
     return out
 
 
@@ -259,14 +266,22 @@ def runtime_facts(
     hf_cache_dir: str | Path | None,
     hf_repo: str | None,
     revision: str | None,
+    module_version: str | None = None,
 ) -> dict[str, Any]:
     """``RUNTIME_FIELDS`` for one launch. ``image`` is the image the driver
-    will run (the pin, or its default), None for the in-container engine."""
-    return {
+    will run (the pin, or its default), None for the in-container engine.
+    ``module_version``: the engine module version launched (pinned or the newest
+    release), for a module backend only; it is then the engine version, and it is
+    recorded as ``module_version`` (a key present only for modules, so built-in
+    variants keep their ids)."""
+    facts: dict[str, Any] = {
         "engine_image_used": image,
-        "engine_version": None if image else baked_engine_version(backend),
+        "engine_version": None if image else (module_version or baked_engine_version(backend)),
         "hf_commit": resolve_hf_commit(hf_cache_dir, hf_repo, revision),
     }
+    if module_version:
+        facts["module_version"] = module_version
+    return facts
 
 
 def running_variant(state: Any, model: Any) -> Variant:

@@ -11,7 +11,7 @@ from app.db.migrations import apply_migrations
 from app.db.repos.models import ModelRepo, ModelRow
 from app.runtime.backends import registry
 from tests.conftest import csrf_header, jwt_login, seed_admin_user
-from tests.unit.runtime.module_fixtures import FakeModules, entry, install
+from tests.unit.runtime.module_fixtures import FakeModules, entry, install, use_listing
 
 
 @pytest.fixture
@@ -30,7 +30,7 @@ def auth(client: TestClient) -> dict[str, str]:
 @pytest.fixture
 def fake(monkeypatch) -> FakeModules:
     f = FakeModules([entry("strata-like", "1.2.0")])
-    monkeypatch.setattr(registry, "_MODULES", registry._pick_modules(f.listing())[0])
+    use_listing(monkeypatch, f)
     monkeypatch.setattr(registry, "_INVALID_MODULES", [])
     install(monkeypatch, f)
     return f
@@ -206,12 +206,12 @@ def test_missing_module_model_lists_with_error_and_load_refused(db_path, auth, c
     assert listed[0]["engine_error"] == "engine module 'strata-like' not installed"
     assert listed[0]["backend"] == "strata-like"
     sup = client.app.state.supervisor
-    sup.gpus.claim("other", [1])  # a real entry, so "untouched" means something
-    assert sup.gpus.all_claims() == {1: "other"}
+    # Refused before the claim in lmw (the route's first lmw call) and any GPU check.
+    monkeypatch.setattr(sup, "claim", lambda *a: pytest.fail("claimed a missing engine"))
     r = client.post("/api/models/m1/load", headers=auth)
     assert r.status_code == 422
     assert "engine module 'strata-like' not installed" in r.text
-    assert sup.gpus.all_claims() == {1: "other"}
+    assert sup.gpus.all_claims() == {}
     assert _rows(db_path)[0].status == "pulled"
 
 
@@ -232,22 +232,24 @@ def test_supervisor_load_refused_before_gpu_claim(monkeypatch):
 async def test_supervisor_load_leaves_the_gpu_ledger_untouched(monkeypatch, tmp_path):
     from types import SimpleNamespace
 
-    from app.runtime.supervisor import Supervisor
+    from app.runtime.lmw_supervisor import LmwSupervisor
 
     monkeypatch.setattr(registry, "_MODULES", {})
-    sup = Supervisor.__new__(Supervisor)
+    sup = LmwSupervisor.__new__(LmwSupervisor)
     sup._lock = asyncio.Lock()
     sup._handles = {}
     sup.settings = SimpleNamespace(engine_driver="local")
-    sup.gpus = SimpleNamespace(
-        claim=lambda *a, **k: pytest.fail("claimed a GPU for a missing engine"),
-        release=lambda *a, **k: pytest.fail("released"),
-    )
 
     async def _prep(model):
         return model, {}, None
 
+    async def _no_claim(*a, **k):
+        pytest.fail("reached the GPU claim for a missing engine")
+
     sup._prepare_kv = _prep  # type: ignore[method-assign]
+    sup._ensure_admission = _no_claim  # type: ignore[method-assign]
+    sup._gpu_precheck = _no_claim  # type: ignore[method-assign]
+    sup._claim_body = _no_claim  # type: ignore[method-assign]
     model = SimpleNamespace(id="m1", backend="strata-like", gpu_indices=[0])
     with pytest.raises(registry.UnknownBackendError, match="not installed"):
         await sup.load(model, port=10000)
@@ -488,7 +490,7 @@ def test_load_of_a_module_the_driver_cannot_run_is_refused_before_the_claim(
     db_path, auth, client, monkeypatch
 ):
     f = FakeModules([entry("strata-like", "1.2.0", form="image")])
-    monkeypatch.setattr(registry, "_MODULES", registry._pick_modules(f.listing())[0])
+    use_listing(monkeypatch, f)
     install(monkeypatch, f)
     _seed(db_path, backend="strata-like")
     sup = client.app.state.supervisor

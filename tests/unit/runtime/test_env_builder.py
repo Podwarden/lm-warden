@@ -199,3 +199,29 @@ def test_no_cache_dir_leaves_the_engine_defaults(model):
     env = build_subprocess_env(model, hf_token="hf_xxx", hf_cache_dir="")
 
     assert "VLLM_CACHE_ROOT" not in env
+
+
+def test_env_builder_turns_off_engine_usage_reporting(model):
+    """The engines must not phone home. Upstream vLLM reports anonymous usage
+    statistics unless VLLM_NO_USAGE_STATS or DO_NOT_TRACK is set, and the
+    Hugging Face hub library sends telemetry unless HF_HUB_DISABLE_TELEMETRY is
+    set. LM Warden promises no analytics, so all three are on by default."""
+    env = build_subprocess_env(model, hf_token="hf_xxx", hf_cache_dir="/hfcache")
+    assert env["VLLM_NO_USAGE_STATS"] == "1"
+    assert env["DO_NOT_TRACK"] == "1"
+    assert env["HF_HUB_DISABLE_TELEMETRY"] == "1"
+
+
+def test_env_builder_passes_hf_hub_offline_to_the_engine(model, monkeypatch):
+    """HF_HUB_OFFLINE=1 on LM Warden must reach the engine too: the engine is
+    started with a Hugging Face repo id and a token, and without the variable
+    it may contact the hub on load even though LM Warden itself is offline."""
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    env = build_subprocess_env(model, hf_token="hf_xxx", hf_cache_dir="/hfcache")
+    assert env["HF_HUB_OFFLINE"] == "1"
+
+
+def test_env_builder_leaves_hf_hub_offline_unset_by_default(model, monkeypatch):
+    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
+    env = build_subprocess_env(model, hf_token="hf_xxx", hf_cache_dir="/hfcache")
+    assert "HF_HUB_OFFLINE" not in env

@@ -12,20 +12,22 @@ from tests.unit.runtime.module_fixtures import FakeModules, entry, install
 @pytest.fixture(autouse=True)
 def _clean_registry(monkeypatch):
     monkeypatch.setattr(registry, "_MODULES", {})
+    monkeypatch.setattr(registry, "_MODULE_VERSIONS", {})
+    monkeypatch.setattr(registry, "_RELEASED", frozenset())
     monkeypatch.setattr(registry, "_INVALID_MODULES", [])
     monkeypatch.setattr(registry, "_MODULES_UNAVAILABLE", False)
     monkeypatch.setattr(registry, "_MODULES_ALLOW_UNSIGNED", False)
     monkeypatch.setattr(registry, "REFRESH_RETRY_S", 0.0)
 
 
-def _behind_lmw(monkeypatch, fake):
+def _lmw_modules(monkeypatch, fake):
     monkeypatch.setenv("VW_BEHIND_LMW", "1")
     install(monkeypatch, fake)
 
 
 def test_template_module_registered_behind_lmw(monkeypatch):
     fake = FakeModules([entry("strata-like")])
-    _behind_lmw(monkeypatch, fake)
+    _lmw_modules(monkeypatch, fake)
     registry.refresh_modules()
     assert "strata-like" in registry.available()
     backend = registry.get("strata-like")
@@ -37,14 +39,14 @@ def test_template_module_registered_behind_lmw(monkeypatch):
 
 def test_behaviour_module_keeps_python_backend(monkeypatch):
     fake = FakeModules([entry("vllm", launch="behaviour:vllm_launch"), entry("strata-like")])
-    _behind_lmw(monkeypatch, fake)
+    _lmw_modules(monkeypatch, fake)
     registry.refresh_modules()
     assert isinstance(registry.get("vllm"), VllmBackend)
 
 
 def test_template_entry_cannot_take_a_builtin_id(monkeypatch):
     fake = FakeModules([entry("vllm")])
-    _behind_lmw(monkeypatch, fake)
+    _lmw_modules(monkeypatch, fake)
     registry.refresh_modules()
     assert isinstance(registry.get("vllm"), VllmBackend)
 
@@ -57,7 +59,7 @@ def test_not_behind_lmw_no_modules(monkeypatch):
     assert fake.requests == []
 
 
-def test_newest_release_wins_and_prerelease_only_id_is_not_offered(monkeypatch):
+def test_newest_release_wins_and_a_prerelease_only_id_needs_a_pin(monkeypatch):
     fake = FakeModules(
         [
             entry("strata-like", "2.0.0-rc.1", prerelease=True),
@@ -66,17 +68,25 @@ def test_newest_release_wins_and_prerelease_only_id_is_not_offered(monkeypatch):
             entry("beta-only", "0.1.0-alpha.1", prerelease=True),
         ]
     )
-    _behind_lmw(monkeypatch, fake)
+    _lmw_modules(monkeypatch, fake)
     registry.refresh_modules()
     assert registry.get("strata-like").version_string() == "1.2.0"
-    assert "beta-only" not in registry.available()
-    assert not registry.is_known("beta-only")
+    assert registry.module_versions("strata-like") == ["2.0.0-rc.1", "1.2.0", "1.0.0"]
+    # A nightly is offered, but only to a model that pins it.
+    assert "beta-only" in registry.available()
+    assert registry.module_for("beta-only") is None
+    assert "no released version" in registry.version_refusal("beta-only", None)
+    assert registry.version_refusal("beta-only", "0.1.0-alpha.1") is None
+    assert registry.module_for("beta-only", "0.1.0-alpha.1").version == "0.1.0-alpha.1"
+    # The prerelease of an id with a release is used only when pinned.
+    assert registry.module_for("strata-like", "2.0.0-rc.1").version == "2.0.0-rc.1"
+    assert "is not installed" in registry.version_refusal("strata-like", "9.9.9")
 
 
 def test_lmw_unreachable_at_startup_fails_closed(monkeypatch):
     fake = FakeModules([entry("strata-like")])
     fake.down = True
-    _behind_lmw(monkeypatch, fake)
+    _lmw_modules(monkeypatch, fake)
     registry.refresh_modules()  # must not raise
     assert "strata-like" not in registry.available()
     assert "vllm" in registry.available() or "mlx" in registry.available()
@@ -84,7 +94,7 @@ def test_lmw_unreachable_at_startup_fails_closed(monkeypatch):
 
 def test_lmw_error_answer_fails_closed(monkeypatch):
     fake = FakeModules([entry("strata-like")])
-    _behind_lmw(monkeypatch, fake)
+    _lmw_modules(monkeypatch, fake)
     import httpx
 
     monkeypatch.setattr(
@@ -97,7 +107,7 @@ def test_lmw_error_answer_fails_closed(monkeypatch):
 def test_invalid_modules_are_kept(monkeypatch):
     bad = {"dir": "/d/x", "id": "x", "code": "parse", "reason": "bad toml"}
     fake = FakeModules([entry("strata-like")], invalid=[bad])
-    _behind_lmw(monkeypatch, fake)
+    _lmw_modules(monkeypatch, fake)
     registry.refresh_modules()
     assert registry.invalid_modules() == [bad]
 
@@ -106,7 +116,7 @@ def test_plan_posts_context_and_reserved_columns(monkeypatch):
     from types import SimpleNamespace
 
     fake = FakeModules([entry("strata-like", "1.2.0")])
-    _behind_lmw(monkeypatch, fake)
+    _lmw_modules(monkeypatch, fake)
     registry.refresh_modules()
     model = SimpleNamespace(
         hf_repo="org/x",
@@ -157,7 +167,7 @@ def test_plan_error_raises_with_the_reason(monkeypatch):
     import httpx
 
     fake = FakeModules([entry("strata-like")])
-    _behind_lmw(monkeypatch, fake)
+    _lmw_modules(monkeypatch, fake)
     registry.refresh_modules()
     monkeypatch.setattr(
         lmw_internal,
@@ -198,7 +208,7 @@ def test_base_env_comes_from_the_builtin_env_helpers(monkeypatch):
     from app.runtime.backends.vllm.env import build_subprocess_env, hf_env
 
     fake = FakeModules([entry("strata-like")])
-    _behind_lmw(monkeypatch, fake)
+    _lmw_modules(monkeypatch, fake)
     registry.refresh_modules()
     monkeypatch.delenv("HOME", raising=False)
     registry.get("strata-like").plan(
@@ -218,7 +228,7 @@ def test_base_env_comes_from_the_builtin_env_helpers(monkeypatch):
 
 def test_every_builtin_name_is_reserved_on_every_profile(monkeypatch):
     fake = FakeModules([entry("vllm"), entry("llamacpp"), entry("mlx"), entry("strata-like")])
-    _behind_lmw(monkeypatch, fake)
+    _lmw_modules(monkeypatch, fake)
     registry.refresh_modules()
     assert set(registry._MODULES) == {"strata-like"}
     assert set(registry.BUILTIN_BACKEND_NAMES) == {"vllm", "llamacpp", "mlx"}
@@ -232,7 +242,7 @@ def test_a_bundled_module_is_not_displaced_by_a_newer_data_version(monkeypatch):
             entry("other", "3.0.0", source="data"),
         ]
     )
-    _behind_lmw(monkeypatch, fake)
+    _lmw_modules(monkeypatch, fake)
     registry.refresh_modules()
     assert registry.get("strata-like").version_string() == "1.0.0"
     assert registry.get("other").version_string() == "3.0.0"
@@ -244,7 +254,7 @@ def test_plan_refusal_names_each_setting(monkeypatch):
     from app.runtime.backends.module_backend import ModulePlanRefused
 
     fake = FakeModules([entry("strata-like")])
-    _behind_lmw(monkeypatch, fake)
+    _lmw_modules(monkeypatch, fake)
     registry.refresh_modules()
     errors = [
         {"name": "slots", "reason": "above maximum 64"},
@@ -272,7 +282,7 @@ def test_plan_lmw_down_is_not_a_refusal(monkeypatch):
     from app.runtime.backends.module_backend import ModulePlanRefused
 
     fake = FakeModules([entry("strata-like")])
-    _behind_lmw(monkeypatch, fake)
+    _lmw_modules(monkeypatch, fake)
     registry.refresh_modules()
     fake.down = True
     with pytest.raises(RuntimeError) as e:
@@ -296,7 +306,7 @@ def _counting(fake, fail_first: int):
 
 def test_refresh_retries_once_then_reports_modules_unavailable(monkeypatch):
     fake = FakeModules([entry("strata-like")])
-    _behind_lmw(monkeypatch, fake)
+    _lmw_modules(monkeypatch, fake)
     calls, transport = _counting(fake, fail_first=5)
     monkeypatch.setattr(lmw_internal, "_transport", transport)
     registry.refresh_modules()
@@ -312,7 +322,7 @@ def test_refresh_retries_once_then_reports_modules_unavailable(monkeypatch):
 
 def test_refresh_retry_that_succeeds_loads_the_modules(monkeypatch):
     fake = FakeModules([entry("strata-like")])
-    _behind_lmw(monkeypatch, fake)
+    _lmw_modules(monkeypatch, fake)
     calls, transport = _counting(fake, fail_first=1)
     monkeypatch.setattr(lmw_internal, "_transport", transport)
     registry.refresh_modules()
@@ -325,7 +335,7 @@ def test_refresh_retry_that_succeeds_loads_the_modules(monkeypatch):
 def test_allow_unsigned_is_read_from_the_listing(monkeypatch):
     fake = FakeModules([entry("strata-like")])
     fake.allow_unsigned = True
-    _behind_lmw(monkeypatch, fake)
+    _lmw_modules(monkeypatch, fake)
     registry.refresh_modules()
     assert registry.modules_allow_unsigned() is True
     fake.allow_unsigned = False
@@ -356,7 +366,7 @@ def test_allow_unsigned_is_read_from_the_listing(monkeypatch):
 )
 def test_load_refusal_names_the_driver(monkeypatch, form, driver, refusal):
     fake = FakeModules([entry("strata-like", form=form)])
-    _behind_lmw(monkeypatch, fake)
+    _lmw_modules(monkeypatch, fake)
     registry.refresh_modules()
     assert registry.load_refusal("strata-like", driver) == refusal
     assert registry.load_refusal("vllm", driver) is None
@@ -367,31 +377,33 @@ async def test_supervisor_refuses_a_driver_mismatch_before_the_claim(monkeypatch
     import asyncio
     from types import SimpleNamespace
 
-    from app.runtime.supervisor import Supervisor
+    from app.runtime.lmw_supervisor import LmwSupervisor
 
     fake = FakeModules([entry("strata-like", form="folder")])
-    _behind_lmw(monkeypatch, fake)
+    _lmw_modules(monkeypatch, fake)
     registry.refresh_modules()
-    sup = Supervisor.__new__(Supervisor)
+    sup = LmwSupervisor.__new__(LmwSupervisor)
     sup._lock = asyncio.Lock()
     sup._handles = {}
     sup.settings = SimpleNamespace(engine_driver="docker")
-    sup.gpus = SimpleNamespace(
-        claim=lambda *a, **k: pytest.fail("claimed a GPU for a launch the driver cannot run"),
-        release=lambda *a, **k: pytest.fail("released"),
-    )
 
     async def _prep(model):
         return model, {}, None
 
+    async def _no_claim(*a, **k):
+        pytest.fail("reached the claim for a launch the driver cannot run")
+
     sup._prepare_kv = _prep  # type: ignore[method-assign]
+    sup._ensure_admission = _no_claim  # type: ignore[method-assign]
+    sup._gpu_precheck = _no_claim  # type: ignore[method-assign]
+    sup._claim_body = _no_claim  # type: ignore[method-assign]
     with pytest.raises(registry.EngineDriverMismatch, match="docker driver cannot run it"):
         await sup.load(_model(), port=10000)
 
 
 def test_validate_engine_settings(monkeypatch):
     fake = FakeModules([entry("strata-like", "1.2.0")])
-    _behind_lmw(monkeypatch, fake)
+    _lmw_modules(monkeypatch, fake)
     registry.refresh_modules()
     assert registry.validate_engine_settings("strata-like", {}) == {"slots": 4}
     assert fake.requests[-1][1] == "modules/strata-like/validate-settings?version=1.2.0"
@@ -422,7 +434,7 @@ def test_newest_release_is_chosen_by_semver_not_listing_order(monkeypatch):
             entry("strata-like", "2.0.0-rc.1", prerelease=True),
         ]
     )
-    _behind_lmw(monkeypatch, fake)
+    _lmw_modules(monkeypatch, fake)
     registry.refresh_modules()
     assert registry.get("strata-like").version_string() == "1.10.0"
 
@@ -431,7 +443,7 @@ def test_malformed_entry_is_skipped_and_reported(monkeypatch):
     bad = entry("broken-one")
     bad["capabilities"] = "not a dict"
     fake = FakeModules([bad, entry("strata-like")])
-    _behind_lmw(monkeypatch, fake)
+    _lmw_modules(monkeypatch, fake)
     registry.refresh_modules()  # must not raise
     assert "broken-one" not in registry.available()
     assert "strata-like" in registry.available()
@@ -451,6 +463,7 @@ def test_a_bundled_module_of_any_kind_holds_its_id(monkeypatch, bundled):
     """lmw resolves an id with any valid bundled module to the bundled one; a data release
     of that id is never offered unpinned."""
     fake = FakeModules([bundled, entry("strata-like", "2.0.0", source="data")])
-    _behind_lmw(monkeypatch, fake)
+    _lmw_modules(monkeypatch, fake)
     registry.refresh_modules()
-    assert "strata-like" not in registry.available()
+    # Unpinned, the data release is never used.
+    assert registry.module_for("strata-like") is None

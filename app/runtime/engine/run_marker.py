@@ -12,7 +12,7 @@ profiling run reported as "GPU ran out of memory", and a run with
 ``max_model_len=32768`` reported verbatim with the previous run's
 "wants 262144 tokens").
 
-The fix is a delimiter, not truncation: every driver writes one sentinel line
+The fix is a delimiter, not truncation: ``lmw`` writes one sentinel line
 into the log when it opens it for a spawn, and the diagnosis reader starts from
 the LAST sentinel. History stays in the file; diagnosis sees only this run.
 
@@ -24,8 +24,6 @@ llama.cpp's log grammar -- both benefit unchanged.
 from __future__ import annotations
 
 import re
-import uuid
-from datetime import UTC, datetime
 
 # The literal an operator greps for when splitting a log by run.
 RUN_SENTINEL_PREFIX = "===== vllm-warden run "
@@ -37,18 +35,6 @@ RUN_SENTINEL_PREFIX = "===== vllm-warden run "
 # reader (which may be running against logs written by an older build) losing
 # the ability to split them.
 _SENTINEL_RE = re.compile(r"=====\s+vllm-warden\s+run\s+\S+\s+started\s+\S+\s+=====\s*$")
-
-
-def format_run_sentinel(run_id: str | None = None, *, now: datetime | None = None) -> str:
-    """Build the sentinel line for one spawn (no trailing newline).
-
-    ``run_id`` defaults to a fresh uuid4 hex; the timestamp is UTC ISO-8601 so
-    the boundary is unambiguous, unlike vLLM's own ``MM-DD HH:MM:SS`` lines
-    which carry no year and no zone.
-    """
-    rid = run_id or uuid.uuid4().hex
-    ts = (now or datetime.now(UTC)).isoformat()
-    return f"{RUN_SENTINEL_PREFIX}{rid} started {ts} ====="
 
 
 def is_run_sentinel(line: str) -> bool:

@@ -376,7 +376,7 @@ def _true(raw: str | None) -> bool:
 
 
 #: After a daemon restart the api asks the new daemon who has registered again for this
-#: long (seconds): an engine that has not by then did not reattach (``Supervisor.kv_tier``).
+#: long (seconds): an engine that has not by then did not reattach (``LmwSupervisor.kv_tier``).
 REATTACH_WINDOW_S = 180.0
 
 #: A daemon commits its whole RAM pool before it answers, so its start timeout grows
@@ -406,7 +406,7 @@ class KvStoreSupervisor:
     (1, 2, ...). A restarted daemon has a new RAM pool file. An engine's connector sees
     that, skips loads and saves meanwhile and attaches to the new pool by itself (back-off,
     no engine restart). The api shows such an engine as ``reattaching``
-    (``Supervisor.kv_tier``) until it registers with the new daemon (``owners()``), and as
+    (``LmwSupervisor.kv_tier``) until it registers with the new daemon (``owners()``), and as
     ``off_until_reload`` when it has not within ``REATTACH_WINDOW_S``.
     ``on_restart`` callbacks hear about every generation after the first; ``on_healthy``
     callbacks hear about every generation, the first included (the api syncs the

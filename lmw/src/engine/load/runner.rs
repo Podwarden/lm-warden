@@ -562,8 +562,8 @@ async fn wait_for_health(
             r = get => match r {
                 Ok((200, _)) => return HealthEnd::Healthy,
                 Err(_) if !said => {
-                    // httpx fails to build the client (every GET fails, as there), or
-                    // the proxy is https (a deviation: httpx would reach it over TLS).
+                    // httpx fails to build the client (every GET fails, as there): a
+                    // malformed proxy setting.
                     if let Some(e) = health::proxy_unusable(&c.deps.env, &c.host, c.port) {
                         said = true;
                         say(format!(

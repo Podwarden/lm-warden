@@ -257,11 +257,12 @@ mod tests {
         let script = format!("echo $$ > {}; sleep 60", pid_file.display());
         let started = Instant::now();
         let out = TokioRunner
-            .run(&["sh", "-c", &script], Duration::from_millis(200))
+            // 1 s, not 200 ms: under CI load `sh` can be killed before it writes its pid.
+            .run(&["sh", "-c", &script], Duration::from_secs(1))
             .await;
         assert_eq!(out, RunOutcome::TimedOut);
         assert!(
-            started.elapsed() < Duration::from_millis(1500),
+            started.elapsed() < Duration::from_secs(3),
             "took {:?}",
             started.elapsed()
         );

@@ -1,6 +1,6 @@
 //! The per-model engine log: the run sentinel and the two rotations, a port of
-//! `app/runtime/engine/run_marker.py` and the file handling of
-//! `app/runtime/engine/local_subprocess.py` (same names, sizes, bytes).
+//! `app/runtime/engine/run_marker.py` and of the file handling of the removed Python
+//! local driver (same names, sizes, bytes).
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};

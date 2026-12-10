@@ -39,7 +39,7 @@ except PackageNotFoundError:
     _VLLM_VERSION = None
 
 
-def _backend_version(name: str) -> str | None:
+def _backend_version(name: str, module_version: str | None = None) -> str | None:
     """The engine version for a backend NAME -- a thin alias for the method.
 
     The backends loop no longer calls this: it asks the backend object directly
@@ -55,7 +55,7 @@ def _backend_version(name: str) -> str | None:
     still reports None instead of raising, so a stress run never crashes.
     """
     try:
-        backend = registry.get(name)
+        backend = registry.get(name, module_version)
     except registry.UnknownBackendError:
         return None
     return backend.version_string()
@@ -134,7 +134,7 @@ def _version_pin_obstacle(
         )
     if not driver_swaps_images:
         # The old wording -- "a version pin would be silently discarded" --
-        # described the pre-#177 bug, not what happens now: Supervisor.load
+        # described the pre-#177 bug, not what happens now: LmwSupervisor.load
         # raises EnginePinUnsupported before claiming a GPU, precisely so a
         # pin can never be discarded silently. Left uncorrected it read as a
         # control confessing it does nothing, which is a fair thing to
@@ -157,7 +157,7 @@ async def get_engine(request: Request, _user: str = Depends(require_jwt)) -> dic
     driver = getattr(request.app.state, "supervisor", None)
     driver = getattr(driver, "_driver", None)
     # Unknown/test stand-in drivers default to capable so we never wrongly
-    # block them — mirrors the defensive read in Supervisor.load.
+    # block them — mirrors the defensive read in LmwSupervisor.load.
     supports = getattr(driver, "supports_engine_image", True)
     return {
         "driver": "docker" if supports else "subprocess",
@@ -312,6 +312,12 @@ async def get_backends(request: Request, _user: str = Depends(require_jwt)) -> d
                 # does not have, so it is hidden (frontend/src/lib/backend-fields.ts
                 # states that rule for the field-level case and now owns this one).
                 "version_pin_reason_code": pin_code,
+                # An engine module's installed versions, newest first, prereleases
+                # included: what a model's engine_module_version may name. Empty for a
+                # built-in engine. ``has_release`` is false when every version is a
+                # prerelease: a model on it must then pin one.
+                "module_versions": registry.module_versions(name),
+                "has_release": registry.is_builtin(name) or registry.module_for(name) is not None,
             }
         )
 

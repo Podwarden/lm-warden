@@ -12,6 +12,11 @@ from __future__ import annotations
 
 import pytest
 
+from tests.unit.runtime.lmw_sup import fake_lmw
+
+_HEALTHY = {"probed": True, "healthy": True, "detail": "HTTP 200", "fails": 0,
+            "due": False, "recovered": False}  # fmt: skip
+
 # --- probe_health: the path is a parameter, defaulting to /health ----------
 
 
@@ -54,41 +59,39 @@ def _probe(*, path: str | None = None):
 
 
 @pytest.mark.asyncio
-async def test_check_once_probes_backend_health_path(wd_probe_env, httpx_mock):
-    """check_once must ask each engine at ITS health_path, not the hardcoded /health.
-
-    The row's backend answers at /v1/ready. Register ONLY that URL: a probe
-    to /health would miss (unmatched request), the row would count as a
-    failure, and the assertion on the failure streak below would catch it.
-    """
-    watchdog, s, app_state, state, budget = wd_probe_env
-    httpx_mock.add_response(url="http://h:9/v1/ready", status_code=200)
-    await watchdog.check_once(s, app_state, state, budget)
-    assert state.get("m1", 0) == 0, "a 200 on the backend's own path must read as healthy"
+async def test_check_once_probes_backend_health_path(wd_probe_env):
+    """check_once must ask lmw to probe each engine at ITS health_path, not the hardcoded
+    /health. The row's backend answers at /v1/ready."""
+    watchdog, s, app_state, fake = wd_probe_env
+    fake.health_watch_answers["m1"] = [_HEALTHY]
+    await watchdog.check_once(s, app_state)
+    assert fake.bodies("models/m1/health-watch") == [
+        {"health_path": "/v1/ready", "failure_threshold": 3}
+    ]
 
 
 @pytest.mark.asyncio
-async def test_check_once_default_backend_unchanged(wd_probe_env, httpx_mock, monkeypatch):
+async def test_check_once_default_backend_unchanged(wd_probe_env, monkeypatch):
     """A row whose backend has health_path='/health' behaves exactly as before."""
-    watchdog, s, app_state, state, budget = wd_probe_env
+    watchdog, s, app_state, fake = wd_probe_env
     # The fixture patches the registry to a /v1/ready backend; restore the real
     # one so the row's vllm backend resolves to its own /health (leg d).
     from app.runtime.backends import registry
 
     monkeypatch.setattr(registry, "get", registry._BACKENDS.get, raising=False)
-    # Register ONLY /health. If check_once probed anything else, the request
-    # would miss and the row would count as a failure.
-    httpx_mock.add_response(url="http://h:9/health", status_code=200)
-    await watchdog.check_once(s, app_state, state, budget)
-    assert state.get("m1", 0) == 0, "health_path=/health is the historical default; no change"
+    fake.health_watch_answers["m1"] = [_HEALTHY]
+    await watchdog.check_once(s, app_state)
+    assert fake.bodies("models/m1/health-watch") == [
+        {"health_path": "/health", "failure_threshold": 3}
+    ]
 
 
 @pytest.mark.asyncio
 async def test_check_once_registry_failure_falls_back_to_slash_health(
-    wd_probe_env, httpx_mock, caplog, monkeypatch
+    wd_probe_env, caplog, monkeypatch
 ):
     """A registry failure degrades to /health with a debug log; it does not crash the pass."""
-    watchdog, s, app_state, state, budget = wd_probe_env
+    watchdog, s, app_state, fake = wd_probe_env
     from app.runtime.backends import registry
 
     def _boom(name):
@@ -96,10 +99,12 @@ async def test_check_once_registry_failure_falls_back_to_slash_health(
 
     # Make the row's registry lookup blow up so check_once must fall back.
     monkeypatch.setattr(registry, "get", _boom)
-    httpx_mock.add_response(url="http://h:9/health", status_code=200)
+    fake.health_watch_answers["m1"] = [_HEALTHY]
     with caplog.at_level("DEBUG"):
-        await watchdog.check_once(s, app_state, state, budget)
-    assert state.get("m1", 0) == 0, "the pass must still complete and read the row healthy"
+        await watchdog.check_once(s, app_state)
+    assert fake.bodies("models/m1/health-watch") == [
+        {"health_path": "/health", "failure_threshold": 3}
+    ], "the pass must still complete and ask for the default path"
     assert any("health path" in r.message for r in caplog.records), "fallback must be logged"
 
 
@@ -130,12 +135,6 @@ def wd_probe_env(tmp_path, monkeypatch):
 
     class FakeSup:
         _handles = {"m1": object()}
-
-        def get_port(self, mid):
-            return 9
-
-        def get_host(self, mid):
-            return "h"
 
         def get_pid(self, mid):
             return 1
@@ -178,7 +177,6 @@ def wd_probe_env(tmp_path, monkeypatch):
         registry, "get", lambda name: _Backend() if name == "vllm" else real_get(name)
     )
 
-    state: dict = {}
-    budget = type("B", (), {"reset": staticmethod(lambda mid: None)})()
+    fake = fake_lmw(monkeypatch)
     app_state = type("S", (), {"supervisor": FakeSup()})()
-    return watchdog, s, app_state, state, budget
+    return watchdog, s, app_state, fake

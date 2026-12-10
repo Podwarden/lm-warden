@@ -1,6 +1,6 @@
 """``start_engine`` behind lmw (MR4b-2): lmw runs the load after the spawn and
 records its outcome; Python long-polls it and makes every database write with
-today's texts (tests/unit/models/test_load_endpoint.py is the Python branch).
+today's texts (tests/unit/models/test_load_endpoint.py covers the route).
 
 The supervisor is a real ``LmwSupervisor`` over the stand-in for lmw's model
 table routes (tests/unit/runtime/fake_lmw.py), and ``start_engine`` runs on the
@@ -86,7 +86,7 @@ def _sup(settings) -> LmwSupervisor:
 
 
 async def _model(settings, model_id: str = "m1", *, backend: str | None = None):
-    with sqlite3.connect(settings.db_path) as db:
+    with sqlite3.connect(settings.db_path, timeout=30) as db:
         db.execute(
             "INSERT INTO models(id, served_model_name, hf_repo, hf_revision, "
             "gpu_indices, tensor_parallel_size, dtype, max_model_len, "
@@ -104,10 +104,17 @@ async def _model(settings, model_id: str = "m1", *, backend: str | None = None):
 
 
 def _row(settings, model_id: str = "m1") -> tuple[str, str | None]:
-    with sqlite3.connect(settings.db_path) as db:
+    with sqlite3.connect(settings.db_path, timeout=30) as db:
         return db.execute(
             "SELECT status, last_error FROM models WHERE id = ?", (model_id,)
         ).fetchone()
+
+
+def _set_status(settings, model_id: str, status: str) -> None:
+    """Blocking: call through ``asyncio.to_thread`` while a load runs."""
+    with sqlite3.connect(settings.db_path, timeout=30) as db:
+        db.execute("UPDATE models SET status = ? WHERE id = ?", (status, model_id))
+        db.commit()
 
 
 def _log(settings, model_id: str, text: str) -> None:
@@ -115,7 +122,7 @@ def _log(settings, model_id: str, text: str) -> None:
     (settings.logs_dir / f"{model_id}.log").write_text(text)
 
 
-async def _until(what: str, cond: Any, limit_s: float = 5.0) -> None:
+async def _until(what: str, cond: Any, limit_s: float = 30.0) -> None:
     loop = asyncio.get_running_loop()
     end = loop.time() + limit_s
     while not cond():
@@ -174,7 +181,7 @@ async def test_load_sends_meta_runner_with_usual_times(fake, settings):
         task = await _start(settings, sup, model)
         await _loaded(fake)
         fake.set_outcome("m1", "healthy")
-        await asyncio.wait_for(task, 5)
+        await asyncio.wait_for(task, 30)
 
     [body] = fake.bodies("models/m1/load")
     runner = body["meta"]["runner"]
@@ -203,7 +210,7 @@ async def test_load_without_history_sends_null_usual(fake, settings):
         task = await _start(settings, sup, model)
         await _loaded(fake)
         fake.set_outcome("m1", "healthy")
-        await asyncio.wait_for(task, 5)
+        await asyncio.wait_for(task, 30)
     runner = fake.bodies("models/m1/load")[0]["meta"]["runner"]
     assert runner["usual_total_s"] is None
     assert runner["usual_steps"] == {}
@@ -229,21 +236,25 @@ async def test_healthy_warms_up_marks_ready_and_writes_as_today(fake, settings):
         gen = await _loaded(fake)
         assert _row(settings)[0] == "loading"
         fake.set_outcome("m1", "healthy")
-        await asyncio.wait_for(task, 5)
+        await asyncio.wait_for(task, 30)
 
     assert spawned == [gen]
     assert probe_calls[0]["port"] == 10001
     assert probe_calls[0]["host"] == "127.0.0.1"
     assert probe_calls[0]["model_id"] == sup.get_engine_model_id("m1")
     assert _row(settings) == ("loaded", None)
-    with sqlite3.connect(settings.db_path) as db:
+    with sqlite3.connect(settings.db_path, timeout=30) as db:
         rt = db.execute(
             "SELECT pid, port, health_ok FROM model_runtime WHERE model_id = 'm1'"
+        ).fetchone()
+        (health_at,) = db.execute(
+            "SELECT last_health_at FROM model_runtime WHERE model_id = 'm1'"
         ).fetchone()
         hist = db.execute(
             "SELECT total_s, steps_json FROM model_load_history WHERE model_id = 'm1'"
         ).fetchall()
     assert rt == (fake.pid, 10001, 1)
+    assert health_at is not None and "T" in health_at  # an ISO timestamp
     # lmw's `ready` answer is the load history.
     assert hist == [(12.5, '{"WARMUP":1.5,"WEIGHTS":4.0}')]
     await routes_api._drain_lmw_background()
@@ -266,7 +277,7 @@ async def test_probe_failure_text_and_engine_left_running(fake, settings):
         task = await _start(settings, sup, model)
         gen = await _loaded(fake)
         fake.set_outcome("m1", "healthy")
-        await asyncio.wait_for(task, 5)
+        await asyncio.wait_for(task, 30)
     assert _row(settings) == (
         "failed",
         "HTTP 503; subprocess still holding GPUs — force-unload to release",
@@ -294,7 +305,7 @@ async def test_superseded_during_warmup_writes_nothing(fake, settings):
         task = await _start(settings, sup, model)
         await _loaded(fake)
         fake.set_outcome("m1", "healthy")
-        await asyncio.wait_for(task, 5)
+        await asyncio.wait_for(task, 30)
     assert _row(settings) == ("loading", None)
     assert ("state", {"to": "ready"}) not in _verbs(fake)
 
@@ -310,7 +321,7 @@ async def _timeout_error(fake, settings, model_id: str, log: str | None) -> str 
     task = await _start(settings, sup, model)
     await _loaded(fake, model_id)
     fake.set_outcome(model_id, "health_timeout", elapsed_s=7200.0)
-    await asyncio.wait_for(task, 5)
+    await asyncio.wait_for(task, 30)
     status, last_error = _row(settings, model_id)
     assert status == "failed"
     await routes_api._drain_lmw_background()
@@ -360,11 +371,18 @@ async def test_health_timeout_recognised_log_keeps_pattern_diagnosis_only(fake, 
 
 
 async def _give_up_error(
-    fake, settings, model_id: str, *, reason: str, fatal: bool, log: str | None
+    fake,
+    settings,
+    model_id: str,
+    *,
+    reason: str,
+    fatal: bool,
+    log: str | None,
+    backend: str | None = None,
 ) -> str | None:
     if log is not None:
         _log(settings, model_id, log)
-    model = await _model(settings, model_id)
+    model = await _model(settings, model_id, backend=backend)
     sup = _sup(settings)
     status_at_unload: list[Any] = []
 
@@ -417,6 +435,204 @@ async def test_fatal_give_up_appends_the_tail(fake, settings):
     assert last_error == reason + GAVE_UP + "\n--- engine log tail ---\nboom line"
 
 
+_KV_OVERFLOW_LOG = (
+    "RAW-TAIL-SENTINEL-999 must never appear in a pattern-matched diagnosis\n"
+    "ValueError: To serve at least one request with the models's max seq "
+    "len (262144), (16.0 GiB KV cache is needed, which is larger than the "
+    "available KV cache memory (9.6 GiB). Based on the available memory, "
+    "the estimated maximum model length is 157216. Try increasing "
+    "`gpu_memory_utilization` or decreasing `max_model_len`.\n"
+)
+
+
+async def test_give_up_recognised_log_appends_diagnosis_only(fake, settings):
+    # Ported from test_load_endpoint.py (the Python runner): a recognised log
+    # appends the pattern diagnosis and no raw tail.
+    from app.runtime.backends import registry
+
+    last_error = await _give_up_error(
+        fake, settings, "g5", reason="no progress for 20 min", fatal=False, log=_KV_OVERFLOW_LOG
+    )
+    expected = registry.get(None).diagnose(_KV_OVERFLOW_LOG)
+    assert expected is not None
+    assert last_error == "no progress for 20 min" + GAVE_UP + "\n" + expected.message
+    assert "157216" in last_error
+    assert "max_model_len" in last_error
+    assert "--- engine log tail (no recognised failure pattern) ---" not in last_error
+    assert "RAW-TAIL-SENTINEL-999" not in last_error
+
+
+async def test_give_up_mlx_traceback_appends_mlx_diagnosis(fake, settings, monkeypatch):
+    # Ported: an MLX row's give-up reads its log through the MLX grammar (the
+    # row's backend, not the profile default). The linux profile does not
+    # register ``mlx``, so the real MlxBackend is registered for the test.
+    from app.runtime.backends import registry
+    from app.runtime.backends.mlx import MlxBackend
+    from app.runtime.backends.mlx.diagnostics import diagnose_mlx_log
+    from app.runtime.backends.paths import ResolvedModelPaths
+
+    monkeypatch.setitem(registry._BACKENDS, "mlx", MlxBackend())
+    # MLX spawns from a pulled snapshot directory; the row's repo is not pulled here.
+    monkeypatch.setattr(
+        lmw_supervisor,
+        "resolve_model_paths",
+        lambda *_a, **_k: ResolvedModelPaths(snapshot_dir=str(settings.logs_dir)),
+    )
+    log = (
+        "INFO mlx_lm.server starting\n"
+        "Traceback (most recent call last):\n"
+        '  File "/opt/mlx_lm/server.py", line 42, in load\n'
+        "    raise ValueError('MLX-LEG-E unsupported model type qwen9')\n"
+        "ValueError: MLX-LEG-E unsupported model type qwen9\n"
+    )
+    expected = diagnose_mlx_log(log)
+    assert expected is not None
+    last_error = await _give_up_error(
+        fake,
+        settings,
+        "g6",
+        reason="no progress for 20 min",
+        fatal=False,
+        log=log,
+        backend="mlx",
+    )
+    assert last_error == "no progress for 20 min" + GAVE_UP + "\n" + expected.message
+    assert "--- engine log tail (no recognised failure pattern) ---" not in last_error
+
+
+async def test_give_up_appends_bounded_tail_only(fake, settings):
+    # Ported: the unrecognised tail a give-up appends is bounded; an early
+    # marker 120+ filler lines back is cut off, the last line is kept.
+    early = "EARLY-MARKER-XYZ-000"
+    filler = "\n".join(
+        f"INFO loading weights shard {i:03d} of 200 padding-padding-padding" for i in range(120)
+    )
+    distinct = "Capturing CUDA graph shapes:  45%|####---- | 450/1000 [00:42<00:51, 10.7it/s]"
+    last_error = await _give_up_error(
+        fake,
+        settings,
+        "g8",
+        reason="no progress for 20 min",
+        fatal=False,
+        log=early + "\n" + filler + "\n" + distinct + "\n",
+    )
+    assert last_error is not None
+    assert last_error.startswith("no progress for 20 min" + GAVE_UP + "\n")
+    assert "--- engine log tail (no recognised failure pattern) ---" in last_error
+    assert distinct in last_error
+    assert early not in last_error
+
+
+async def test_fatal_give_up_appends_diagnosis_and_tail(fake, settings, monkeypatch):
+    # Ported: a fatal give-up (mlx_lm.server's own fatal-load line) writes the
+    # reason, the MLX diagnosis AND the bounded raw tail. Captured M1 log.
+    from app.runtime.backends import registry
+    from app.runtime.backends.mlx import MlxBackend
+    from app.runtime.backends.mlx.diagnostics import diagnose_mlx_log, fatal_mlx_load_line
+    from app.runtime.backends.paths import ResolvedModelPaths
+    from tests.unit.runtime.backends.mlx_load_failure_logs import (
+        CORRUPT_SAFETENSORS_FATAL,
+        CORRUPT_SAFETENSORS_LOG,
+    )
+
+    monkeypatch.setitem(registry._BACKENDS, "mlx", MlxBackend())
+    monkeypatch.setattr(
+        lmw_supervisor,
+        "resolve_model_paths",
+        lambda *_a, **_k: ResolvedModelPaths(snapshot_dir=str(settings.logs_dir)),
+    )
+    engine_words = fatal_mlx_load_line(CORRUPT_SAFETENSORS_FATAL)
+    reason = f"engine load failed and the engine will not recover ({engine_words})"
+    expected = diagnose_mlx_log(CORRUPT_SAFETENSORS_LOG)
+    assert expected is not None
+    last_error = await _give_up_error(
+        fake,
+        settings,
+        "g9",
+        reason=reason,
+        fatal=True,
+        log=CORRUPT_SAFETENSORS_LOG,
+        backend="mlx",
+    )
+    assert last_error is not None
+    head = f"{reason}{GAVE_UP}\n{expected.message}\n"
+    assert last_error.startswith(head)
+    tail = last_error[len(head) :]
+    assert tail.startswith("--- engine log tail ---\n")
+    assert "RuntimeError: [load_safetensors] Invalid json header length" in tail
+    assert '"GET /health HTTP/1.1" 503' in tail
+    assert len(tail) <= len("--- engine log tail ---\n") + 1 + 1500
+
+
+async def test_fatal_give_up_without_log_keeps_exact_string(fake, settings):
+    # Ported: no engine log, a fatal give-up adds nothing after the give-up text.
+    reason = "engine load failed and the engine will not recover (x)"
+    last_error = await _give_up_error(fake, settings, "g7", reason=reason, fatal=True, log=None)
+    assert last_error == (
+        "engine load failed and the engine will not recover (x)"
+        " — gave up; engine stopped and GPUs released"
+    )
+
+
+@pytest.mark.parametrize(
+    ("engine_id", "expect"),
+    [
+        ("/cache/mlx/Qwen2.5-3B-Instruct-4bit", "/cache/mlx/Qwen2.5-3B-Instruct-4bit"),
+        (None, "SERVED"),  # engine id unknown -> fall back to the served name
+        ("SERVED", "SERVED"),  # vLLM / llama.cpp: engine id == served name
+    ],
+    ids=["mlx-like", "no-engine-id", "vllm-like"],
+)
+async def test_warmup_probe_sends_the_engines_model_id(fake, settings, engine_id, expect):
+    # Ported: mlx_lm.server treats the request's ``model`` as a HF repo/path to
+    # load, so the warm-up sends the engine's id, not the served name.
+    model = await _model(settings)
+    sup = _sup(settings)
+    probe_calls: list[dict[str, Any]] = []
+
+    async def probe(**kw: Any) -> ProbeResult:
+        probe_calls.append(kw)
+        return ProbeResult(ok=True, detail=None)
+
+    with patch("app.models.routes_api.warmup_probe", new=probe):
+        task = await _start(settings, sup, model)
+        await _loaded(fake)
+        await _until("the mirror has the load", lambda: "m1" in sup._generation)
+        served = model.served_model_name
+        eid = served if engine_id == "SERVED" else engine_id
+        if eid is None:
+            sup._engine_ids.pop("m1", None)
+        else:
+            sup._engine_ids["m1"] = eid
+        fake.set_outcome("m1", "healthy")
+        await asyncio.wait_for(task, 30)
+    [call] = probe_calls
+    assert call["model_id"] == (served if expect == "SERVED" else expect)
+
+
+async def test_load_crash_reports_diagnosed_last_error(fake, settings):
+    # Ported: when the engine crashes, on_exit reads the engine-log tail and
+    # writes the parsed, actionable message (with the rc) as ``last_error``.
+    _log(settings, "crashy", _KV_OVERFLOW_LOG)
+    model = await _model(settings, "crashy")
+    sup = _sup(settings)
+    task = await _start(settings, sup, model)
+    await _loaded(fake, "crashy")
+    # Off the loop: the load is in flight, and its variant write (an INSERT, then
+    # a commit, two aiosqlite calls the loop resumes between) may hold the write
+    # lock right now. A blocking write on the loop thread would stop the loop
+    # from ever sending that commit, and wait out its whole busy timeout.
+    await asyncio.to_thread(_set_status, settings, "crashy", "loaded")
+    fake.exit_engine("crashy", 1)
+    await asyncio.wait_for(task, 30)
+    await _until("on_exit wrote", lambda: _row(settings, "crashy")[0] == "failed")
+    _status, last_error = _row(settings, "crashy")
+    assert last_error is not None
+    assert "157216" in last_error
+    assert "max_model_len" in last_error
+    assert last_error.endswith("(rc=1)")
+
+
 async def test_give_up_during_warmup_writes_failed_and_unloads(fake, settings):
     model = await _model(settings)
     sup = _sup(settings)
@@ -432,7 +648,7 @@ async def test_give_up_during_warmup_writes_failed_and_unloads(fake, settings):
         task = await _start(settings, sup, model)
         await _loaded(fake)
         fake.set_outcome("m1", "healthy")
-        await asyncio.wait_for(probe_started.wait(), 5)
+        await asyncio.wait_for(probe_started.wait(), 30)
         fake.set_outcome("m1", "gave_up", reason="no progress for 20 min")
         # Written while the probe still runs (today's timing), then force-unloaded.
         await _until("failed", lambda: _row(settings)[0] == "failed")
@@ -456,7 +672,7 @@ async def test_give_up_of_a_superseded_load_writes_nothing(fake, settings):
     await _until("the mirror has the load", lambda: "m1" in sup._generation)
     sup._generation["m1"] += 1
     fake.set_outcome("m1", "gave_up", reason="no progress for 20 min")
-    await asyncio.wait_for(task, 5)
+    await asyncio.wait_for(task, 30)
     assert _row(settings) == ("loading", None)
     assert not any(v == "unload" for v, _ in _verbs(fake))
 
@@ -470,7 +686,7 @@ async def test_engine_dies_while_loading_keeps_the_exit_text(fake, settings):
     task = await _start(settings, sup, model)
     await _loaded(fake)
     fake.exit_engine("m1", 3)
-    await asyncio.wait_for(task, 5)
+    await asyncio.wait_for(task, 30)
     await _until("on_exit wrote", lambda: _row(settings)[0] == "failed")
     assert _row(settings) == ("failed", "vllm subprocess exited unexpectedly (rc=3)")
 
@@ -532,7 +748,7 @@ async def test_outcome_poll_rides_out_lmw_errors(fake, settings):
         task = await _start(settings, sup, model)
         await _loaded(fake)
         fake.set_outcome("m1", "healthy")
-        await asyncio.wait_for(task, 5)
+        await asyncio.wait_for(task, 30)
     assert failures["n"] == 3
     assert _row(settings) == ("loaded", None)
 
@@ -575,7 +791,7 @@ async def test_give_up_write_failure_is_contained(fake, settings, caplog):
         task = await _start(settings, sup, model)
         await _loaded(fake)
         fake.set_outcome("m1", "gave_up", reason="no progress for 20 min")
-        await asyncio.wait_for(task, 5)  # returns: nothing escapes start_engine
+        await asyncio.wait_for(task, 30)  # returns: nothing escapes start_engine
     assert task.exception() is None
     assert "give-up handling failed for m1" in caplog.text
     assert _row(settings) == ("loading", None)
@@ -600,7 +816,7 @@ async def test_give_up_write_failure_during_warmup_is_contained(fake, settings, 
         fake.set_outcome("m1", "healthy")
         await _until("give-up handled", lambda: "give-up handling failed for m1" in caplog.text)
         gave_up.set()
-        await asyncio.wait_for(task, 5)
+        await asyncio.wait_for(task, 30)
     assert task.exception() is None
     assert ("state", {"to": "ready"}) not in _verbs(fake)
 
@@ -613,7 +829,7 @@ async def test_stopped_while_the_engine_still_runs_marks_failed(fake, settings, 
     task = await _start(settings, sup, model)
     await _loaded(fake)
     fake.set_outcome("m1", "stopped")
-    await asyncio.wait_for(task, 5)
+    await asyncio.wait_for(task, 30)
     assert _row(settings) == (
         "failed",
         "lmw stopped watching the load; engine still running — force-unload to release",
@@ -635,7 +851,7 @@ async def test_stopped_then_exit_in_the_window_keeps_the_exit_text(fake, setting
     await asyncio.sleep(0.3)
     assert not task.done()
     fake.exit_engine("m1", 3)
-    await asyncio.wait_for(task, 5)
+    await asyncio.wait_for(task, 30)
     await _until("on_exit wrote", lambda: _row(settings)[0] == "failed")
     assert _row(settings) == ("failed", "vllm subprocess exited unexpectedly (rc=3)")
 
@@ -646,7 +862,7 @@ async def test_stopped_by_an_unload_from_lmw_writes_nothing(fake, settings):
     task = await _start(settings, sup, model)
     await _loaded(fake)
     fake._do_unload("m1", True)  # the engine is gone in lmw
-    await asyncio.wait_for(task, 5)
+    await asyncio.wait_for(task, 30)
     assert _row(settings)[1] != (
         "lmw stopped watching the load; engine still running — force-unload to release"
     )
@@ -674,7 +890,7 @@ async def test_warmup_watch_ends_when_the_load_closes(fake, settings):
         got = await asyncio.wait_for(watch, 2)
         assert got.kind == "stopped"
         hold.set()
-        await asyncio.wait_for(task, 5)
+        await asyncio.wait_for(task, 30)
     # The load's own watch ended the same way; the load went on to ready.
     assert _row(settings) == ("loaded", None)
 

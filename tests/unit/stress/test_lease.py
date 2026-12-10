@@ -1,6 +1,6 @@
 """The stress lease (design §5.5).
 
-A stress run deliberately crashes an engine. The watchdog's RestartBudget
+A stress run deliberately crashes an engine. The watchdog's crash-loop budget
 allows 3 restarts per 3600s and, on exhaustion, leaves the model dead until a
 human intervenes -- so three deliberate crashes would take a production model
 down for good. The lease makes the watchdog stand down for one model while its

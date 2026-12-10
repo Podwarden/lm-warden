@@ -1,10 +1,14 @@
 from pathlib import Path
 
 
-def test_app_state_has_supervisor_and_port_allocator(client):
+def test_app_state_has_supervisor_and_port_allocator(client, monkeypatch):
+    from app.runtime.lmw_supervisor import LmwPortAllocator, LmwSupervisor
+    from tests.unit.runtime.lmw_sup import fake_lmw
+
     app = client.app
-    assert hasattr(app.state, "supervisor")
-    assert hasattr(app.state, "port_allocator")
+    assert type(app.state.supervisor) is LmwSupervisor
+    assert type(app.state.port_allocator) is LmwPortAllocator
+    fake_lmw(monkeypatch)  # the pool is lmw's
     assert app.state.port_allocator.allocate() >= 10000
 
 

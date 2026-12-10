@@ -614,8 +614,8 @@ def model_engines(db: sqlite3.Connection, model_ids: Collection[str]) -> dict[st
     out: dict[str, ModelEngine] = {}
     for mid in set(model_ids):
         r = db.execute(
-            "SELECT backend, data_parallel_size, dp_affinity_enabled, max_num_seqs, extra_args"
-            " FROM models WHERE id = ?",
+            "SELECT backend, data_parallel_size, dp_affinity_enabled, max_num_seqs, extra_args,"
+            " engine_module_version FROM models WHERE id = ?",
             (mid,),
         ).fetchone()
         if r is None:
@@ -628,7 +628,8 @@ def model_engines(db: sqlite3.Connection, model_ids: Collection[str]) -> dict[st
         if not isinstance(extra, list):
             extra = []
         try:
-            cache_known = registry.get(backend).capabilities.cached_tokens_reporting != "none"
+            caps = registry.get(backend, r[5]).capabilities
+            cache_known = caps.cached_tokens_reporting != "none"
         except Exception:  # noqa: BLE001 -- an unknown backend: say unknown
             cache_known = False
         out[mid] = ModelEngine(

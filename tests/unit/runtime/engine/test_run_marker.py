@@ -15,17 +15,20 @@ only run 2.
 
 from __future__ import annotations
 
-import re
 from types import SimpleNamespace
 
 from app.models.routes_api import _read_engine_log_tail
 from app.runtime.backends.vllm.diagnostics import diagnose_engine_log
 from app.runtime.engine.run_marker import (
     RUN_SENTINEL_PREFIX,
-    format_run_sentinel,
     is_run_sentinel,
     tail_since_last_run,
 )
+
+# The sentinel ``lmw`` writes when it opens the log for a spawn, as literal text (its
+# bytes are pinned in lmw/src/engine/log.rs and recognised here by ``is_run_sentinel``).
+_RUN_1_SENTINEL = "===== vllm-warden run " + "1" * 32 + " started 2026-01-01T00:00:00+00:00 ====="
+_RUN_2_SENTINEL = "===== vllm-warden run " + "2" * 32 + " started 2026-01-01T00:00:00+00:00 ====="
 
 # Run 1: the real KV-overflow string from evidence 2 in the issue -- the
 # parser recognises this one and produces a confident "wants 262144 tokens".
@@ -56,23 +59,15 @@ _RUN_1_OOM = (
 
 
 def _two_run_log(run1: str, run2: str) -> str:
-    return f"{format_run_sentinel('run1')}\n" f"{run1}" f"{format_run_sentinel('run2')}\n" f"{run2}"
+    return f"{_RUN_1_SENTINEL}\n{run1}{_RUN_2_SENTINEL}\n{run2}"
 
 
 # --- the sentinel itself -----------------------------------------------------
 
 
-def test_sentinel_is_recognisable_and_carries_id_and_timestamp():
-    line = format_run_sentinel("abc123")
-    assert line.startswith(RUN_SENTINEL_PREFIX)
-    assert "abc123" in line
-    assert is_run_sentinel(line)
-    # An ISO-8601 UTC timestamp, not vLLM's year-less "MM-DD HH:MM:SS".
-    assert re.search(r"started \d{4}-\d{2}-\d{2}T[\d:.]+\+00:00 =====$", line)
-
-
-def test_sentinel_ids_are_unique_per_run():
-    assert format_run_sentinel() != format_run_sentinel()
+def test_the_literal_sentinels_are_recognised():
+    assert is_run_sentinel(_RUN_1_SENTINEL)
+    assert RUN_SENTINEL_PREFIX in _RUN_1_SENTINEL
 
 
 def test_engine_log_lines_are_not_mistaken_for_sentinels():
@@ -116,7 +111,7 @@ def test_current_run_failure_is_still_diagnosed():
 
 def test_max_lines_still_caps_a_chatty_run():
     noisy = "".join(f"line {i}\n" for i in range(1000))
-    tail = tail_since_last_run(f"{format_run_sentinel('r')}\n{noisy}", max_lines=200)
+    tail = tail_since_last_run(f"{_RUN_1_SENTINEL}\n{noisy}", max_lines=200)
     lines = tail.splitlines()
     assert len(lines) == 200
     assert lines[-1] == "line 999"
@@ -125,17 +120,14 @@ def test_max_lines_still_caps_a_chatty_run():
 def test_sentinel_as_final_line_yields_empty_tail():
     """A run that has produced no output yet has nothing to diagnose -- and
     must NOT inherit the previous run's."""
-    log = f"{_RUN_1_OOM}{format_run_sentinel('r2')}\n"
+    log = f"{_RUN_1_OOM}{_RUN_2_SENTINEL}\n"
     assert tail_since_last_run(log, max_lines=200) == ""
 
 
 def test_sentinel_glued_to_an_unterminated_previous_line_still_splits():
     """Defence in depth: if a run's last chunk lacked a trailing newline the
     sentinel could land mid-line. The boundary must still be found."""
-    log = (
-        f"torch.cuda.OutOfMemoryError: CUDA out of memory.{format_run_sentinel('r2')}\n"
-        f"{_RUN_2_HEALTHY}"
-    )
+    log = f"torch.cuda.OutOfMemoryError: CUDA out of memory.{_RUN_2_SENTINEL}\n" f"{_RUN_2_HEALTHY}"
     tail = tail_since_last_run(log, max_lines=200)
     assert "OutOfMemoryError" not in tail
     assert diagnose_engine_log(tail) is None

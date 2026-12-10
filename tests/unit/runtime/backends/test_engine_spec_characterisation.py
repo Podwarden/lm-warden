@@ -1,16 +1,25 @@
 """Prove the LAUNCH SEQUENCE, not just the two builders.
 
-Supervisor.load reads the HF token off disk, calls build_subprocess_env and
+LmwSupervisor.load reads the HF token off disk, calls build_subprocess_env and
 build_vllm_args, resolves the engine-image pin, and assembles an EngineSpec
-that it hands to the driver. This test captures that whole assembly with a fake
-driver, so a refactor that gets both builders right but wires them together
-differently still fails.
+that it hands to the driver. This test captures that whole assembly with a
+recording driver (the stand-in lmw is tests/unit/runtime/fake_lmw.py), so a
+refactor that gets both builders right but wires them together differently
+still fails.
 """
 
 import pytest
 
-from app.runtime.supervisor import Supervisor
 from tests.unit.runtime.backends.corpus import CASES, load_golden
+from tests.unit.runtime.lmw_sup import RecordingDriver, make_supervisor, stop_watchers
+
+
+@pytest.fixture(autouse=True)
+def _default_install_env(monkeypatch):
+    # The golden file records a default install, where HF_HUB_OFFLINE is unset;
+    # tests/conftest.py sets it for every test, and the engine env passes it on.
+    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
+
 
 GOLDEN = load_golden()
 
@@ -21,32 +30,15 @@ GOLDEN = load_golden()
 SPEC_CASES = ["minimal", "tp2", "gguf_quant_tag"]
 
 
-class _CapturingDriver:
-    supports_engine_image = False
-
-    def __init__(self):
-        self.spec = None
-
-    async def spawn(self, spec):
-        self.spec = spec
-        return _DeadHandle()
-
-    async def terminate(self, handle, *, grace_s):
-        return None
-
-    def engine_host(self, model_id):
-        return "127.0.0.1"
+def _capturing_driver(tmp_path):
+    """An lmw subprocess driver that keeps the spec (``.spec``) it was asked to spawn."""
+    return RecordingDriver(log_dir=str(tmp_path), supports_engine_image=False)
 
 
-class _DeadHandle:
-    pid = 4242
-    returncode = None
-
-    async def wait(self):
-        import asyncio
-
-        await asyncio.sleep(3600)
-        return 0
+@pytest.fixture(autouse=True)
+async def _stop_watchers():
+    yield
+    await stop_watchers()
 
 
 class _Settings:
@@ -61,12 +53,12 @@ class _Settings:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("case_name", SPEC_CASES)
-async def test_engine_spec_is_unchanged(tmp_path, case_name):
+async def test_engine_spec_is_unchanged(tmp_path, monkeypatch, case_name):
     case = next(c for c in CASES if c.name == case_name)
     (tmp_path / "hf-token").write_text("hf_tok\n")
 
-    driver = _CapturingDriver()
-    sup = Supervisor(_Settings(tmp_path), driver=driver)
+    driver = _capturing_driver(tmp_path)
+    sup, _fake = make_supervisor(_Settings(tmp_path), monkeypatch, driver=driver)
     await sup.load(case.model, port=case.port, overrides=case.overrides)
 
     spec = driver.spec
@@ -82,7 +74,7 @@ async def test_engine_spec_is_unchanged(tmp_path, case_name):
 
 
 @pytest.mark.asyncio
-async def test_unknown_backend_on_a_row_refuses_the_load(tmp_path):
+async def test_unknown_backend_on_a_row_refuses_the_load(tmp_path, monkeypatch):
     """A row naming a backend this build does not have must fail loudly at
     load, before any GPU is claimed -- not silently launch vLLM."""
     from app.runtime.backends.registry import UnknownBackendError
@@ -94,7 +86,9 @@ async def test_unknown_backend_on_a_row_refuses_the_load(tmp_path):
     # backend and would load. The test needs a name this build genuinely lacks.
     model.backend = "sglang"
 
-    sup = Supervisor(_Settings(tmp_path), driver=_CapturingDriver())
+    sup, _fake = make_supervisor(
+        _Settings(tmp_path), monkeypatch, driver=_capturing_driver(tmp_path)
+    )
     with pytest.raises(UnknownBackendError):
         await sup.load(model, port=10000)
     # the GPU claim was released on the failure path
@@ -102,12 +96,12 @@ async def test_unknown_backend_on_a_row_refuses_the_load(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_spec_backend_comes_from_the_row(tmp_path):
+async def test_spec_backend_comes_from_the_row(tmp_path, monkeypatch):
     from tests.unit.runtime.backends.corpus import StubModel
 
     (tmp_path / "hf-token").write_text("hf_tok\n")
-    driver = _CapturingDriver()
-    sup = Supervisor(_Settings(tmp_path), driver=driver)
+    driver = _capturing_driver(tmp_path)
+    sup, _fake = make_supervisor(_Settings(tmp_path), monkeypatch, driver=driver)
     await sup.load(StubModel(), port=10000)
     assert driver.spec.backend == "vllm"
     await sup.unload("m1", force=True)
@@ -135,7 +129,7 @@ class _CacheSettings(_Settings):
 
 
 @pytest.mark.asyncio
-async def test_llamacpp_row_produces_a_llama_server_spec(tmp_path):
+async def test_llamacpp_row_produces_a_llama_server_spec(tmp_path, monkeypatch):
     """The whole point of the sub-project, at the seam. The supervisor resolves
     the paths once, hands them to plan(), and the driver receives argv whose
     argv[0] is llama-server."""
@@ -148,8 +142,8 @@ async def test_llamacpp_row_produces_a_llama_server_spec(tmp_path):
     model.backend = "llamacpp"
     model.filename = "model-IQ3_XXS.gguf"
 
-    driver = _CapturingDriver()
-    sup = Supervisor(_CacheSettings(tmp_path), driver=driver)
+    driver = _capturing_driver(tmp_path)
+    sup, _fake = make_supervisor(_CacheSettings(tmp_path), monkeypatch, driver=driver)
     await sup.load(model, port=10000)
 
     assert driver.spec.backend == "llamacpp"
@@ -164,7 +158,7 @@ async def test_llamacpp_row_produces_a_llama_server_spec(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_missing_gguf_fails_before_the_gpu_is_claimed(tmp_path):
+async def test_missing_gguf_fails_before_the_gpu_is_claimed(tmp_path, monkeypatch):
     """A mistyped filename must fail inside the try/except that releases the
     claim (supervisor.py), or it permanently reserves a GPU.
 
@@ -184,8 +178,8 @@ async def test_missing_gguf_fails_before_the_gpu_is_claimed(tmp_path):
     model.backend = "llamacpp"
     model.filename = "not-pulled.gguf"
 
-    driver = _CapturingDriver()
-    sup = Supervisor(_CacheSettings(tmp_path), driver=driver)
+    driver = _capturing_driver(tmp_path)
+    sup, _fake = make_supervisor(_CacheSettings(tmp_path), monkeypatch, driver=driver)
     with pytest.raises(ValueError, match="model_path"):
         await sup.load(model, port=10000)
     assert sup.gpus.owner_of(0) is None
@@ -193,7 +187,7 @@ async def test_missing_gguf_fails_before_the_gpu_is_claimed(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_missing_mmproj_fails_before_the_gpu_is_claimed(tmp_path):
+async def test_missing_mmproj_fails_before_the_gpu_is_claimed(tmp_path, monkeypatch):
     """The projector IS llama.cpp-only, so the RESOLVER refuses it -- earlier
     than plan() and with a message naming the directory it searched. Same
     property: inside the try/except, before any spawn."""
@@ -208,8 +202,8 @@ async def test_missing_mmproj_fails_before_the_gpu_is_claimed(tmp_path):
     model.filename = "model-IQ3_XXS.gguf"
     model.mmproj_filename = "mmproj-never-pulled.gguf"
 
-    driver = _CapturingDriver()
-    sup = Supervisor(_CacheSettings(tmp_path), driver=driver)
+    driver = _capturing_driver(tmp_path)
+    sup, _fake = make_supervisor(_CacheSettings(tmp_path), monkeypatch, driver=driver)
     with pytest.raises(ModelFileNotFound, match="mmproj"):
         await sup.load(model, port=10000)
     assert sup.gpus.owner_of(0) is None
@@ -217,14 +211,14 @@ async def test_missing_mmproj_fails_before_the_gpu_is_claimed(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_the_vllm_spec_is_untouched_by_the_resolver(tmp_path):
+async def test_the_vllm_spec_is_untouched_by_the_resolver(tmp_path, monkeypatch):
     """resolve_model_paths runs for EVERY backend so there is one code path.
     A vLLM row has filename=None, so it resolves to nothing and plan() ignores
     the argument entirely -- the golden proves the argv did not move."""
     case = next(c for c in CASES if c.name == "minimal")
     (tmp_path / "hf-token").write_text("hf_tok\n")
-    driver = _CapturingDriver()
-    sup = Supervisor(_CacheSettings(tmp_path), driver=driver)
+    driver = _capturing_driver(tmp_path)
+    sup, _fake = make_supervisor(_CacheSettings(tmp_path), monkeypatch, driver=driver)
     await sup.load(case.model, port=case.port, overrides=case.overrides)
     assert list(driver.spec.argv) == ["vllm", "serve", *GOLDEN["minimal"]["argv"]]
     await sup.unload(case.model.id, force=True)
@@ -262,12 +256,12 @@ async def test_a_vllm_load_never_touches_the_model_cache(tmp_path, monkeypatch):
             "id and must not touch the model cache"
         )
 
-    monkeypatch.setattr("app.runtime.supervisor.resolve_model_paths", _boom)
+    monkeypatch.setattr("app.runtime.lmw_supervisor.resolve_model_paths", _boom)
 
     case = next(c for c in CASES if c.name == "minimal")
     (tmp_path / "hf-token").write_text("hf_tok\n")
-    driver = _CapturingDriver()
-    sup = Supervisor(_Settings(tmp_path), driver=driver)
+    driver = _capturing_driver(tmp_path)
+    sup, _fake = make_supervisor(_Settings(tmp_path), monkeypatch, driver=driver)
     await sup.load(case.model, port=case.port, overrides=case.overrides)
 
     assert list(driver.spec.argv) == ["vllm", "serve", *GOLDEN["minimal"]["argv"]]
@@ -296,8 +290,8 @@ async def test_an_unreadable_cache_root_does_not_break_a_vllm_load(tmp_path, mon
 
     case = next(c for c in CASES if c.name == "minimal")
     (tmp_path / "hf-token").write_text("hf_tok\n")
-    driver = _CapturingDriver()
-    sup = Supervisor(_CacheSettings(tmp_path), driver=driver)
+    driver = _capturing_driver(tmp_path)
+    sup, _fake = make_supervisor(_CacheSettings(tmp_path), monkeypatch, driver=driver)
     await sup.load(case.model, port=case.port, overrides=case.overrides)
 
     assert driver.spec.argv[0] == "vllm"
@@ -319,7 +313,7 @@ async def test_a_llamacpp_load_still_resolves(tmp_path, monkeypatch):
         called["yes"] = True
         return real(model, **kw)
 
-    monkeypatch.setattr("app.runtime.supervisor.resolve_model_paths", _spy)
+    monkeypatch.setattr("app.runtime.lmw_supervisor.resolve_model_paths", _spy)
 
     (tmp_path / "hf-token").write_text("hf_tok\n")
     snap = _make_gguf_snapshot(tmp_path / "cache")
@@ -327,8 +321,8 @@ async def test_a_llamacpp_load_still_resolves(tmp_path, monkeypatch):
     model.backend = "llamacpp"
     model.filename = "model-IQ3_XXS.gguf"
 
-    driver = _CapturingDriver()
-    sup = Supervisor(_CacheSettings(tmp_path), driver=driver)
+    driver = _capturing_driver(tmp_path)
+    sup, _fake = make_supervisor(_CacheSettings(tmp_path), monkeypatch, driver=driver)
     await sup.load(model, port=10000)
 
     assert called.get("yes") is True

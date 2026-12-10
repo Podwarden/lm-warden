@@ -66,7 +66,7 @@ use crate::engine::table::{Caller, EngineTable, SpawnError, WaitOutcome};
 /// `UNLOAD_GRACE_SECONDS`: how long an unload waits after SIGTERM before SIGKILL.
 pub const UNLOAD_GRACE: Duration = Duration::from_secs(30);
 
-/// The host a local engine is reached on (`LocalSubprocessDriver.engine_host`).
+/// The host a local engine is reached on (the Python driver's `engine_host`).
 const LOCAL_HOST: &str = "127.0.0.1";
 
 /// `ModelState`.

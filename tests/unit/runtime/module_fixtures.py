@@ -118,3 +118,14 @@ def install(monkeypatch: Any, fake: FakeModules) -> None:
     monkeypatch.setattr(lmw_internal, "_url", "http://lmw.test")
     monkeypatch.setattr(lmw_internal, "_secret", "s")
     monkeypatch.setattr(lmw_internal, "_transport", httpx.MockTransport(fake.handler))
+
+
+def use_listing(monkeypatch: Any, fake: FakeModules) -> None:
+    """Puts ``fake``'s listing into the registry the way ``refresh_modules`` does, restored
+    after the test."""
+    from app.runtime.backends import registry
+
+    picked = registry._pick_modules(fake.listing())
+    monkeypatch.setattr(registry, "_MODULES", picked.default)
+    monkeypatch.setattr(registry, "_MODULE_VERSIONS", picked.versions)
+    monkeypatch.setattr(registry, "_RELEASED", picked.released)

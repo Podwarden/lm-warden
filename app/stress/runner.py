@@ -1725,20 +1725,17 @@ class WardenEngineControl:
 
     async def wait_for_health(self) -> bool:
         from app.runtime.backends import registry  # noqa: PLC0415
-        from app.runtime.load_progress.policy import StallPolicy  # noqa: PLC0415
         from app.runtime.supervisor import wait_for_health  # noqa: PLC0415
 
         target = self.target()
         if target is None:
             return False
         # 2026-10-18 — use the stall policy's absolute cap (``load_max_s``)
-        # as the timeout, matching the watcher in ``start_engine``.  The
-        # reload itself goes through ``_restart`` → ``start_engine``, which
-        # already runs the stall watcher and reports a give-up as a failed
-        # load; this second ``wait_for_health`` is a quick re-check that
-        # must not give up before the watcher's cap.  ``StallPolicy.max_s``
-        # is the same value ``start_engine`` passes as ``timeout_s``.
-        policy = StallPolicy.from_settings(self._settings)
+        # as the timeout, matching lmw's load runner.  The reload itself goes
+        # through ``_restart`` → ``start_engine``, whose runner in lmw watches
+        # for stalls and reports a give-up as a failed load; this second
+        # ``wait_for_health`` is a quick re-check that must not give up before
+        # the runner's cap (``meta.runner.policy.max_s`` is ``load_max_s``).
         sup = self._app_state.supervisor
         # Poll the backend's own health path, not a hardcoded ``/health``:
         # a backend whose readiness endpoint lives elsewhere (the Metal
@@ -1747,13 +1744,13 @@ class WardenEngineControl:
         # same way and falls back to ``/health`` when the registry cannot
         # answer (app/models/routes_api.py).
         try:
-            health_path = registry.get(self._row.backend).capabilities.health_path
+            health_path = registry.for_model(self._row).capabilities.health_path
         except Exception:  # noqa: BLE001 — registry failure is non-fatal here
             health_path = "/health"
         return await wait_for_health(
             port=target.port,
             host=target.host,
-            timeout_s=policy.max_s,
+            timeout_s=self._settings.load_max_s,
             # A give-up unloads the engine: stop polling its dead port at once
             # instead of running out the cap (a "won't load" answer, not a 2 h wait).
             alive=lambda: sup.is_running(self._row.id),

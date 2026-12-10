@@ -85,21 +85,32 @@ def is_isolated(token: Any) -> bool:
     return getattr(token, "kv_isolation", "sharing") != "sharing"
 
 
-def can_isolate_backend(name: Any) -> bool:
+def can_isolate_backend(name: Any, module_version: Any = None) -> bool:
     """Whether the backend named ``name`` (None: the default) isolates its prefix cache by
-    ``cache_salt`` (vLLM). False on any registry error (an unknown backend): an isolated
-    key is refused there, unlike cache observation's default of True."""
+    ``cache_salt`` (vLLM). For an engine module, ``module_version`` names the version
+    (``None``: the newest release): a module's capabilities are per version, and a version
+    that is not installed answers False. False on any registry error (an unknown backend):
+    an isolated key is refused there, unlike cache observation's default of True."""
     try:
         from app.runtime.backends import registry
 
-        return registry.get(name).capabilities.honours_cache_salt is True
+        if module_version:
+            backend: Any = registry.module_for(name, module_version)
+            if backend is None:
+                return False
+        else:
+            backend = registry.get(name)
+        return backend.capabilities.honours_cache_salt is True
     except Exception:  # noqa: BLE001 -- fail closed
         return False
 
 
 def can_isolate(model: Any) -> bool:
-    """``can_isolate_backend`` of the row's backend: the models lists' answer."""
-    return can_isolate_backend(getattr(model, "backend", None))
+    """``can_isolate_backend`` of the row's backend at its pinned module version: the
+    models lists' answer."""
+    from app.runtime.backends.registry import pin_of
+
+    return can_isolate_backend(getattr(model, "backend", None), pin_of(model))
 
 
 def running_backend(state: Any, model: Any, variant: Any = None) -> str | None:
@@ -116,11 +127,29 @@ def running_backend(state: Any, model: Any, variant: Any = None) -> str | None:
     return name if isinstance(name, str) and name else None
 
 
+def running_module_version(state: Any, model: Any, variant: Any = None) -> str | None:
+    """The engine module version the engine serving ``model`` was launched with (the
+    supervisor's variant; for an engine it did not launch, the row's pin). None for a
+    built-in engine, or when it cannot be told."""
+    try:
+        if variant is None:
+            from app.runtime.variants import running_variant
+
+            variant = running_variant(state, model)
+        version = variant.descriptor.get("module_version")
+    except Exception:  # noqa: BLE001 -- unknown: the newest release answers
+        return None
+    return version if isinstance(version, str) and version else None
+
+
 def can_isolate_running(state: Any, model: Any, variant: Any = None) -> bool:
-    """Whether the RUNNING engine of ``model`` can isolate: decided by the launched backend,
-    so a row edited while the engine runs cannot mislabel it. False when unknown."""
+    """Whether the RUNNING engine of ``model`` can isolate: decided by the launched backend
+    and module version, so a row edited while the engine runs cannot mislabel it. False
+    when unknown."""
     name = running_backend(state, model, variant)
-    return name is not None and can_isolate_backend(name)
+    return name is not None and can_isolate_backend(
+        name, running_module_version(state, model, variant)
+    )
 
 
 def cache_isolation(model: Any) -> CacheIsolation:

@@ -11,6 +11,14 @@ import pytest
 from app.runtime.backends.vllm import VllmBackend
 from tests.unit.runtime.backends.corpus import CASES, load_golden
 
+
+@pytest.fixture(autouse=True)
+def _default_install_env(monkeypatch):
+    # The golden file records a default install, where HF_HUB_OFFLINE is unset;
+    # tests/conftest.py sets it for every test, and the engine env passes it on.
+    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
+
+
 GOLDEN = load_golden()
 BACKEND = VllmBackend()
 

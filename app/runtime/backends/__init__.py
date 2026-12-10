@@ -84,7 +84,7 @@ class BackendCapabilities:
     # cannot stat under /root/.cache/huggingface, while passing locally as root.
     #
     # Gating on THIS rather than on `capabilities.name == "vllm"` is the point.
-    # A name check in Supervisor.load would put per-backend branching back into
+    # A name check in LmwSupervisor.load would put per-backend branching back into
     # the control plane -- the O(n*m) multiplication decision D1 exists to
     # remove -- and every future backend would need a new case there. Declaring
     # the fact keeps the supervisor at one call site with no engine name in it.
@@ -228,7 +228,7 @@ class Backend(Protocol):
         ``driver`` is an ``EngineDriver`` instance, or ``None`` when the caller
         genuinely has none. ``None`` yields False: ADVERTISING fails closed,
         because claiming a pin we cannot honour is the #177 bug. Note this is
-        the OPPOSITE default from ENFORCEMENT in ``Supervisor.load``, which
+        the OPPOSITE default from ENFORCEMENT in ``LmwSupervisor.load``, which
         keeps ``getattr(driver, "supports_engine_image", True)`` so an unknown
         or test stand-in driver is never wrongly BLOCKED from loading.
         Advertising a capability and refusing to act on one are different
@@ -266,7 +266,7 @@ class Backend(Protocol):
         (``app/runtime/backends/paths.py``) or ``None``. It exists BECAUSE
         plan() is pure: llama.cpp needs ``-m /abs/path/to.gguf`` where vLLM
         needs ``--model <repo-id>``, and something has to touch the filesystem
-        to turn one into the other. ``Supervisor.load`` does it once, up front,
+        to turn one into the other. ``LmwSupervisor.load`` does it once, up front,
         inside the try/except that releases the GPU claim -- so a mistyped
         filename is reported as itself rather than as a subprocess that exits
         rc=1 forty seconds later, and cannot leave a card reserved.

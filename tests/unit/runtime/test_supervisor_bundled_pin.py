@@ -1,4 +1,4 @@
-"""Supervisor.load refuses a bundled pin that names no install in this image.
+"""LmwSupervisor.load refuses a bundled pin that names no install in this image.
 
 A bare ``engine_vllm_version`` is a pin on a bundled install. When this
 image does not carry that install, load() must refuse BEFORE any GPU is
@@ -7,11 +7,10 @@ claimed, with a message naming the missing id and the present ones.
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
-
 import pytest
 
-from app.runtime.supervisor import EnginePinUnsupported, Supervisor
+from app.runtime.supervisor import EnginePinUnsupported
+from tests.unit.runtime.lmw_sup import make_supervisor
 
 PRESENT_ID = "0.34.1rc1.dev248-g8c102bebd"
 
@@ -53,9 +52,8 @@ async def test_unknown_bundled_pin_refuses_before_gpu_claim(tmp_path, monkeypatc
     settings.data_dir = str(tmp_path)
     settings.hf_token_path = str(tmp_path / "hf-token")
     (tmp_path / "hf-token").write_text("hf_xxx")
-    sup = Supervisor(settings)
-    claim = MagicMock()
-    sup.gpus.claim = claim
+    settings.hf_cache_dir = str(tmp_path / "hf")
+    sup, fake = make_supervisor(settings, monkeypatch)
 
     m = _M()
     m.engine_vllm_version = "nope-1"
@@ -65,4 +63,5 @@ async def test_unknown_bundled_pin_refuses_before_gpu_claim(tmp_path, monkeypatc
 
     assert "nope-1" in str(exc.value)
     assert PRESENT_ID in str(exc.value)
-    assert claim.not_called()
+    assert fake.requests == []  # nothing reached lmw: no claim, no spawn
+    assert sup.gpus.all_claims() == {}

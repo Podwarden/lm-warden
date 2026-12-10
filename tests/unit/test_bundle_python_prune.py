@@ -28,7 +28,7 @@ exactly:
     image_processing_*,video_processing_*}.py,
     numpy/{_core,linalg,polynomial}/tests/x.py,
     site-packages/app/main.py, site-packages/mlx/core.py,
-    site-packages/mlx_lm/server.py, site-packages/PyObjCTest/__init__.py}
+    site-packages/mlx_lm/server.py}
 """
 
 from __future__ import annotations
@@ -130,7 +130,6 @@ def _fake_root(tmp_path: Path) -> Path:
     _write(sp / "numpy" / "polynomial" / "tests" / "z.py", "numpy poly tests\n")
     _write(sp / "mlx" / "core.py", "mlx\n")
     _write(sp / "mlx_lm" / "server.py", "mlx_lm\n")
-    _write(sp / "PyObjCTest" / "__init__.py", "pyobjc tests\n")
     return root
 
 
@@ -158,7 +157,6 @@ def _py312_paths(root: Path) -> list[Path]:
         root / "lib" / "tcl9",
         root / "lib" / "itcl4.3.8",
         root / "lib" / "thread3.0.6",
-        sp / "PyObjCTest",
         sp / "numpy" / "_core" / "tests",
         sp / "numpy" / "linalg" / "tests",
         sp / "numpy" / "polynomial" / "tests",
@@ -269,7 +267,7 @@ def test_prune_custom_list_applies_only_that_list(tmp_path: Path) -> None:
     assert (d / "tkinter").exists()
     assert (d / "turtle.py").exists()
     sp = _site(root)
-    assert (sp / "PyObjCTest").exists()
+    assert (sp / "numpy" / "_core" / "tests").exists()
     last = [ln for ln in proc.stdout.splitlines() if ln]
     # du counts the block-rounded size of the (empty) idle.py file.
     assert last[-1].startswith("bundle-python.sh: pruned 1 paths ")
@@ -344,7 +342,7 @@ def test_stale_rule_refuses_and_removes_nothing(tmp_path: Path) -> None:
         assert p.exists(), p
     d = _py312(root)
     assert (d / "tkinter").exists()
-    assert (_site(root) / "PyObjCTest").exists()
+    assert (_site(root) / "numpy" / "linalg" / "tests").exists()
 
 
 def test_re_run_over_a_pruned_tree_fails(tmp_path: Path) -> None:
@@ -614,7 +612,6 @@ def test_python_prune_list_covers_the_safe_trim_and_keeps_protected() -> None:
         "path lib/itcl4.3.8",
         "path lib/thread3.0.6",
         "path lib/python3.12/lib-dynload/_tkinter*",
-        "tree lib/python3.12/site-packages PyObjCTest",
         "tree lib/python3.12/site-packages/numpy tests",
         "tree lib/python3.12/site-packages/transformers/models modeling_*",
         "tree lib/python3.12/site-packages/transformers/models modular_*",

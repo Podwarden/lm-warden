@@ -601,7 +601,7 @@ async def _read_engine(state: Any, model: Any, out: Engine) -> None:
     port = sup.get_port(model.id)
     if port is None:
         return
-    backend = registry.get(getattr(model, "backend", None))
+    backend = registry.for_model(model)
     if backend.capabilities.metrics_path is None:
         return
     cache = getattr(state, "stats_live_cache", None)

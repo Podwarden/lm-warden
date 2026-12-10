@@ -172,29 +172,27 @@ def test_downloading_without_total_has_no_percent(served, client):
     assert "download_percent" not in _lmw(r)
 
 
-def _track(client, model_id, *, usual_total_s, elapsed_s):
-    import time
-    from datetime import UTC, datetime
+def _track(monkeypatch, model_id, *, usual_total_s, elapsed_s):
+    """lmw answers ``GET load-progress/<model_id>`` with a snapshot of a load
+    ``elapsed_s`` in whose config usually takes ``usual_total_s`` (None: no
+    history); any other model has no load in flight."""
+    from app.system import lmw_internal
+    from tests.unit.models.test_load_progress_lmw import _raw
 
-    from app.runtime.load_progress.tracker import LoadTracker
+    snap = _raw(model_id, 1, dp_size=1)
+    snap["usual_total_s"] = usual_total_s
+    snap["elapsed_s"] = elapsed_s
 
-    now = time.monotonic()
-    client.app.state.load_progress.start(
-        LoadTracker(
-            model_id=model_id,
-            generation=1,
-            backend="vllm",
-            started_at=now - elapsed_s,
-            started_wall=datetime.now(UTC),
-            usual_total_s=usual_total_s,
-        )
-    )
+    async def load_progress(mid, **_kw):
+        return snap if mid == model_id else None
+
+    monkeypatch.setattr(lmw_internal, "load_progress", load_progress)
 
 
 @pytest.mark.parametrize("route", OPENAI_ROUTES, ids=lambda r: r[0])
-def test_loading_with_eta(served, client, route):
+def test_loading_with_eta(served, client, route, monkeypatch):
     t = _seed(served, [("m1", "big", "loading")])["tok1"]
-    _track(client, "m1", usual_total_s=300.0, elapsed_s=170.0)
+    _track(monkeypatch, "m1", usual_total_s=300.0, elapsed_s=170.0)
     r = _post(client, t, route, "big", True)
     assert r.status_code == 503
     assert "'big' is loading; ready in about 2 min" in r.json()["error"]["message"]
@@ -204,8 +202,9 @@ def test_loading_with_eta(served, client, route):
     assert 100 <= _lmw(r)["eta_s"] <= 135
 
 
-def test_loading_without_history_does_not_invent_an_eta(served, client):
+def test_loading_without_history_does_not_invent_an_eta(served, client, monkeypatch):
     t = _seed(served, [("m1", "big", "loading")])["tok1"]
+    _track(monkeypatch, "m1", usual_total_s=None, elapsed_s=170.0)
     r = _post(client, t, CHAT, "big")
     assert r.status_code == 503
     assert r.json()["error"]["message"].count("ready in about") == 0
@@ -214,9 +213,9 @@ def test_loading_without_history_does_not_invent_an_eta(served, client):
     assert int(r.headers["retry-after"]) > 0
 
 
-def test_loading_past_the_usual_time_says_so_without_eta(served, client):
+def test_loading_past_the_usual_time_says_so_without_eta(served, client, monkeypatch):
     t = _seed(served, [("m1", "big", "loading")])["tok1"]
-    _track(client, "m1", usual_total_s=60.0, elapsed_s=500.0)
+    _track(monkeypatch, "m1", usual_total_s=60.0, elapsed_s=500.0)
     r = _post(client, t, CHAT, "big")
     assert "ready in about" not in r.json()["error"]["message"]
     assert "eta_s" not in _lmw(r)

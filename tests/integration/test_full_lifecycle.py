@@ -151,11 +151,17 @@ async def test_full_lifecycle_chat_then_stats_v2(tmp_path, monkeypatch):
                     pytest.fail("fake_vllm did not become healthy within 10s")
 
             # Stitch into supervisor + DB so /v1/* routes find the running model.
-            from app.runtime.engine.local_subprocess import LocalHandle
+            # The mirror LmwSupervisor's getters read (no lmw here): what a load of
+            # "fake" on GPU 0 that lmw answered would have put in it.
+            from app.runtime.engine.lmw_driver import LmwHandle
+            from app.runtime.supervisor import ModelState
 
-            sup._handles["fake"] = LocalHandle(proc)
+            sup._handles["fake"] = LmwHandle(run_id="fake-run", pid=proc.pid)
             sup._ports["fake"] = port
-            sup.gpus.claim("fake", [0])
+            sup._hosts["fake"] = "127.0.0.1"
+            sup._state["fake"] = ModelState.READY
+            sup._generation["fake"] = sup._entry_gen["fake"] = 1
+            sup.gpus._set("fake", [0])
             now = datetime.now(UTC).isoformat()
             async with open_db(app.state.settings.db_path) as db:
                 await ModelRepo(db).update_status("fake", "loaded")

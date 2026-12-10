@@ -2,15 +2,12 @@
 (``GET /internal/v1/load-progress[/<id>]``, the stand-in in
 tests/unit/runtime/fake_lmw.py); the route adds ``layout`` from the model row
 and ``vitals.gpu_mem_total_mib`` from the GPU probe once per load, and
-serialises through ``LoadProgressOut``, as the Python routes do over the
-in-process registry (tests/unit/models/test_load_progress_api.py).
+serialises through ``LoadProgressOut``.
 """
 
 from __future__ import annotations
 
-import json
-import time
-from datetime import UTC, datetime
+import copy
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -20,10 +17,6 @@ import pytest
 from app.models.schemas import LoadProgressOut
 from app.runtime.engine.lmw_driver import LmwSubprocessDriver
 from app.runtime.lmw_supervisor import LmwSupervisor
-from app.runtime.load_progress.parse import Step
-from app.runtime.load_progress.policy import Verdict
-from app.runtime.load_progress.snapshot import build_snapshot
-from app.runtime.load_progress.tracker import LoadTracker, VitalsSample
 from app.system import lmw_internal
 from tests.conftest import csrf_header, jwt_login, seed_admin_user
 from tests.unit.runtime.fake_lmw import FakeLmw
@@ -48,12 +41,15 @@ class _FakeSnap:
 
 
 class _FakeProbe:
-    def __init__(self, gpus: list[_FakeGpu]) -> None:
+    def __init__(self, gpus: list[_FakeGpu], *, error: bool = False) -> None:
         self._gpus = gpus
+        self._error = error
         self.calls = 0
 
     async def get(self) -> _FakeSnap:
         self.calls += 1
+        if self._error:
+            raise RuntimeError("nvidia-smi exploded")
         return _FakeSnap(self._gpus)
 
 
@@ -95,35 +91,67 @@ def _model(client, tmp_data_dir, probe: _FakeProbe) -> tuple[dict[str, str], str
     return auth, r.json()["id"]
 
 
+def _step(key: str, label: str, **kw: Any) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "key": key,
+        "label": label,
+        "status": "pending",
+        "count": None,
+        "total": None,
+        "detail": None,
+        "duration_s": None,
+        "elapsed_s": None,
+        "usual_s": None,
+    }
+    out.update(kw)
+    return out
+
+
+# What lmw answers for a stalled vLLM load (the MR4b-1 raw snapshot: datetimes
+# as ``isoformat``, ``layout`` and the GPU total null), recorded from the Python
+# ``build_snapshot`` it was ported from: started 10:00:00 at monotonic 100.0,
+# polled at 430.5 (10:05:30), stalled 310 s, usual 600 s (WEIGHTS 120 s), two
+# vitals samples.
+_RAW_SNAPSHOT: dict[str, Any] = {
+    "model_id": "MODEL",
+    "backend": "vllm",
+    "state": "stalled",
+    "current_step": "Start engine",
+    "elapsed_s": 330.5,
+    "stalled_for_s": 310.0,
+    "reason": "no progress for 5 min",
+    "hint": "still capturing",
+    "give_up_at": "2026-12-08T10:20:00+00:00",
+    "ready_eta": "2026-12-08T10:09:59.500000+00:00",
+    "usual_total_s": 600.0,
+    "layout": None,
+    "steps": [
+        _step("START", "Start engine", status="stalled", elapsed_s=330.5),
+        _step("WEIGHTS", "Load weights", usual_s=120.0),
+        _step("COMPILE", "Compile kernels"),
+        _step("KV", "Size KV cache"),
+        _step("TUNE", "Tune kernels"),
+        _step("GRAPHS", "Capture CUDA graphs"),
+        _step("WARMUP", "Warm-up request"),
+    ],
+    "vitals": {
+        "gpu_mem_supported": True,
+        "gpu_mem_total_mib": None,
+        "last_log_age_s": None,
+        "last_log_line": None,
+        "log_quiet_normal": False,
+        "series": [
+            {"t_s": 1.0, "cpu_cores": None, "gpu_mem_mib": 100},
+            {"t_s": 6.0, "cpu_cores": 1.0, "gpu_mem_mib": 900},
+        ],
+    },
+}
+
+
 def _raw(model_id: str, generation: int, *, dp_size: int = 2) -> dict[str, Any]:
-    """What lmw answers: the MR4b-1 raw snapshot (datetimes as ``isoformat``,
-    ``layout`` and the GPU total null) plus the generation and the DP size."""
-    t = LoadTracker(
-        model_id=model_id,
-        generation=generation,
-        backend="vllm",
-        started_at=100.0,
-        started_wall=datetime(2026, 12, 8, 10, 0, tzinfo=UTC),
-        dp_size=dp_size,
-    )
-    t.add_vitals(VitalsSample(at=101.0, cpu_seconds=1.0, gpu_mem_mib=100, read_bytes=10))
-    t.add_vitals(VitalsSample(at=106.0, cpu_seconds=6.0, gpu_mem_mib=900, read_bytes=50))
-    verdict = Verdict(
-        state="stalled",
-        stalled_for_s=310.0,
-        give_up_at_s=1200.0,
-        reason="no progress for 5 min",
-        hint="still capturing",
-    )
-    snap = build_snapshot(
-        t,
-        verdict,
-        now=430.5,
-        usual_total_s=600.0,
-        usual_steps={Step.WEIGHTS: 120.0},
-        now_wall=datetime(2026, 12, 8, 10, 5, 30, tzinfo=UTC),
-    )
-    raw = json.loads(json.dumps(snap, default=lambda d: d.isoformat()))
+    """What lmw answers: the raw snapshot plus the generation and the DP size."""
+    raw = copy.deepcopy(_RAW_SNAPSHOT)
+    raw["model_id"] = model_id
     raw["generation"] = generation
     raw["dp_size"] = dp_size
     return raw
@@ -161,24 +189,28 @@ def test_routes_read_lmw_and_add_layout_and_gpu_total_once(tmp_data_dir, client,
     assert probe.calls == 2
 
 
-def test_the_python_registry_is_not_read_behind_lmw(tmp_data_dir, client, lmw):
-    probe = _FakeProbe([_FakeGpu(i, 24000) for i in range(4)])
+def test_failed_gpu_probe_gives_none_and_is_not_retried(tmp_data_dir, client, lmw):
+    # Ported from test_load_progress_api.py: a failed probe is remembered for
+    # the load, not retried each poll.
+    probe = _FakeProbe([], error=True)
     auth, model_id = _model(client, tmp_data_dir, probe)
-    client.app.state.load_progress.start(
-        LoadTracker(
-            model_id=model_id,
-            generation=0,
-            backend="vllm",
-            started_at=time.monotonic(),
-            started_wall=datetime.now(UTC),
-        )
-    )
-    try:
-        assert client.get("/api/models/load-progress", headers=auth).json() == []
+    lmw.progress[model_id] = _raw(model_id, 1)
+    for _ in range(3):
         r = client.get(f"/api/models/{model_id}/load-progress", headers=auth)
-        assert (r.status_code, r.json()) == (404, {"detail": "no active load"})
-    finally:
-        client.app.state.load_progress.finish(model_id, 0)
+        assert r.status_code == 200, r.text
+        assert r.json()["vitals"]["gpu_mem_total_mib"] is None
+    assert probe.calls == 1, "a failed probe must be remembered, not retried each poll"
+
+
+def test_partial_gpu_probe_gives_none_not_a_short_sum(tmp_data_dir, client, lmw):
+    # Ported from test_load_progress_api.py: the model is on GPUs 0-3, but the
+    # probe only reports GPU 0.
+    probe = _FakeProbe([_FakeGpu(0, 192000)])
+    auth, model_id = _model(client, tmp_data_dir, probe)
+    lmw.progress[model_id] = _raw(model_id, 1)
+    r = client.get(f"/api/models/{model_id}/load-progress", headers=auth)
+    assert r.status_code == 200, r.text
+    assert r.json()["vitals"]["gpu_mem_total_mib"] is None
 
 
 @pytest.mark.parametrize(

@@ -6,9 +6,10 @@
 from Python code. Behaviour-launched modules (vllm, llamacpp, mlx) do not come here: the
 built-in Python backend with the same id stays their backend.
 
-A module is identified by (id, SemVer version). The backend is pinned to ONE version, the
-newest release that is not a prerelease, and every call names that version explicitly so a
-newer install appearing mid-load cannot change what is rendered.
+A module is identified by (id, SemVer version). Each ``ModuleBackend`` is ONE version: the
+registry keeps one per installed version and picks the model's pin (``engine_module_version``)
+or, unpinned, the newest release. Every call names its version explicitly so a newer install
+appearing mid-load cannot change what is rendered.
 """
 
 from __future__ import annotations
@@ -44,6 +45,27 @@ def valid_module_id(value: object) -> bool:
         and MODULE_ID_MIN <= len(value) <= MODULE_ID_MAX
         and MODULE_ID_RE.fullmatch(value) is not None
     )
+
+
+#: A module version, as lmw accepts it: SemVer 2.0 without build metadata, in lower case
+#: only (it becomes part of a mount path, ``<id>-<version>``, at most 64 characters).
+MODULE_VERSION_RE = re.compile(
+    r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9a-z-]+(\.[0-9a-z-]+)*)?"
+)
+MODULE_REF_MAX = 64
+
+
+def valid_module_version(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) <= MODULE_REF_MAX - 1 - MODULE_ID_MIN
+        and MODULE_VERSION_RE.fullmatch(value) is not None
+    )
+
+
+class ModuleVersionRefused(ValueError):
+    """A model's module version pin that cannot be honoured: that version is not installed,
+    or there is no pin and the module has no release (only prereleases)."""
 
 
 class EngineSettingsError(ValueError):

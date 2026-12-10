@@ -1,21 +1,20 @@
-"""Engine driver contract: how the vLLM engine is spawned/observed/killed.
+"""Engine driver contract: how the engine is spawned.
 
-Supervisor owns lifecycle state, locking, GPU ownership and exit-watchers.
-A driver owns only the three engine primitives below. This lets the engine
-run as an in-container subprocess (LocalSubprocessDriver, default) or as a
-sibling container via the host Docker socket (DockerSocketDriver) without
-the Supervisor caring which. Implements #160.
+``lmw`` spawns, watches and stops the engines; ``LmwSupervisor`` keeps the
+app's mirror of them. A driver only says how an engine is spawned: a process
+of ``lmw`` (LmwSubprocessDriver, default) or a sibling container ``lmw`` runs
+over the host Docker socket (LmwDockerDriver). Implements #160.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 
 @dataclass(frozen=True)
 class EngineSpec:
-    """Everything a driver needs to start one engine. Built by Supervisor
+    """Everything a driver needs to start one engine. Built by LmwSupervisor
     from a model row + the backend's LaunchPlan; drivers stay model-agnostic
     AND backend-agnostic."""
 
@@ -51,9 +50,6 @@ class EngineHandle(Protocol):
     def returncode(self) -> int | None:
         """Exit code once exited, else None."""
 
-    async def wait(self) -> int:
-        """Block until the engine exits, return its exit code."""
-
 
 @runtime_checkable
 class EngineDriver(Protocol):
@@ -65,11 +61,8 @@ class EngineDriver(Protocol):
     # stand-in drivers default to capable and are never wrongly blocked.
     supports_engine_image: bool
 
-    async def spawn(self, spec: EngineSpec) -> EngineHandle:
-        """Start the engine described by spec and return its handle."""
-
-    async def terminate(self, handle: EngineHandle, *, grace_s: float) -> None:
-        """Graceful stop (SIGTERM/`docker stop`); SIGKILL after grace_s."""
+    def spawn_body(self, spec: EngineSpec) -> dict[str, Any]:
+        """The ``spawn`` part of ``POST models/<id>/load`` for ``spec``."""
 
     def engine_host(self, model_id: str) -> str:
         """Host the control-plane uses to reach this engine's HTTP API

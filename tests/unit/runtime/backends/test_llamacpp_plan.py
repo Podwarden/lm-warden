@@ -137,7 +137,7 @@ def test_env_matches_golden(case):
 
 
 def test_argv0_is_the_binary():
-    """LaunchPlan.argv includes argv[0]; LocalSubprocessDriver execs it directly
+    """LaunchPlan.argv includes argv[0]; the engine driver execs it directly
     (B Task 7). Nothing downstream prepends a program name any more."""
     assert _plan(CASES[0]).argv[0] == "llama-server"
 

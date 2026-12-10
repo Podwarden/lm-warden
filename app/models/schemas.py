@@ -326,6 +326,11 @@ class ModelSpec(BaseModel):
     # installed template engine module may carry any; the writer has the module check them
     # (lmw) before they are stored. None = the module's defaults.
     engine_settings: dict[str, Any] | None = None
+    # The engine module version this model runs (migration 0075), for example "0.5.0" or a
+    # nightly "0.6.0-nightly.20261207". None = the module's newest release; a prerelease is
+    # used only when pinned here. Only a model on a template engine module may carry one; the
+    # writer refuses a version that is not installed.
+    engine_module_version: str | None = None
 
     # -- free-form engine start-up inputs ------------------------------------
     # ``list[str]`` is the load-bearing part (#262): the settings PATCH used to
@@ -422,7 +427,21 @@ class ModelSpec(BaseModel):
             if self.engine_settings:
                 raise ValueError(f"{name} takes no engine_settings")
             self.engine_settings = None  # {} means none: store NULL
+            if self.engine_module_version is not None:
+                raise ValueError(
+                    f"{name} takes no engine_module_version (a vLLM version is pinned with "
+                    f"engine_vllm_version)"
+                )
             return self
+        if self.engine_module_version is not None:
+            from app.runtime.backends.module_backend import MODULE_REF_MAX, valid_module_version
+
+            version = self.engine_module_version
+            if not valid_module_version(version) or len(f"{name}-{version}") > MODULE_REF_MAX:
+                raise ValueError(
+                    f"invalid engine_module_version {version!r}: a SemVer version in lower "
+                    f"case, without build metadata, such as 0.5.0 or 0.6.0-nightly.20261207"
+                )
         for field_name in ("engine_vllm_version", "engine_channel"):
             if getattr(self, field_name):
                 raise ValueError(f"{field_name} applies to vllm only")
@@ -446,7 +465,9 @@ class ModelSpec(BaseModel):
         """
         n = len(self.gpu_indices)
         dp = self.data_parallel_size
-        if dp > 1 and not registry.get(self.backend).capabilities.supports_data_parallel:
+        # A module's capabilities are per version: ask the pinned one.
+        caps = registry.get(self.backend, self.engine_module_version).capabilities
+        if dp > 1 and not caps.supports_data_parallel:
             raise ValueError("data_parallel_size > 1 requires the vllm backend")
         if self.tensor_parallel_size is None:
             if n % dp != 0:
@@ -777,6 +798,9 @@ class ModelOut(BaseModel):
     engine_vllm_version: str | None
     # The values for the engine module's own settings; null for a built-in engine.
     engine_settings: dict[str, Any] | None
+    # The engine module version this model is pinned to; null = the module's newest release
+    # (and always null for a built-in engine).
+    engine_module_version: str | None
     # Non-null when the model's engine is not installed ("engine module 'x' not installed"):
     # the row stays readable, and a load of it is refused.
     engine_error: str | None
@@ -794,10 +818,9 @@ class ModelList(BaseModel):
 # ---------------------------------------------------------------------------
 #
 # ``GET /api/models/{model_id}/load-progress`` and ``GET /api/models/
-# load-progress`` serialise a live :class:`~app.runtime.load_progress.tracker.
-# LoadTracker` plus its latest :class:`~app.runtime.load_progress.policy.Verdict`
-# through :func:`~app.runtime.load_progress.snapshot.build_snapshot` into the
-# pydantic response models below.  The UI polls these every ~2 s to draw the
+# load-progress`` serialise lmw's load-progress snapshots (its load runner's
+# tracker and stall verdict, lmw/src/engine/load/) into the pydantic response
+# models below.  The UI polls these every ~2 s to draw the
 # step checklist with progress bars and vital signs while a model loads.
 
 

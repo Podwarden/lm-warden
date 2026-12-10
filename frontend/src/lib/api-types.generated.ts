@@ -286,8 +286,7 @@ export interface paths {
          * @description One model's load progress, for the model detail page's loading screen.
          *
          *     404 when no active load exists for ``model_id`` (the load has finished, was
-         *     never started, or was superseded).  The snapshot is built by
-         *     :func:`build_snapshot` and is total — it never raises mid-load.
+         *     never started, or was superseded), and when lmw cannot answer.
          */
         get: operations["get_load_progress_api_models__model_id__load_progress_get"];
         put?: never;
@@ -412,7 +411,7 @@ export interface paths {
          *     against the persisted row exactly as the supervisor would at load time,
          *     so the returned argv includes argv[0] and its subcommand, using a
          *     fixed placeholder port (the real port comes from the supervisor's
-         *     PortAllocator at load time and would jitter on every refresh).
+         *     port pool at load time and would jitter on every refresh).
          *     Includes ``extra_args``, parallelism flag, GGUF quant tag, tokenizer
          *     override, etc. — i.e. every transformation that turns the curated
          *     columns + opaque ``extra_args`` list into a final argv.
@@ -7023,6 +7022,8 @@ export interface components {
             engine_settings?: {
                 [key: string]: unknown;
             } | null;
+            /** Engine Module Version */
+            engine_module_version?: string | null;
             /** Extra Args */
             extra_args?: string[];
             /** Extra Env */
@@ -7178,6 +7179,8 @@ export interface components {
             engine_settings: {
                 [key: string]: unknown;
             } | null;
+            /** Engine Module Version */
+            engine_module_version: string | null;
             /** Engine Error */
             engine_error: string | null;
             /**

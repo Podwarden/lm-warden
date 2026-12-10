@@ -76,7 +76,7 @@ def _snapshot_dir(hf_cache_dir: Path, hf_repo: str) -> Path | None:
 def resolve_model_paths(model, *, hf_cache_dir) -> ResolvedModelPaths:
     """Resolve a model row's pinned files inside the HF cache.
 
-    Called once per load by Supervisor.load and handed to Backend.plan() so that
+    Called once per load by LmwSupervisor.load and handed to Backend.plan() so that
     plan() stays PURE -- the filesystem read happens here, once, where it can be
     reported as a clean error.
     """

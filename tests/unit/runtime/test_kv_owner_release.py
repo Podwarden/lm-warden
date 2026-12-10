@@ -15,9 +15,10 @@ from typing import Any
 import pytest
 
 from app.kv import policy_sync
-from app.runtime.supervisor import Supervisor
+from app.runtime.lmw_supervisor import LmwSupervisor
 from tests.conftest import csrf_header
-from tests.fakes.fake_engine import FakeDriver
+from tests.unit.runtime.fake_lmw import FakeLmw
+from tests.unit.runtime.lmw_sup import make_supervisor, stop_watchers
 from tests.unit.stats.test_forest_routes import _ready_key
 
 SHA = "c" * 40
@@ -72,7 +73,9 @@ class _M:
     extra_env: dict[str, str] = {}
 
 
-async def _loaded(tmp_path, kv: _Kv, kv_store: str = "ram") -> tuple[Supervisor, FakeDriver]:
+async def _loaded(
+    tmp_path, monkeypatch, kv: _Kv, kv_store: str = "ram", on_exit: Any = None
+) -> tuple[LmwSupervisor, FakeLmw]:
     settings = _Settings()
     settings.data_dir = str(tmp_path)
     settings.hf_token_path = str(tmp_path / "hf-token")
@@ -81,12 +84,17 @@ async def _loaded(tmp_path, kv: _Kv, kv_store: str = "ram") -> tuple[Supervisor,
     refs = tmp_path / "hf" / "models--Qwen--Qwen3.5-9B" / "refs"
     refs.mkdir(parents=True, exist_ok=True)
     (refs / "main").write_text(SHA)
-    driver = FakeDriver()
-    sup = Supervisor(settings, driver=driver, kv_store=kv)
+    sup, fake = make_supervisor(settings, monkeypatch, kv_store=kv)
     model = _M()
     model.kv_store = kv_store
-    await sup.load(model, port=10001)
-    return sup, driver
+    await sup.load(model, port=10001, on_exit=on_exit)
+    return sup, fake
+
+
+@pytest.fixture(autouse=True)
+async def _stop_watchers():
+    yield
+    await stop_watchers()
 
 
 async def _until(cond, limit_s: float = 5.0) -> None:
@@ -98,38 +106,34 @@ async def _until(cond, limit_s: float = 5.0) -> None:
 
 
 @pytest.mark.asyncio
-async def test_unload_releases_the_owner(tmp_path):
+async def test_unload_releases_the_owner(tmp_path, monkeypatch):
     client = _Client()
-    sup, _driver = await _loaded(tmp_path, _Kv(client))
+    sup, _fake = await _loaded(tmp_path, monkeypatch, _Kv(client))
     await sup.unload("qwen", force=True)
     assert client.released == ["qwen"]
 
 
 @pytest.mark.asyncio
-async def test_engine_crash_releases_the_owner_before_on_exit(tmp_path):
+async def test_engine_crash_releases_the_owner_before_on_exit(tmp_path, monkeypatch):
     client = _Client()
-    settings_kv = _Kv(client)
-    sup, driver = await _loaded(tmp_path, settings_kv)
     seen: list[list[str]] = []
 
     async def on_exit(rc: int) -> None:
         seen.append(list(client.released))
 
-    # Re-arm the watcher with an on_exit hook, as the load runner does.
-    sup._watchers["qwen"].cancel()
-    sup._watchers["qwen"] = asyncio.create_task(sup._watch_exit("qwen", on_exit))
-    await asyncio.sleep(0)
-    driver.handles["qwen"]._finish(1)
+    # The load runner's on_exit hook, as start_engine passes it.
+    sup, fake = await _loaded(tmp_path, monkeypatch, _Kv(client), on_exit=on_exit)
+    fake.exit_engine("qwen", 1)
     await _until(lambda: bool(seen))
     assert seen == [["qwen"]]  # released before the crash handler may reload it
     assert client.released == ["qwen"]
 
 
 @pytest.mark.asyncio
-async def test_a_reload_releases_then_registers_again(tmp_path):
+async def test_a_reload_releases_then_registers_again(tmp_path, monkeypatch):
     client = _Client()
     kv = _Kv(client)
-    sup, _driver = await _loaded(tmp_path, kv)
+    sup, _fake = await _loaded(tmp_path, monkeypatch, kv)
     await sup.unload("qwen", force=True)
     model = _M()
     model.kv_store = "ram"
@@ -140,21 +144,21 @@ async def test_a_reload_releases_then_registers_again(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_a_model_without_a_tier_releases_nothing(tmp_path):
+async def test_a_model_without_a_tier_releases_nothing(tmp_path, monkeypatch):
     client = _Client()
-    sup, _driver = await _loaded(tmp_path, _Kv(client), kv_store="off")
+    sup, _fake = await _loaded(tmp_path, monkeypatch, _Kv(client), kv_store="off")
     await sup.unload("qwen", force=True)
     assert client.released == []
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("client", [None, _Client(fail=True)])
-async def test_with_the_daemon_down_unload_and_exit_do_not_fail(tmp_path, client):
-    sup, driver = await _loaded(tmp_path, _Kv(client))
+async def test_with_the_daemon_down_unload_and_exit_do_not_fail(tmp_path, monkeypatch, client):
+    sup, _fake = await _loaded(tmp_path, monkeypatch, _Kv(client))
     await sup.unload("qwen", force=True)
     assert "qwen" not in sup._handles
-    sup, driver = await _loaded(tmp_path, _Kv(client))
-    driver.handles["qwen"]._finish(1)
+    sup, fake = await _loaded(tmp_path, monkeypatch, _Kv(client))
+    fake.exit_engine("qwen", 1)
     await _until(lambda: "qwen" not in sup._handles)
 
 

@@ -63,6 +63,12 @@ include_dir = { version = "0.7", optional = true }
 libc = "0.2"
 mime_guess = { version = "2", optional = true }
 regex = "1"
+# The shared TLS client (src/tls.rs): rustls with the ring provider (no aws-lc, no process
+# default provider), for the health GET through an `https` proxy and later the Docker TCP
+# client. tokio-rustls drives the handshake on a tokio TcpStream. The roots are the system
+# store (rustls-native-certs) plus webpki-roots, the stand-in for Python's certifi.
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8.5"
 rusqlite = "0.43.0"
 serde = { version = "1", features = ["derive"] }
 # `preserve_order`: the system-info payload keeps the key order of the Python dict it replaces.
@@ -74,8 +80,10 @@ shell-words = "1"
 subtle = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "process", "net", "time", "io-util", "sync"] }
 tower-http = { version = "0.6", default-features = false, features = ["fs"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 toml = "0.8"
 semver = "1"
+webpki-roots = "1.0.12"
 
 # The Metal device ceiling (`MTLDevice.recommendedMaxWorkingSetSize`, gpu/apple.rs), on
 # macOS only; elsewhere the reading is always "unavailable".
@@ -91,6 +99,8 @@ bytes = "1"
 http-body = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["server", "http1"] }
+# The TLS tests' throwaway CA and leaf certificates (src/tls.rs tests).
+rcgen = "0.14.12"
 tempfile = "3.27.0"
 tokio = { version = "1", features = ["rt", "macros", "net", "time", "io-util", "sync", "test-util"] }
 tower = { version = "0.5", default-features = false, features = ["util"] }

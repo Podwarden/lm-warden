@@ -34,6 +34,10 @@ GPU_CASES_DIR = REPO / "tests" / "fixtures" / "gpu_probe" / "cases"
 GPU_EXPECTED_DIR = REPO / "tests" / "fixtures" / "gpu_probe" / "expected"
 #: The case with no nvidia-smi at all: FAKE_BIN_DIR stays off PATH.
 NO_SMI_CASE = "smi_absent"
+#: Slice 1 is done: lmw owns the engines and the GPU and system facts, the Python app has no
+#: runtime of its own. A module that loads engines or reads GPU facts carries this as its
+#: ``pytestmark`` and skips on the python target.
+NEEDS_LMW_REASON = "slice 1 is done: engines and GPU facts need lmw"
 ADMIN_USERNAME = "contract-admin"
 ADMIN_PASSWORD = "contract-password-0123"
 
@@ -88,6 +92,10 @@ def contract_target() -> str:
     if which not in ("python", "lmw"):
         raise pytest.UsageError(f"LMW_CONTRACT_TARGET must be python or lmw, not {which!r}")
     return which
+
+
+#: The slice-1 modules (engines and GPU facts) run on the lmw target only.
+needs_lmw = pytest.mark.skipif(contract_target() != "lmw", reason=NEEDS_LMW_REASON)
 
 
 @contextmanager
@@ -351,7 +359,7 @@ def engine_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[EngineSe
 
 #: The engine image the docker engine servers run (VLLM_ENGINE_IMAGE).
 DOCKER_ENGINE_IMAGE = "fake/engine:1"
-#: The docker engine's container name prefix (app/runtime/engine/docker_socket.py).
+#: The docker engine's container name prefix (app/runtime/engine/lmw_driver.py, lmw/src/engine/docker/run.rs).
 ENGINE_NAME_PREFIX = "vllm-warden-engine-"
 
 

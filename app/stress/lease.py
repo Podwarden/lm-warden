@@ -1,7 +1,7 @@
 """The stress lease (design §5.5).
 
-A stress run deliberately crashes an engine. ``RestartBudget``
-(``app/runtime/watchdog.py:209``) allows 3 restarts per 3600s and, on
+A stress run deliberately crashes an engine. The crash-loop budget
+(kept in ``lmw``) allows 3 restarts per 3600s and, on
 exhaustion, writes ``status='failed'`` and leaves the model dead until a human
 intervenes. Three deliberate crashes reach that. The watchdog also needs
 ``interval 30s × threshold 3`` ≈ 90s merely to notice each death, which the

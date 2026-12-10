@@ -138,12 +138,7 @@ def test_shell_status_linux_profile_never_probes(monkeypatch):
         lambda: _boom(calls, "budget"),
         raising=False,
     )
-    monkeypatch.setattr(
-        apple_memory,
-        "read_memory_pressure",
-        lambda run: _boom(calls, "pressure"),
-        raising=False,
-    )
+    monkeypatch.setattr(apple_memory, "memory_pressure", lambda: _boom(calls, "pressure"))
     registry = SimpleNamespace(snapshot=lambda: [])
     client = _make_client(("127.0.0.1", 50000), TOKEN, _one_engine_supervisor(), registry)
     res = client.get("/api/shell/status", headers={"Authorization": f"Bearer {TOKEN}"})
@@ -171,12 +166,7 @@ def test_shell_status_apple_profile_probes(monkeypatch):
         return 7
 
     monkeypatch.setattr(gpu_mod, "_apple_budget_mib", budget_ok, raising=False)
-    monkeypatch.setattr(
-        apple_memory,
-        "read_memory_pressure",
-        lambda run: MemoryPressure(pressure_level=7),
-        raising=False,
-    )
+    monkeypatch.setattr(apple_memory, "memory_pressure", lambda: MemoryPressure(pressure_level=7))
     registry = SimpleNamespace(snapshot=lambda: [])
     client = _make_client(("127.0.0.1", 50000), TOKEN, _one_engine_supervisor(), registry)
     res = client.get("/api/shell/status", headers={"Authorization": f"Bearer {TOKEN}"})
@@ -190,10 +180,10 @@ def test_shell_status_apple_profile_probes(monkeypatch):
 
     monkeypatch.setattr(gpu_mod, "_apple_budget_mib", budget_boom, raising=False)
 
-    def pressure_boom(run):
+    def pressure_boom():
         raise RuntimeError("boom-pressure")
 
-    monkeypatch.setattr(apple_memory, "read_memory_pressure", pressure_boom, raising=False)
+    monkeypatch.setattr(apple_memory, "memory_pressure", pressure_boom)
     res = client.get("/api/shell/status", headers={"Authorization": f"Bearer {TOKEN}"})
     assert res.status_code == 200
     memory = res.json()["memory"]

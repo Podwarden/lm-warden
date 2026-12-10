@@ -24,8 +24,10 @@
     "env": {
       "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
       "CUDA_VISIBLE_DEVICES": "0",
+      "DO_NOT_TRACK": "1",
       "FLASHINFER_WORKSPACE_BASE": "/cache/.lmw-engine-cache/flashinfer",
       "HF_HUB_CACHE": "/cache",
+      "HF_HUB_DISABLE_TELEMETRY": "1",
       "HF_TOKEN": "hf_tok",
       "HUGGING_FACE_HUB_TOKEN": "hf_tok",
       "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -34,7 +36,8 @@
       "TRITON_CACHE_DIR": "/cache/.lmw-engine-cache/triton",
       "VLLM_CACHE_ROOT": "/cache/.lmw-engine-cache/vllm",
       "VLLM_ENGINE_READY_TIMEOUT_S": "7200",
-      "VLLM_LOGGING_LEVEL": "INFO"
+      "VLLM_LOGGING_LEVEL": "INFO",
+      "VLLM_NO_USAGE_STATS": "1"
     }
   },
   "dtype_none_is_omitted": {
@@ -58,8 +61,10 @@
     "env": {
       "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
       "CUDA_VISIBLE_DEVICES": "0",
+      "DO_NOT_TRACK": "1",
       "FLASHINFER_WORKSPACE_BASE": "/cache/.lmw-engine-cache/flashinfer",
       "HF_HUB_CACHE": "/cache",
+      "HF_HUB_DISABLE_TELEMETRY": "1",
       "HF_TOKEN": "hf_tok",
       "HUGGING_FACE_HUB_TOKEN": "hf_tok",
       "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -68,7 +73,8 @@
       "TRITON_CACHE_DIR": "/cache/.lmw-engine-cache/triton",
       "VLLM_CACHE_ROOT": "/cache/.lmw-engine-cache/vllm",
       "VLLM_ENGINE_READY_TIMEOUT_S": "7200",
-      "VLLM_LOGGING_LEVEL": "INFO"
+      "VLLM_LOGGING_LEVEL": "INFO",
+      "VLLM_NO_USAGE_STATS": "1"
     }
   },
   "dtype_set": {
@@ -94,8 +100,10 @@
     "env": {
       "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
       "CUDA_VISIBLE_DEVICES": "0",
+      "DO_NOT_TRACK": "1",
       "FLASHINFER_WORKSPACE_BASE": "/cache/.lmw-engine-cache/flashinfer",
       "HF_HUB_CACHE": "/cache",
+      "HF_HUB_DISABLE_TELEMETRY": "1",
       "HF_TOKEN": "hf_tok",
       "HUGGING_FACE_HUB_TOKEN": "hf_tok",
       "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -104,7 +112,8 @@
       "TRITON_CACHE_DIR": "/cache/.lmw-engine-cache/triton",
       "VLLM_CACHE_ROOT": "/cache/.lmw-engine-cache/vllm",
       "VLLM_ENGINE_READY_TIMEOUT_S": "7200",
-      "VLLM_LOGGING_LEVEL": "INFO"
+      "VLLM_LOGGING_LEVEL": "INFO",
+      "VLLM_NO_USAGE_STATS": "1"
     }
   },
   "extra_args": {
@@ -131,8 +140,10 @@
     "env": {
       "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
       "CUDA_VISIBLE_DEVICES": "0",
+      "DO_NOT_TRACK": "1",
       "FLASHINFER_WORKSPACE_BASE": "/cache/.lmw-engine-cache/flashinfer",
       "HF_HUB_CACHE": "/cache",
+      "HF_HUB_DISABLE_TELEMETRY": "1",
       "HF_TOKEN": "hf_tok",
       "HUGGING_FACE_HUB_TOKEN": "hf_tok",
       "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -141,7 +152,8 @@
       "TRITON_CACHE_DIR": "/cache/.lmw-engine-cache/triton",
       "VLLM_CACHE_ROOT": "/cache/.lmw-engine-cache/vllm",
       "VLLM_ENGINE_READY_TIMEOUT_S": "7200",
-      "VLLM_LOGGING_LEVEL": "INFO"
+      "VLLM_LOGGING_LEVEL": "INFO",
+      "VLLM_NO_USAGE_STATS": "1"
     }
   },
   "extra_env_mixed": {
@@ -165,8 +177,10 @@
     "env": {
       "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
       "CUDA_VISIBLE_DEVICES": "0",
+      "DO_NOT_TRACK": "1",
       "FLASHINFER_WORKSPACE_BASE": "/cache/.lmw-engine-cache/flashinfer",
       "HF_HUB_CACHE": "/cache",
+      "HF_HUB_DISABLE_TELEMETRY": "1",
       "HF_TOKEN": "hf_tok",
       "HUGGING_FACE_HUB_TOKEN": "hf_tok",
       "NCCL_DEBUG": "INFO",
@@ -176,7 +190,8 @@
       "TRITON_CACHE_DIR": "/cache/.lmw-engine-cache/triton",
       "VLLM_CACHE_ROOT": "/cache/.lmw-engine-cache/vllm",
       "VLLM_ENGINE_READY_TIMEOUT_S": "7200",
-      "VLLM_LOGGING_LEVEL": "DEBUG"
+      "VLLM_LOGGING_LEVEL": "DEBUG",
+      "VLLM_NO_USAGE_STATS": "1"
     }
   },
   "gguf_extended_quant": {
@@ -200,8 +215,10 @@
     "env": {
       "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
       "CUDA_VISIBLE_DEVICES": "0",
+      "DO_NOT_TRACK": "1",
       "FLASHINFER_WORKSPACE_BASE": "/cache/.lmw-engine-cache/flashinfer",
       "HF_HUB_CACHE": "/cache",
+      "HF_HUB_DISABLE_TELEMETRY": "1",
       "HF_TOKEN": "hf_tok",
       "HUGGING_FACE_HUB_TOKEN": "hf_tok",
       "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -210,7 +227,8 @@
       "TRITON_CACHE_DIR": "/cache/.lmw-engine-cache/triton",
       "VLLM_CACHE_ROOT": "/cache/.lmw-engine-cache/vllm",
       "VLLM_ENGINE_READY_TIMEOUT_S": "7200",
-      "VLLM_LOGGING_LEVEL": "INFO"
+      "VLLM_LOGGING_LEVEL": "INFO",
+      "VLLM_NO_USAGE_STATS": "1"
     }
   },
   "gguf_quant_tag": {
@@ -234,8 +252,10 @@
     "env": {
       "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
       "CUDA_VISIBLE_DEVICES": "0",
+      "DO_NOT_TRACK": "1",
       "FLASHINFER_WORKSPACE_BASE": "/cache/.lmw-engine-cache/flashinfer",
       "HF_HUB_CACHE": "/cache",
+      "HF_HUB_DISABLE_TELEMETRY": "1",
       "HF_TOKEN": "hf_tok",
       "HUGGING_FACE_HUB_TOKEN": "hf_tok",
       "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -244,7 +264,8 @@
       "TRITON_CACHE_DIR": "/cache/.lmw-engine-cache/triton",
       "VLLM_CACHE_ROOT": "/cache/.lmw-engine-cache/vllm",
       "VLLM_ENGINE_READY_TIMEOUT_S": "7200",
-      "VLLM_LOGGING_LEVEL": "INFO"
+      "VLLM_LOGGING_LEVEL": "INFO",
+      "VLLM_NO_USAGE_STATS": "1"
     }
   },
   "gguf_unmatched_filename": {
@@ -268,8 +289,10 @@
     "env": {
       "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
       "CUDA_VISIBLE_DEVICES": "0",
+      "DO_NOT_TRACK": "1",
       "FLASHINFER_WORKSPACE_BASE": "/cache/.lmw-engine-cache/flashinfer",
       "HF_HUB_CACHE": "/cache",
+      "HF_HUB_DISABLE_TELEMETRY": "1",
       "HF_TOKEN": "hf_tok",
       "HUGGING_FACE_HUB_TOKEN": "hf_tok",
       "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -278,7 +301,8 @@
       "TRITON_CACHE_DIR": "/cache/.lmw-engine-cache/triton",
       "VLLM_CACHE_ROOT": "/cache/.lmw-engine-cache/vllm",
       "VLLM_ENGINE_READY_TIMEOUT_S": "7200",
-      "VLLM_LOGGING_LEVEL": "INFO"
+      "VLLM_LOGGING_LEVEL": "INFO",
+      "VLLM_NO_USAGE_STATS": "1"
     }
   },
   "gpu_mem_util": {
@@ -302,8 +326,10 @@
     "env": {
       "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
       "CUDA_VISIBLE_DEVICES": "0",
+      "DO_NOT_TRACK": "1",
       "FLASHINFER_WORKSPACE_BASE": "/cache/.lmw-engine-cache/flashinfer",
       "HF_HUB_CACHE": "/cache",
+      "HF_HUB_DISABLE_TELEMETRY": "1",
       "HF_TOKEN": "hf_tok",
       "HUGGING_FACE_HUB_TOKEN": "hf_tok",
       "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -312,7 +338,8 @@
       "TRITON_CACHE_DIR": "/cache/.lmw-engine-cache/triton",
       "VLLM_CACHE_ROOT": "/cache/.lmw-engine-cache/vllm",
       "VLLM_ENGINE_READY_TIMEOUT_S": "7200",
-      "VLLM_LOGGING_LEVEL": "INFO"
+      "VLLM_LOGGING_LEVEL": "INFO",
+      "VLLM_NO_USAGE_STATS": "1"
     }
   },
   "gpu_order_reversed": {
@@ -336,8 +363,10 @@
     "env": {
       "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
       "CUDA_VISIBLE_DEVICES": "3,1",
+      "DO_NOT_TRACK": "1",
       "FLASHINFER_WORKSPACE_BASE": "/cache/.lmw-engine-cache/flashinfer",
       "HF_HUB_CACHE": "/cache",
+      "HF_HUB_DISABLE_TELEMETRY": "1",
       "HF_TOKEN": "hf_tok",
       "HUGGING_FACE_HUB_TOKEN": "hf_tok",
       "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -346,7 +375,8 @@
       "TRITON_CACHE_DIR": "/cache/.lmw-engine-cache/triton",
       "VLLM_CACHE_ROOT": "/cache/.lmw-engine-cache/vllm",
       "VLLM_ENGINE_READY_TIMEOUT_S": "7200",
-      "VLLM_LOGGING_LEVEL": "INFO"
+      "VLLM_LOGGING_LEVEL": "INFO",
+      "VLLM_NO_USAGE_STATS": "1"
     }
   },
   "hf_config_and_tokenizer": {
@@ -374,8 +404,10 @@
     "env": {
       "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
       "CUDA_VISIBLE_DEVICES": "0",
+      "DO_NOT_TRACK": "1",
       "FLASHINFER_WORKSPACE_BASE": "/cache/.lmw-engine-cache/flashinfer",
       "HF_HUB_CACHE": "/cache",
+      "HF_HUB_DISABLE_TELEMETRY": "1",
       "HF_TOKEN": "hf_tok",
       "HUGGING_FACE_HUB_TOKEN": "hf_tok",
       "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -384,7 +416,8 @@
       "TRITON_CACHE_DIR": "/cache/.lmw-engine-cache/triton",
       "VLLM_CACHE_ROOT": "/cache/.lmw-engine-cache/vllm",
       "VLLM_ENGINE_READY_TIMEOUT_S": "7200",
-      "VLLM_LOGGING_LEVEL": "INFO"
+      "VLLM_LOGGING_LEVEL": "INFO",
+      "VLLM_NO_USAGE_STATS": "1"
     }
   },
   "live_bonus_llama31_8b_awq": {
@@ -414,8 +447,10 @@
     "env": {
       "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
       "CUDA_VISIBLE_DEVICES": "1",
+      "DO_NOT_TRACK": "1",
       "FLASHINFER_WORKSPACE_BASE": "/cache/.lmw-engine-cache/flashinfer",
       "HF_HUB_CACHE": "/cache",
+      "HF_HUB_DISABLE_TELEMETRY": "1",
       "HF_TOKEN": "hf_tok",
       "HUGGING_FACE_HUB_TOKEN": "hf_tok",
       "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -424,7 +459,8 @@
       "TRITON_CACHE_DIR": "/cache/.lmw-engine-cache/triton",
       "VLLM_CACHE_ROOT": "/cache/.lmw-engine-cache/vllm",
       "VLLM_ENGINE_READY_TIMEOUT_S": "7200",
-      "VLLM_LOGGING_LEVEL": "INFO"
+      "VLLM_LOGGING_LEVEL": "INFO",
+      "VLLM_NO_USAGE_STATS": "1"
     }
   },
   "live_bonus_qwen3_8_27b_gsq": {
@@ -455,8 +491,10 @@
     "env": {
       "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
       "CUDA_VISIBLE_DEVICES": "0",
+      "DO_NOT_TRACK": "1",
       "FLASHINFER_WORKSPACE_BASE": "/cache/.lmw-engine-cache/flashinfer",
       "HF_HUB_CACHE": "/cache",
+      "HF_HUB_DISABLE_TELEMETRY": "1",
       "HF_TOKEN": "hf_tok",
       "HUGGING_FACE_HUB_TOKEN": "hf_tok",
       "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -465,7 +503,8 @@
       "TRITON_CACHE_DIR": "/cache/.lmw-engine-cache/triton",
       "VLLM_CACHE_ROOT": "/cache/.lmw-engine-cache/vllm",
       "VLLM_ENGINE_READY_TIMEOUT_S": "7200",
-      "VLLM_LOGGING_LEVEL": "INFO"
+      "VLLM_LOGGING_LEVEL": "INFO",
+      "VLLM_NO_USAGE_STATS": "1"
     }
   },
   "live_home_qwen3_8_27b_fp8": {
@@ -501,8 +540,10 @@
     "env": {
       "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
       "CUDA_VISIBLE_DEVICES": "0,1,2,3",
+      "DO_NOT_TRACK": "1",
       "FLASHINFER_WORKSPACE_BASE": "/cache/.lmw-engine-cache/flashinfer",
       "HF_HUB_CACHE": "/cache",
+      "HF_HUB_DISABLE_TELEMETRY": "1",
       "HF_TOKEN": "hf_tok",
       "HUGGING_FACE_HUB_TOKEN": "hf_tok",
       "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -511,7 +552,8 @@
       "TRITON_CACHE_DIR": "/cache/.lmw-engine-cache/triton",
       "VLLM_CACHE_ROOT": "/cache/.lmw-engine-cache/vllm",
       "VLLM_ENGINE_READY_TIMEOUT_S": "7200",
-      "VLLM_LOGGING_LEVEL": "INFO"
+      "VLLM_LOGGING_LEVEL": "INFO",
+      "VLLM_NO_USAGE_STATS": "1"
     }
   },
   "max_model_len_set": {
@@ -537,8 +579,10 @@
     "env": {
       "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
       "CUDA_VISIBLE_DEVICES": "0",
+      "DO_NOT_TRACK": "1",
       "FLASHINFER_WORKSPACE_BASE": "/cache/.lmw-engine-cache/flashinfer",
       "HF_HUB_CACHE": "/cache",
+      "HF_HUB_DISABLE_TELEMETRY": "1",
       "HF_TOKEN": "hf_tok",
       "HUGGING_FACE_HUB_TOKEN": "hf_tok",
       "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -547,7 +591,8 @@
       "TRITON_CACHE_DIR": "/cache/.lmw-engine-cache/triton",
       "VLLM_CACHE_ROOT": "/cache/.lmw-engine-cache/vllm",
       "VLLM_ENGINE_READY_TIMEOUT_S": "7200",
-      "VLLM_LOGGING_LEVEL": "INFO"
+      "VLLM_LOGGING_LEVEL": "INFO",
+      "VLLM_NO_USAGE_STATS": "1"
     }
   },
   "max_num_seqs_set": {
@@ -573,8 +618,10 @@
     "env": {
       "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
       "CUDA_VISIBLE_DEVICES": "0",
+      "DO_NOT_TRACK": "1",
       "FLASHINFER_WORKSPACE_BASE": "/cache/.lmw-engine-cache/flashinfer",
       "HF_HUB_CACHE": "/cache",
+      "HF_HUB_DISABLE_TELEMETRY": "1",
       "HF_TOKEN": "hf_tok",
       "HUGGING_FACE_HUB_TOKEN": "hf_tok",
       "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -583,7 +630,8 @@
       "TRITON_CACHE_DIR": "/cache/.lmw-engine-cache/triton",
       "VLLM_CACHE_ROOT": "/cache/.lmw-engine-cache/vllm",
       "VLLM_ENGINE_READY_TIMEOUT_S": "7200",
-      "VLLM_LOGGING_LEVEL": "INFO"
+      "VLLM_LOGGING_LEVEL": "INFO",
+      "VLLM_NO_USAGE_STATS": "1"
     }
   },
   "minimal": {
@@ -607,8 +655,10 @@
     "env": {
       "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
       "CUDA_VISIBLE_DEVICES": "0",
+      "DO_NOT_TRACK": "1",
       "FLASHINFER_WORKSPACE_BASE": "/cache/.lmw-engine-cache/flashinfer",
       "HF_HUB_CACHE": "/cache",
+      "HF_HUB_DISABLE_TELEMETRY": "1",
       "HF_TOKEN": "hf_tok",
       "HUGGING_FACE_HUB_TOKEN": "hf_tok",
       "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -617,7 +667,8 @@
       "TRITON_CACHE_DIR": "/cache/.lmw-engine-cache/triton",
       "VLLM_CACHE_ROOT": "/cache/.lmw-engine-cache/vllm",
       "VLLM_ENGINE_READY_TIMEOUT_S": "7200",
-      "VLLM_LOGGING_LEVEL": "INFO"
+      "VLLM_LOGGING_LEVEL": "INFO",
+      "VLLM_NO_USAGE_STATS": "1"
     }
   },
   "non_gguf_filename_ignored": {
@@ -641,8 +692,10 @@
     "env": {
       "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
       "CUDA_VISIBLE_DEVICES": "0",
+      "DO_NOT_TRACK": "1",
       "FLASHINFER_WORKSPACE_BASE": "/cache/.lmw-engine-cache/flashinfer",
       "HF_HUB_CACHE": "/cache",
+      "HF_HUB_DISABLE_TELEMETRY": "1",
       "HF_TOKEN": "hf_tok",
       "HUGGING_FACE_HUB_TOKEN": "hf_tok",
       "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -651,7 +704,8 @@
       "TRITON_CACHE_DIR": "/cache/.lmw-engine-cache/triton",
       "VLLM_CACHE_ROOT": "/cache/.lmw-engine-cache/vllm",
       "VLLM_ENGINE_READY_TIMEOUT_S": "7200",
-      "VLLM_LOGGING_LEVEL": "INFO"
+      "VLLM_LOGGING_LEVEL": "INFO",
+      "VLLM_NO_USAGE_STATS": "1"
     }
   },
   "overrides_full": {
@@ -681,8 +735,10 @@
     "env": {
       "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
       "CUDA_VISIBLE_DEVICES": "0,1",
+      "DO_NOT_TRACK": "1",
       "FLASHINFER_WORKSPACE_BASE": "/cache/.lmw-engine-cache/flashinfer",
       "HF_HUB_CACHE": "/cache",
+      "HF_HUB_DISABLE_TELEMETRY": "1",
       "HF_TOKEN": "hf_tok",
       "HUGGING_FACE_HUB_TOKEN": "hf_tok",
       "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -691,7 +747,8 @@
       "TRITON_CACHE_DIR": "/cache/.lmw-engine-cache/triton",
       "VLLM_CACHE_ROOT": "/cache/.lmw-engine-cache/vllm",
       "VLLM_ENGINE_READY_TIMEOUT_S": "7200",
-      "VLLM_LOGGING_LEVEL": "INFO"
+      "VLLM_LOGGING_LEVEL": "INFO",
+      "VLLM_NO_USAGE_STATS": "1"
     }
   },
   "overrides_max_model_len_explicit_none": {
@@ -715,8 +772,10 @@
     "env": {
       "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
       "CUDA_VISIBLE_DEVICES": "0",
+      "DO_NOT_TRACK": "1",
       "FLASHINFER_WORKSPACE_BASE": "/cache/.lmw-engine-cache/flashinfer",
       "HF_HUB_CACHE": "/cache",
+      "HF_HUB_DISABLE_TELEMETRY": "1",
       "HF_TOKEN": "hf_tok",
       "HUGGING_FACE_HUB_TOKEN": "hf_tok",
       "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -725,7 +784,8 @@
       "TRITON_CACHE_DIR": "/cache/.lmw-engine-cache/triton",
       "VLLM_CACHE_ROOT": "/cache/.lmw-engine-cache/vllm",
       "VLLM_ENGINE_READY_TIMEOUT_S": "7200",
-      "VLLM_LOGGING_LEVEL": "INFO"
+      "VLLM_LOGGING_LEVEL": "INFO",
+      "VLLM_NO_USAGE_STATS": "1"
     }
   },
   "pp2": {
@@ -749,8 +809,10 @@
     "env": {
       "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
       "CUDA_VISIBLE_DEVICES": "0,1",
+      "DO_NOT_TRACK": "1",
       "FLASHINFER_WORKSPACE_BASE": "/cache/.lmw-engine-cache/flashinfer",
       "HF_HUB_CACHE": "/cache",
+      "HF_HUB_DISABLE_TELEMETRY": "1",
       "HF_TOKEN": "hf_tok",
       "HUGGING_FACE_HUB_TOKEN": "hf_tok",
       "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -759,7 +821,8 @@
       "TRITON_CACHE_DIR": "/cache/.lmw-engine-cache/triton",
       "VLLM_CACHE_ROOT": "/cache/.lmw-engine-cache/vllm",
       "VLLM_ENGINE_READY_TIMEOUT_S": "7200",
-      "VLLM_LOGGING_LEVEL": "INFO"
+      "VLLM_LOGGING_LEVEL": "INFO",
+      "VLLM_NO_USAGE_STATS": "1"
     }
   },
   "quantization_set": {
@@ -785,8 +848,10 @@
     "env": {
       "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
       "CUDA_VISIBLE_DEVICES": "0",
+      "DO_NOT_TRACK": "1",
       "FLASHINFER_WORKSPACE_BASE": "/cache/.lmw-engine-cache/flashinfer",
       "HF_HUB_CACHE": "/cache",
+      "HF_HUB_DISABLE_TELEMETRY": "1",
       "HF_TOKEN": "hf_tok",
       "HUGGING_FACE_HUB_TOKEN": "hf_tok",
       "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -795,7 +860,8 @@
       "TRITON_CACHE_DIR": "/cache/.lmw-engine-cache/triton",
       "VLLM_CACHE_ROOT": "/cache/.lmw-engine-cache/vllm",
       "VLLM_ENGINE_READY_TIMEOUT_S": "7200",
-      "VLLM_LOGGING_LEVEL": "INFO"
+      "VLLM_LOGGING_LEVEL": "INFO",
+      "VLLM_NO_USAGE_STATS": "1"
     }
   },
   "revision_set": {
@@ -821,8 +887,10 @@
     "env": {
       "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
       "CUDA_VISIBLE_DEVICES": "0",
+      "DO_NOT_TRACK": "1",
       "FLASHINFER_WORKSPACE_BASE": "/cache/.lmw-engine-cache/flashinfer",
       "HF_HUB_CACHE": "/cache",
+      "HF_HUB_DISABLE_TELEMETRY": "1",
       "HF_TOKEN": "hf_tok",
       "HUGGING_FACE_HUB_TOKEN": "hf_tok",
       "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -831,7 +899,8 @@
       "TRITON_CACHE_DIR": "/cache/.lmw-engine-cache/triton",
       "VLLM_CACHE_ROOT": "/cache/.lmw-engine-cache/vllm",
       "VLLM_ENGINE_READY_TIMEOUT_S": "7200",
-      "VLLM_LOGGING_LEVEL": "INFO"
+      "VLLM_LOGGING_LEVEL": "INFO",
+      "VLLM_NO_USAGE_STATS": "1"
     }
   },
   "tp2": {
@@ -855,8 +924,10 @@
     "env": {
       "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
       "CUDA_VISIBLE_DEVICES": "0,1",
+      "DO_NOT_TRACK": "1",
       "FLASHINFER_WORKSPACE_BASE": "/cache/.lmw-engine-cache/flashinfer",
       "HF_HUB_CACHE": "/cache",
+      "HF_HUB_DISABLE_TELEMETRY": "1",
       "HF_TOKEN": "hf_tok",
       "HUGGING_FACE_HUB_TOKEN": "hf_tok",
       "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -865,7 +936,8 @@
       "TRITON_CACHE_DIR": "/cache/.lmw-engine-cache/triton",
       "VLLM_CACHE_ROOT": "/cache/.lmw-engine-cache/vllm",
       "VLLM_ENGINE_READY_TIMEOUT_S": "7200",
-      "VLLM_LOGGING_LEVEL": "INFO"
+      "VLLM_LOGGING_LEVEL": "INFO",
+      "VLLM_NO_USAGE_STATS": "1"
     }
   },
   "tp_explicit": {
@@ -889,8 +961,10 @@
     "env": {
       "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
       "CUDA_VISIBLE_DEVICES": "2,3",
+      "DO_NOT_TRACK": "1",
       "FLASHINFER_WORKSPACE_BASE": "/cache/.lmw-engine-cache/flashinfer",
       "HF_HUB_CACHE": "/cache",
+      "HF_HUB_DISABLE_TELEMETRY": "1",
       "HF_TOKEN": "hf_tok",
       "HUGGING_FACE_HUB_TOKEN": "hf_tok",
       "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -899,7 +973,8 @@
       "TRITON_CACHE_DIR": "/cache/.lmw-engine-cache/triton",
       "VLLM_CACHE_ROOT": "/cache/.lmw-engine-cache/vllm",
       "VLLM_ENGINE_READY_TIMEOUT_S": "7200",
-      "VLLM_LOGGING_LEVEL": "INFO"
+      "VLLM_LOGGING_LEVEL": "INFO",
+      "VLLM_NO_USAGE_STATS": "1"
     }
   }
 }

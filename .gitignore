@@ -70,3 +70,4 @@ macos/.swiftpm/
 
 # Enterprise web UI export written by the manual release fallback (docs/releasing.md)
 /.webui-ee/
+/.compliance-image/

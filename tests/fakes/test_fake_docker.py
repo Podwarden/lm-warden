@@ -338,3 +338,21 @@ def test_close_kills_the_group_after_its_leader_exited(tmp_path: Path):
             return True
 
     _wait_for(gone, f"child {child} to be killed")
+
+
+def test_tcp_mode_serves_docker_py():
+    import re
+    import socket
+
+    with FakeDocker(tcp=True, images=["img:1"]) as f:
+        assert re.fullmatch(r"tcp://127\.0\.0\.1:\d+", f.base_url)
+        port = int(f.base_url.rsplit(":", 1)[1])
+        client = docker.DockerClient(base_url=f.base_url)
+        assert client.version()["ApiVersion"] == "1.44"
+        client.containers.run("img:1", ["a"], name="n1", detach=True)
+        create = next(r for r in f.requests if r["path"].endswith("/containers/create"))
+        assert create["method"] == "POST"
+        assert create["path"] == "/v1.44/containers/create"
+        assert create["query"] == [["name", "n1"]]
+    with pytest.raises(OSError), socket.create_connection(("127.0.0.1", port), timeout=2):
+        pass

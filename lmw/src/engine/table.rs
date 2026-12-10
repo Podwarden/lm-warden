@@ -1,7 +1,6 @@
 //! The engine table: the engines `lmw` started for the app, either local processes (a port
-//! of `LocalSubprocessDriver.spawn`/`terminate` and `LocalHandle` from
-//! `app/runtime/engine/local_subprocess.py`) or sibling containers (`DockerSocketDriver`
-//! and `DockerHandle` from `app/runtime/engine/docker_socket.py`, see [`super::docker::run`]).
+//! of the removed Python local driver's `spawn`/`terminate` and handle) or sibling containers
+//! (the removed Python Docker driver and its handle, see [`super::docker::run`]).
 //!
 //! Each local run gets one tokio task that owns its `Child`, reaps it, records the return
 //! code and wakes every waiter (a `watch` channel). `terminate` signals the process group by
@@ -9,7 +8,7 @@
 //!
 //! A docker run gets its task (one `POST /containers/<id>/wait`, retried while the daemon
 //! cannot say, see [`docker_run::wait_code`]) at the first `wait` or `terminate`, as
-//! `DockerHandle.wait` memoizes one reap. So a docker run is reaped only once someone asks:
+//! the Python Docker handle's `wait` memoized one reap. So a docker run is reaped only once someone asks:
 //! the app's exit watcher (`RuntimeSupervisor._watch_exit`) calls `wait` right after every
 //! spawn, and `terminate_all` stops whatever is left at `lmw`'s exit. Starting the wait at
 //! the spawn instead would add a `POST /wait` that docker-py does not send at that point
@@ -19,7 +18,7 @@
 //! from `DOCKER_CONFIG` and `HOME`) unless the table was given [`DockerSettings`].
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::ffi::CString;
+use std::ffi::{CString, OsString};
 use std::fmt;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
@@ -36,9 +35,10 @@ use tokio::task::JoinSet;
 
 use serde_json::Value;
 
-use super::docker::auth::config_paths;
+use super::docker::auth::{config_paths, AuthSource};
 use super::docker::run::{self as docker_run, container_name, DockerSpawn};
 use super::docker::{DockerClient, DockerError, DockerHost};
+use super::load::proxy::EnvSource;
 use super::log::{log_path, new_run_id, open_for_run, OpenError};
 use super::say;
 
@@ -149,6 +149,12 @@ pub struct DockerSettings {
     pub host: Option<String>,
     pub timeout: Duration,
     pub config_paths: Vec<PathBuf>,
+    /// Where `DOCKER_CERT_PATH`, `DOCKER_TLS_VERIFY`, `HOME`, `REQUESTS_CA_BUNDLE` and
+    /// `CURL_CA_BUNDLE` come from, read once when the client is built.
+    pub env: EnvSource,
+    /// The `PATH` credential helpers are searched in; `None` reads `lmw`'s own `PATH` at
+    /// each pull.
+    pub helper_path: Option<OsString>,
 }
 
 impl DockerSettings {
@@ -160,6 +166,8 @@ impl DockerSettings {
             host: var("DOCKER_HOST"),
             timeout: Duration::from_secs(60),
             config_paths: config_paths(var("DOCKER_CONFIG").as_deref(), var("HOME").as_deref()),
+            env: EnvSource::Process,
+            helper_path: None,
         }
     }
 }
@@ -216,10 +224,11 @@ pub enum SpawnError {
     Log(io::Error, PathBuf),
     /// `lmw` is exiting: the table stops its engines and starts no more.
     Closing,
-    /// `DOCKER_HOST` is not a unix socket (the message names the rollback).
+    /// `DOCKER_HOST` or its TLS settings are refused (docker-py's text).
     DockerHost(String),
-    /// The daemon's socket could not be reached: the error (its errno) and the socket.
-    DockerConnect(io::Error, PathBuf),
+    /// The daemon could not be reached: the error (its errno) and what was dialled (the
+    /// socket path, or `host:port`).
+    DockerConnect(io::Error, String),
     /// The daemon refused a request, or the request could not be made.
     Docker(DockerError),
     /// The caller went away before the docker run was added: its container was removed.
@@ -234,7 +243,7 @@ impl fmt::Display for SpawnError {
             SpawnError::Log(e, path) => write!(f, "engine log {}: {e}", path.display()),
             SpawnError::Closing => write!(f, "lmw is stopping"),
             SpawnError::DockerHost(m) => write!(f, "{m}"),
-            SpawnError::DockerConnect(e, path) => write!(f, "{e}: '{}'", path.display()),
+            SpawnError::DockerConnect(e, address) => write!(f, "{e}: '{address}'"),
             SpawnError::Docker(e) => write!(f, "{e}"),
             SpawnError::Abandoned => write!(f, "the caller went away"),
         }
@@ -454,7 +463,7 @@ struct Inner {
 
 /// The Docker client, built once at the first docker spawn: the client and the docker
 /// config paths, or why there is none (`DOCKER_HOST` not a unix socket).
-type DockerSlot = Result<(DockerClient, Vec<PathBuf>), String>;
+type DockerSlot = Result<(DockerClient, AuthSource), String>;
 
 #[derive(Default)]
 struct Docker {
@@ -569,8 +578,12 @@ impl EngineTable {
                     .settings
                     .clone()
                     .unwrap_or_else(DockerSettings::from_env);
-                let host = DockerHost::from_env(s.host.as_deref())?;
-                Ok((DockerClient::with_timeout(host, s.timeout), s.config_paths))
+                let host = DockerHost::from_env(s.host.as_deref(), &s.env.vars())?;
+                let auth = AuthSource {
+                    config_paths: s.config_paths,
+                    helper_path: s.helper_path,
+                };
+                Ok((DockerClient::with_env(host, s.timeout, s.env.clone()), auth))
             })
             .clone()
     }
@@ -631,16 +644,14 @@ impl EngineTable {
         if lock(&self.inner).closing {
             return Err(SpawnError::Closing);
         }
-        let (client, paths) = self.docker_client().map_err(SpawnError::DockerHost)?;
+        let (client, auth) = self.docker_client().map_err(SpawnError::DockerHost)?;
         let log_file = || log_path(&req.log_dir, &req.model_id);
         let run_id = new_run_id().map_err(|e| SpawnError::Log(e, log_file()))?;
-        let started = docker_run::run_container(&client, &req, &paths, &|| caller.is_gone())
+        let started = docker_run::run_container(&client, &req, &auth, &|| caller.is_gone())
             .await
             .map_err(|e| match e {
-                DockerError::Connect(e) => {
-                    let DockerHost::Unix(socket) = client.host();
-                    SpawnError::DockerConnect(e, socket.clone())
-                }
+                DockerError::Connect(e) => SpawnError::DockerConnect(e, client.host().address()),
+                DockerError::ProxyConnect(e, address) => SpawnError::DockerConnect(e, address),
                 other => SpawnError::Docker(other),
             })?;
         let Some((container_id, pid)) = started else {
@@ -767,7 +778,7 @@ impl EngineTable {
         });
     }
 
-    /// `DockerSocketDriver.terminate`: `stop` with `t = int(grace)` (errors ignored), the
+    /// The removed Python Docker driver's `terminate`: `stop` with `t = int(grace)` (errors ignored), the
     /// run's code (its wait, bounded by `grace + KILL_WAIT`; a failed wait call after the
     /// stop, or the bound, makes it 0, as Python's `except Exception: returncode = 0`), then a
     /// forced remove (errors ignored).
@@ -820,7 +831,7 @@ impl EngineTable {
     }
 
     /// The daemon's one-shot stats for a docker run (`None` on any failure, or when the
-    /// answer is not an object, as `DockerSocketDriver.stats`).
+    /// answer is not an object, as the removed Python driver's `stats`).
     pub async fn stats(&self, run_id: &str) -> StatsOutcome {
         let kind = lock(&self.inner).runs.get(run_id).map(|r| r.kind.clone());
         match kind {
@@ -834,17 +845,6 @@ impl EngineTable {
                     .filter(Value::is_object),
             ),
         }
-    }
-
-    /// The model ids of the docker runs still running (their logs are the pump's, truncated
-    /// per spawn and never rotated, so `sweep-logs` leaves them alone).
-    pub fn docker_model_ids(&self) -> Vec<String> {
-        lock(&self.inner)
-            .runs
-            .values()
-            .filter(|r| matches!(r.kind, Kind::Docker(_)) && r.exit.borrow().is_none())
-            .map(|r| r.model_id.clone())
-            .collect()
     }
 
     /// Opens the run's log (rotate, sentinel) and execs `argv` with exactly `env`, stdout
@@ -996,7 +996,7 @@ impl EngineTable {
     }
 
     /// The model ids of the local runs still running, sorted, each once (Python's
-    /// `live_engine_ids`, less the docker runs, whose logs `sweep-logs` leaves alone).
+    /// `live_engine_ids`, less the docker runs, whose logs are the pump's, not rotated).
     pub fn live_local_model_ids(&self) -> Vec<String> {
         let ids: std::collections::BTreeSet<String> = lock(&self.inner)
             .runs

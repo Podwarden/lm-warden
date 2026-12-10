@@ -28,7 +28,7 @@ from urllib.parse import unquote
 
 import httpx
 
-from app.runtime.gpu_ownership import conflict_message
+from app.runtime.lmw_supervisor import conflict_message
 
 PREFIX = "/internal/v1/"
 
@@ -270,6 +270,9 @@ class FakeLmw:
                 return self._scripted(self.health_watch_answers, mid, {"probed": False})
             if verb == "restart-budget" and req.method == "POST":
                 return self._scripted(self.restart_budget_answers, mid, {"allowed": True})
+            if verb == "reap-orphans" and req.method == "POST":
+                # Nothing to kill; the request (the doomed pids) is in ``requests``.
+                return httpx.Response(200, json={"killed": [], "declined": [], "released": True})
             if verb == "load":
                 return self._load(mid, body)
             if verb == "state":

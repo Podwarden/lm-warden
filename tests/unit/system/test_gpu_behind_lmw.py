@@ -1,8 +1,8 @@
 """The GPU and system readers behind ``lmw`` (``VW_BEHIND_LMW=1``).
 
-Each reader asks lmw's internal API instead of probing in-process, rebuilds the
+Each reader asks lmw's internal API (there is no in-process probe), rebuilds the
 answer into the value it returned before, and degrades (never raises) when the
-API does not answer. Without ``VW_BEHIND_LMW`` it runs its own probe, unchanged.
+API does not answer, as it does without lmw at all (no ``LMW_INTERNAL_URL``).
 The stub API answers with the golden vectors lmw is held to
 (tests/fixtures/gpu_probe/expected/).
 """
@@ -20,7 +20,7 @@ import httpx
 import pytest
 
 from app.models.capacity import UnifiedCapacity
-from app.system import gpu, gpu_nvml, lmw_internal, system_info
+from app.system import gpu, lmw_internal, system_info
 from app.system.apple import memory as apple_memory
 
 SECRET = "cd" * 32
@@ -37,7 +37,6 @@ def _expected(case: str) -> dict[str, Any]:
 ANSWERS: dict[str, Any] = {
     "gpu/snapshot": _expected("two_cards_nvml")["gpu/snapshot"],
     "gpu/gpus": _expected("two_cards_nvml")["gpu/gpus"],
-    "gpu/nvml": _expected("two_cards_nvml")["gpu/nvml"],
     "system/gpus": _expected("two_cards_nvml")["system/gpus"],
     "system/info": _expected("sysinfo_full")["system/info"],
     "apple/capacity": _expected("apple_m1")["apple/capacity"],
@@ -51,14 +50,6 @@ async def _snapshot() -> Any:
 
 async def _gpus() -> Any:
     return await gpu.query_gpus()
-
-
-async def _nvml() -> Any:
-    return await gpu_nvml.snapshot()
-
-
-async def _nvml_blocking() -> Any:
-    return gpu_nvml.snapshot_blocking()
 
 
 async def _info() -> Any:
@@ -81,8 +72,6 @@ async def _memory() -> Any:
 READERS = [
     (_snapshot, "gpu/snapshot", None),  # the degraded snapshot carries the reason
     (_gpus, "gpu/gpus", []),
-    (_nvml, "gpu/nvml", None),
-    (_nvml_blocking, "gpu/nvml", None),
     (_info, "system/info", system_info.DEGRADED_SYSTEM_INFO),
     (_sys_gpus, "system/gpus", []),
     (_capacity, "apple/capacity", UnifiedCapacity(memsize=None)),
@@ -130,15 +119,6 @@ def refused(behind, monkeypatch: pytest.MonkeyPatch) -> None:
     lmw_internal.take_env()
 
 
-async def test_standalone_when_not_behind_lmw(stub):
-    """Env unset: today's in-process path (the conftest's absent nvidia-smi)."""
-    snap = await gpu.query_gpu_snapshot()
-    assert snap.probe_error == "nvidia-smi not found"
-    assert await gpu.query_gpus() == []
-    assert await gpu_nvml.snapshot() is None
-    assert stub == []
-
-
 @pytest.mark.parametrize(("reader", "path", "_degraded"), READERS, ids=READER_IDS)
 async def test_behind_lmw_uses_internal_api(behind, stub, reader, path, _degraded):
     got = await reader()
@@ -172,30 +152,9 @@ def test_health_mirror_updated_from_envelope(behind, stub):
     assert gpu.gpu_probe_health().as_dict() == HEALTH
 
 
-@pytest.mark.parametrize(("reader", "_path", "_degraded"), READERS, ids=READER_IDS)
-async def test_behind_lmw_never_imports_lmw_gpu(
-    behind, stub, monkeypatch, reader, _path, _degraded
-):
-    gpu_nvml.reset()  # not pinned: the first NVML use would import the extension
-
-    def boom() -> Any:
-        pytest.fail("lmw_gpu imported behind lmw")
-
-    async def no_smi(*_a: Any, **_k: Any) -> Any:
-        pytest.fail("nvidia-smi run behind lmw")
-
-    monkeypatch.setattr(gpu_nvml, "_load_extension", boom)
-    monkeypatch.setattr(gpu, "_run_nvidia_smi", no_smi)
-    monkeypatch.setattr(gpu, "_run_ioreg", no_smi)
-    monkeypatch.setattr(
-        system_info, "_run_subprocess", lambda *_a: pytest.fail("subprocess behind lmw")
-    )
-    await reader()
-
-
 @pytest.mark.parametrize(("reader", "_path", "degraded"), READERS, ids=READER_IDS)
 async def test_connection_refused_degrades(refused, reader, _path, degraded):
-    gpu._record_primary_probe("ok", None)
+    gpu._gpu_probe_health = gpu.GpuProbeHealth(state="ok", since=1.0, checked_at=2.0)
     before = gpu.gpu_probe_health().as_dict()
     got = await reader()
     if reader is _snapshot:
@@ -235,7 +194,9 @@ def test_healthz_survives_internal_api_down(refused, client):
     /api/system/gpus stays 200 with no cards."""
     from tests.conftest import jwt_login, seed_admin_user
 
-    gpu._record_primary_probe("failing", "nvidia-smi exit 9: driver gone")
+    gpu._gpu_probe_health = gpu.GpuProbeHealth(
+        state="failing", error="nvidia-smi exit 9: driver gone", since=1.0, checked_at=2.0
+    )
     last = gpu.gpu_probe_health().as_dict()
     res = client.get("/healthz")
     assert res.status_code == 200
@@ -246,6 +207,61 @@ def test_healthz_survives_internal_api_down(refused, client):
     assert res.status_code == 200
     assert res.json()["gpus"] == []
     assert gpu.gpu_probe_health().as_dict() == last
+
+
+class _ImportSpy:
+    """A ``sys.meta_path`` finder that records every attempt to import ``lmw_gpu``
+    (and finds nothing, so the import machinery carries on as before)."""
+
+    def __init__(self) -> None:
+        self.attempts: list[str] = []
+
+    def find_spec(self, name: str, path: Any = None, target: Any = None) -> None:
+        if name == "lmw_gpu" or name.startswith("lmw_gpu."):
+            self.attempts.append(name)
+        return None
+
+
+@pytest.fixture
+def no_gpu_probe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """A ``nvidia-smi`` first on PATH that leaves a mark when it runs, and a spy on
+    ``import lmw_gpu``. Set up before the app starts (list it before ``client``)."""
+    import os
+    import stat
+    import sys
+
+    bindir = tmp_path / "smi-bin"
+    bindir.mkdir()
+    mark = tmp_path / "nvidia-smi-ran"
+    fake = bindir / "nvidia-smi"
+    fake.write_text(f'#!/bin/sh\ntouch "{mark}"\necho "Failed to initialize NVML"\nexit 9\n')
+    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ.get('PATH', '')}")
+    spy = _ImportSpy()
+    monkeypatch.setattr(sys, "meta_path", [spy, *sys.meta_path])
+    return SimpleNamespace(mark=mark, spy=spy)
+
+
+def test_without_lmw_gpu_routes_degrade(no_gpu_probe, client):
+    """Review Focus 2: not behind lmw (no ``VW_BEHIND_LMW``, no ``LMW_INTERNAL_URL``)
+    the app starts, /healthz is 200, and /api/system/gpus answers 200 with no cards
+    and lmw's "unavailable" text. Nothing probes in-process: no nvidia-smi runs and
+    ``lmw_gpu`` is never imported."""
+    from tests.conftest import jwt_login, seed_admin_user
+
+    assert not lmw_internal.enabled()
+    res = client.get("/healthz")
+    assert res.status_code == 200
+
+    seed_admin_user(Path(client.app.state.settings.db_path), allowed_gpu_indices=[0])
+    res = client.get("/api/system/gpus", headers=jwt_login(client))
+    assert res.status_code == 200
+    body = res.json()
+    assert body["gpus"] == []
+    assert body["probe_error"] == "GPU probe unavailable: LMW_INTERNAL_URL not set"
+
+    assert not no_gpu_probe.mark.exists(), "nvidia-smi ran in-process"
+    assert no_gpu_probe.spy.attempts == []
 
 
 def test_one_probe_cache_for_every_reader():
@@ -354,20 +370,6 @@ def test_genuine_answer_matching_the_placeholders_is_cached(behind, monkeypatch)
     assert len(seen) == 1
 
 
-def test_standalone_answer_matching_the_placeholders_is_cached():
-    """Not behind lmw: an all-placeholder answer is cached, as before this MR."""
-    import copy
-
-    cache = system_info.SystemInfoCache(
-        ttl=60.0,
-        clock=lambda: 0.0,
-        collector=lambda: copy.deepcopy(system_info.DEGRADED_SYSTEM_INFO),
-    )
-    cache.get()
-    cache.get()
-    assert cache.invocations == 1
-
-
 def test_real_system_info_is_still_cached(behind, stub):
     cache = system_info.SystemInfoCache(ttl=60.0, clock=lambda: 0.0)
     assert cache.get() == ANSWERS["system/info"]
@@ -392,7 +394,7 @@ def test_stalled_internal_api_does_not_block_healthz(behind, monkeypatch, client
 
     def stall() -> None:
         # Stalls the system/info call only. Other internal calls the app makes meanwhile
-        # (behind lmw the watchdog's boot tick POSTs engines/sweep-logs) get an answer, so
+        # (the watchdog's boot tick) get an answer, so
         # they neither take the stall nor leave system/info queued behind them.
         while not release.is_set():
             try:

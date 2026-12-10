@@ -1,17 +1,20 @@
 fastapi==0.115.6
 uvicorn[standard]==0.32.1
+# uvloop comes in through uvicorn[standard], which leaves it unpinned. Pinned
+# because the api's children (the lmw_kv store daemon, the model downloader)
+# are spawned through uvloop's subprocess code: 0.24.0 (libuv 1.53,
+# posix_spawn on Linux) leaves the write end of its internal error pipe open
+# in every child, so each inherits a stray pipe. (lmw spawns the engines.)
+# Before raising this, run
+# tests/unit/runtime/test_kv_store_supervisor.py::test_spawn_under_uvloop_leaks_no_pipe_into_the_daemon
+# natively on Linux (under qemu libuv falls back to fork and hides the leak).
+uvloop==0.23.0
 aiosqlite==0.20.0
 bcrypt==4.2.1
 aiofiles==24.1.0
 httpx==0.28.1
 python-multipart==0.0.20
-PyJWT[crypto]==2.9.0
-# Python Docker SDK — required by the DockerSocketDriver (#160) to run the
-# vLLM engine as a sibling container over the mounted host docker socket.
-# GPUs are mapped via docker.types.DeviceRequest (the SDK has no `gpus=`
-# kwarg; that's a CLI-only flag). Only imported when engine_driver=="docker";
-# the default local-subprocess path never touches it.
-docker==7.1.0
+PyJWT[crypto]==2.15.1
 # Chat2 image attachments (#chat2 T5) — server-side re-encode strips EXIF/
 # ancillary chunks and rejects polyglots before anything touches disk.
 # This file is installed ON TOP of the vLLM base image, so this pin also
@@ -21,7 +24,7 @@ docker==7.1.0
 # one with no AVIF plugin, so every image request to the engine failed with
 # HTTP 500 KeyError: 'AVIF'. Bump together with the vLLM base; the Dockerfile
 # asserts this pin still satisfies vLLM's own requirement.
-Pillow==12.3.0
+Pillow==13.0.0
 # Conversation identity (content-derived, keyed ids): app/kvsig_layer is built on
 # this package's PUBLIC API only. An exact pin on purpose: ids are persisted
 # (request_history, lens tables), so a new kvsig release is a reviewed bump that

@@ -287,7 +287,6 @@ export const ENV_FIELDS: EnvFieldSpec[] = [
   ro("VW_CAPTURE_DIR", "advanced", "host", "Capture folder"),
   ro("VW_CONTAINER_GPU_COUNT", "advanced", "host", "GPUs given to the container"),
   ro("VW_ENGINE_DRIVER", "advanced", "host", "How engines are started"),
-  ro("VW_ENGINE_SPAWN", "advanced", "host", "Who starts the engines"),
   ro("LM_ENGINE_IMAGE", "advanced", "host", "Engine image"),
   ro("WARDEN_PORT", "advanced", "host", "Port"),
   ro("VERSION", "advanced", "host", "Version"),

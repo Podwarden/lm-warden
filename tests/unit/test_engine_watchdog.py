@@ -15,11 +15,11 @@ import httpx
 import pytest
 
 from app.runtime.watchdog import (
-    RestartBudget,
     capture_evidence,
     probe_health,
     prune_crash_dirs,
 )
+from tests.unit.runtime.lmw_sup import fake_lmw
 
 
 @dataclass
@@ -74,32 +74,6 @@ async def test_probe_reports_unhealthy_on_connection_error(httpx_mock):
     assert not healthy and "ConnectError" in detail
 
 
-# --- crash-loop guard -------------------------------------------------------
-
-
-def test_budget_allows_up_to_max_then_refuses():
-    b = RestartBudget(max_restarts=3, window_s=3600)
-    for i in range(3):
-        assert b.allow("m", now=100 + i), f"restart {i + 1} should be allowed"
-        b.record("m", now=100 + i)
-    assert not b.allow("m", now=103), "the 4th restart in the window must be refused"
-
-
-def test_budget_forgets_events_outside_the_window():
-    b = RestartBudget(max_restarts=1, window_s=60)
-    b.record("m", now=0)
-    assert not b.allow("m", now=30)
-    assert b.allow("m", now=100), "an old crash must not block a much later restart"
-
-
-def test_budget_reset_on_recovery():
-    b = RestartBudget(max_restarts=1, window_s=3600)
-    b.record("m", now=0)
-    assert not b.allow("m", now=1)
-    b.reset("m")
-    assert b.allow("m", now=2)
-
-
 # --- evidence ---------------------------------------------------------------
 
 
@@ -137,7 +111,7 @@ def test_prune_keeps_only_the_newest_dirs(tmp_path):
     assert kept == ["20260817T020000Z", "20260817T030000Z"], "oldest must go first"
 
 
-# --- check_once: threshold, ordering, crash-loop --------------------------
+# --- check_once: threshold, ordering, crash-loop (lmw answers) -------------
 
 
 @dataclass
@@ -171,12 +145,6 @@ class FakeSup:
     def release_claim(self, mid, holder):
         if self._claims.get(mid) == holder:
             del self._claims[mid]
-
-    def get_port(self, mid):
-        return 9
-
-    def get_host(self, mid):
-        return "h"
 
     def get_pid(self, mid):
         return 4242
@@ -251,33 +219,44 @@ def wd_env(tmp_path, monkeypatch):
     monkeypatch.setattr(watchdog, "_restart", fake_restart)
 
     app_state = type("S", (), {"supervisor": FakeSup()})()
-    return watchdog, s, app_state, calls
+    # lmw probes, keeps the streak and the crash-loop budget: its answers are scripted per test.
+    fake = fake_lmw(monkeypatch)
+    return watchdog, s, app_state, calls, fake
 
 
-@pytest.mark.httpx_mock(assert_all_responses_were_requested=False)
+def _hw(
+    fails: int,
+    *,
+    healthy: bool = False,
+    due: bool = False,
+    recovered: bool = False,
+    detail: str = "HTTP 500: dead",
+) -> dict:
+    return {"probed": True, "healthy": healthy, "detail": detail, "fails": fails,
+            "due": due, "recovered": recovered}  # fmt: skip
+
+
 @pytest.mark.asyncio
-async def test_below_threshold_does_not_restart(wd_env, httpx_mock):
-    watchdog, s, app_state, calls = wd_env
-    httpx_mock.add_response(url="http://h:9/health", status_code=500, is_reusable=True)
-    state, budget = {}, RestartBudget(3, 3600)
+async def test_below_threshold_does_not_restart(wd_env):
+    watchdog, s, app_state, calls, fake = wd_env
+    fake.health_watch_answers["m1"] = [_hw(1), _hw(2)]
 
     for _ in range(2):
-        await watchdog.check_once(s, app_state, state, budget)
+        await watchdog.check_once(s, app_state)
 
     assert calls["restarts"] == [], "two failures under a threshold of three must wait"
-    assert state["m1"] == 2
+    assert len(fake.bodies("models/m1/health-watch")) == 2
+    assert fake.bodies("models/m1/restart-budget") == [], "no restart is due, so none is charged"
 
 
-@pytest.mark.httpx_mock(assert_all_responses_were_requested=False)
 @pytest.mark.asyncio
-async def test_threshold_reached_captures_then_restarts(wd_env, httpx_mock):
+async def test_threshold_reached_captures_then_restarts(wd_env):
     """Ordering matters: recovery destroys the scene, so evidence comes first."""
-    watchdog, s, app_state, calls = wd_env
-    httpx_mock.add_response(url="http://h:9/health", status_code=500, is_reusable=True)
-    state, budget = {}, RestartBudget(3, 3600)
+    watchdog, s, app_state, calls, fake = wd_env
+    fake.health_watch_answers["m1"] = [_hw(1), _hw(2), _hw(3, due=True)]
 
     for _ in range(3):
-        await watchdog.check_once(s, app_state, state, budget)
+        await watchdog.check_once(s, app_state)
 
     assert len(calls["restarts"]) == 1
     assert calls["order"].index("capture") < calls["order"].index("restart")
@@ -286,45 +265,34 @@ async def test_threshold_reached_captures_then_restarts(wd_env, httpx_mock):
     assert calls["restarts"][0][1] == {"max_model_len": 4096}
 
 
-@pytest.mark.httpx_mock(assert_all_responses_were_requested=False)
 @pytest.mark.asyncio
-async def test_recovery_resets_the_failure_streak(wd_env, httpx_mock):
-    watchdog, s, app_state, calls = wd_env
-    httpx_mock.add_response(url="http://h:9/health", status_code=500)
-    httpx_mock.add_response(url="http://h:9/health", status_code=200)
-    state, budget = {}, RestartBudget(3, 3600)
+async def test_recovery_resets_the_failure_streak(wd_env, caplog):
+    watchdog, s, app_state, calls, fake = wd_env
+    fake.health_watch_answers["m1"] = [
+        _hw(1),
+        _hw(0, healthy=True, recovered=True, detail="HTTP 200: ok"),
+    ]
 
-    await watchdog.check_once(s, app_state, state, budget)
-    await watchdog.check_once(s, app_state, state, budget)
+    with caplog.at_level("INFO", logger=watchdog.logger.name):
+        await watchdog.check_once(s, app_state)
+        await watchdog.check_once(s, app_state)
 
-    assert state["m1"] == 0, "a transient blip must not accumulate toward a restart"
-    assert calls["restarts"] == []
+    assert "watchdog: m1 recovered on its own" in [r.getMessage() for r in caplog.records]
+    assert calls["restarts"] == [], "a transient blip must not accumulate toward a restart"
 
 
-@pytest.mark.httpx_mock(assert_all_responses_were_requested=False)
 @pytest.mark.asyncio
-async def test_crash_loop_guard_stops_restarting_and_marks_failed(wd_env, httpx_mock):
-    watchdog, s, app_state, calls = wd_env
-    httpx_mock.add_response(url="http://h:9/health", status_code=500, is_reusable=True)
-    state = {}
-    budget = RestartBudget(3, 3600)
-    for _ in range(3):
-        budget.record("m1")  # budget already spent
+async def test_crash_loop_guard_stops_restarting_and_marks_failed(wd_env):
+    watchdog, s, app_state, calls, fake = wd_env
+    fake.health_watch_answers["m1"] = [_hw(3, due=True)]
+    fake.restart_budget_answers["m1"] = [{"allowed": False}]  # budget already spent
 
     for _ in range(3):
-        await watchdog.check_once(s, app_state, state, budget)
+        await watchdog.check_once(s, app_state)
 
     assert calls["restarts"] == [], "an engine dying on startup must not loop forever"
     assert "status:failed" in calls["order"]
 
-
-# --- orphaned GPU holders ---------------------------------------------------
-# Moved to tests/unit/runtime/test_engine_watchdog.py (#218). The five tests
-# that lived here called reap_orphan_gpu_holders/wait_for_gpu_release with a
-# bare set of live pids; both now take an EngineOwnership, because attributing
-# a GPU process by a 'vllm' substring in its cmdline was killing other tenants'
-# processes. The replacements cover the same behaviours against the new
-# signature, plus the stranger cases the substring match used to fail.
 
 # --- restore after a warden restart -----------------------------------------
 # The engine is a child of the warden process, so a warden restart takes the
@@ -512,13 +480,6 @@ async def test_a_corrupt_kv_value_falls_back_instead_of_crashing(monkeypatch, tm
     assert cfg["failure_threshold"] == 3
 
 
-def test_budget_reconfigure_keeps_history(monkeypatch):
-    b = RestartBudget(max_restarts=3, window_s=3600)
-    b.record("m", now=0)
-    b.reconfigure(1)
-    assert not b.allow("m", now=1), "tightening the limit must apply to past crashes"
-
-
 def test_settings_registry_exposes_every_watchdog_key():
     """The UI renders from RUNTIME_KEYS; a key missing there is invisible and
     a key missing a coercer 500s on PATCH."""
@@ -530,14 +491,13 @@ def test_settings_registry_exposes_every_watchdog_key():
         assert key in _COERCERS, f"{key} has no coercer"
 
 
-@pytest.mark.httpx_mock(assert_all_responses_were_requested=False)
 @pytest.mark.asyncio
-async def test_a_loading_model_is_not_probed(wd_env, httpx_mock):
+async def test_a_loading_model_is_not_probed(wd_env):
     """A reload takes minutes. If the row is not 'loading' during it, the watchdog
     probes the half-started engine, fails, and restarts the load it just began —
     a loop bounded only by the crash-loop guard. Observed in production."""
-    watchdog, s, app_state, calls = wd_env
-    httpx_mock.add_response(url="http://h:9/health", status_code=500, is_reusable=True)
+    watchdog, s, app_state, calls, fake = wd_env
+    fake.health_watch_answers["m1"] = [_hw(3, due=True)]
 
     class LoadingRepo:
         def __init__(self, db):
@@ -556,11 +516,12 @@ async def test_a_loading_model_is_not_probed(wd_env, httpx_mock):
     original = monkeypatch_target.ModelRepo
     monkeypatch_target.ModelRepo = LoadingRepo
     try:
-        await watchdog.check_once(s, app_state, {}, RestartBudget(3, 3600))
+        await watchdog.check_once(s, app_state)
     finally:
         monkeypatch_target.ModelRepo = original
 
     assert calls["restarts"] == [], "a model mid-load must never be restarted"
+    assert fake.bodies("models/m1/health-watch") == [], "and never probed"
 
 
 def test_watchdog_restart_marks_the_row_loading():
@@ -657,6 +618,9 @@ def test_wants_restart_ignores_a_deliberately_unloaded_model():
 # --- the exit-path sweep: restart engines that died with their wrapper ------
 
 
+_STATE = type("S", (), {"stress_leases": None})()
+
+
 def _sweep_env(monkeypatch, tmp_path, rows):
     from app.runtime import watchdog
 
@@ -692,6 +656,7 @@ def _sweep_env(monkeypatch, tmp_path, rows):
     monkeypatch.setattr(watchdog, "_restart", fake_restart)
     monkeypatch.setattr(watchdog, "capture_evidence", fake_capture)
     monkeypatch.setattr(watchdog, "prune_crash_dirs", lambda *a, **k: None)
+    fake_lmw(monkeypatch)  # the crash-loop budget lives in lmw: every charge is allowed
     return watchdog, calls
 
 
@@ -702,9 +667,7 @@ async def test_sweep_restarts_an_engine_that_died_while_serving(monkeypatch, tmp
     every recovery path and stayed dead until a human noticed."""
     rows = [FailedRow("m1", "failed", "vllm subprocess exited (rc=0)", prior_status="loaded")]
     wd, calls = _sweep_env(monkeypatch, tmp_path, rows)
-    out = await wd.restart_crashed_models(
-        FakeSettings(data_dir=tmp_path), None, RestartBudget(3, 3600)
-    )
+    out = await wd.restart_crashed_models(FakeSettings(data_dir=tmp_path), _STATE)
     assert calls["restarts"] == ["m1"]
     assert out == ["m1:loaded"]
 
@@ -716,7 +679,7 @@ async def test_sweep_captures_evidence_before_restarting(monkeypatch, tmp_path):
     which is why /data/crashes was empty after a real crash."""
     rows = [FailedRow("m1", "failed", "boom", prior_status="loaded")]
     wd, calls = _sweep_env(monkeypatch, tmp_path, rows)
-    await wd.restart_crashed_models(FakeSettings(data_dir=tmp_path), None, RestartBudget(3, 3600))
+    await wd.restart_crashed_models(FakeSettings(data_dir=tmp_path), _STATE)
     assert [m for m, _ in calls["captured"]] == ["m1"]
     assert calls["captured"][0][1]["last_error"] == "boom"
 
@@ -727,11 +690,11 @@ async def test_sweep_respects_the_restart_budget(monkeypatch, tmp_path):
     the flag is cleared so the sweep stops retrying it every single tick."""
     rows = [FailedRow("m1", "failed", "boom", prior_status="loaded")]
     wd, calls = _sweep_env(monkeypatch, tmp_path, rows)
-    budget = RestartBudget(max_restarts=1, window_s=3600)
+    fake_lmw(monkeypatch).restart_budget_answers["m1"] = [{"allowed": True}, {"allowed": False}]
     settings = FakeSettings(data_dir=tmp_path)
 
-    first = await wd.restart_crashed_models(settings, None, budget)
-    second = await wd.restart_crashed_models(settings, None, budget)
+    first = await wd.restart_crashed_models(settings, _STATE)
+    second = await wd.restart_crashed_models(settings, _STATE)
 
     assert first == ["m1:loaded"]
     assert second == ["m1:budget-exhausted"]
@@ -749,9 +712,7 @@ async def test_sweep_ignores_rows_it_must_not_touch(monkeypatch, tmp_path):
         FailedRow("genuine-failure", "failed", "OOM"),
     ]
     wd, calls = _sweep_env(monkeypatch, tmp_path, rows)
-    out = await wd.restart_crashed_models(
-        FakeSettings(data_dir=tmp_path), None, RestartBudget(3, 3600)
-    )
+    out = await wd.restart_crashed_models(FakeSettings(data_dir=tmp_path), _STATE)
     assert calls["restarts"] == [] and out == []
 
 
@@ -809,7 +770,7 @@ async def test_restart_repairs_state_when_the_spawn_fails(monkeypatch, tmp_path)
 
     monkeypatch.setattr(watchdog, "ModelRepo", FakeRepo)
     monkeypatch.setattr(watchdog, "open_db", lambda *a, **k: _NullDB())
-    monkeypatch.setattr(watchdog, "reap_orphan_gpu_holders", lambda pids: [])
+    fake_lmw(monkeypatch)  # answers reap-orphans: nothing to kill
     monkeypatch.setattr("app.models.routes_api.start_engine", boom)
 
     alloc = FakeAlloc()
@@ -880,7 +841,7 @@ async def test_restart_keeps_the_restart_flag_lit_while_the_spawn_is_in_flight(
     seen = {}
 
     async def fake_start_engine(
-        settings, sup, port_alloc, model, port, overrides=None, on_spawn=None, load_progress=None
+        settings, sup, port_alloc, model, port, overrides=None, on_spawn=None
     ):
         async with open_db(settings.db_path) as db:
             row = await ModelRepo(db).get("m1")
@@ -896,7 +857,7 @@ async def test_restart_keeps_the_restart_flag_lit_while_the_spawn_is_in_flight(
         def release(self, p):
             pass
 
-    monkeypatch.setattr(watchdog, "reap_orphan_gpu_holders", lambda pids: [])
+    fake_lmw(monkeypatch)  # answers reap-orphans: nothing to kill
     monkeypatch.setattr("app.models.routes_api.start_engine", fake_start_engine)
     app_state = type("S", (), {"supervisor": FakeSup(), "port_allocator": FakeAlloc()})()
 

@@ -83,9 +83,6 @@ path lib/thread3.0.6
 path lib/python3.12/lib-dynload/_tkinter*
 
 # --- site-packages: dead test suites ------------------------------------------
-# PyObjCTest: the plan's "PyObjCTest alone is 15.6 MiB" row (pyobjc's own test
-# suite; the frameworks the Metal probe imports are not tests).
-tree lib/python3.12/site-packages PyObjCTest
 # numpy's test suites: the plan's "numpy ... About 15 MiB of it is test
 # suites" row. tree reaches every nested tests/ dir under numpy/.
 tree lib/python3.12/site-packages/numpy tests

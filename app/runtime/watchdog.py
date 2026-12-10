@@ -1,9 +1,9 @@
 """Engine watchdog: detect a dead engine under a live wrapper, preserve the
 evidence, and restore the model to its pre-crash condition.
 
-Why this exists (2026-08-17). ``RuntimeSupervisor._watch_exit`` awaits
-``handle.wait()`` on the process the driver spawned — for the local driver that
-is the ``vllm serve`` **wrapper**. vLLM v1 runs ``EngineCore`` and the TP workers
+Why this exists (2026-08-17). The supervisor's exit watcher waited on the
+process the driver spawned — for the local driver that is the ``vllm serve``
+**wrapper** (today ``lmw`` watches it the same way). vLLM v1 runs ``EngineCore`` and the TP workers
 underneath it. Four times in one day EngineCore died while the wrapper stayed
 alive, so the wait never returned, ``on_exit`` never fired, the row kept
 ``status='loaded'`` and the proxy forwarded to a dead engine indefinitely:
@@ -21,16 +21,11 @@ same signal the load path already trusts.
 from __future__ import annotations
 
 import asyncio
-import errno
 import json
 import logging
-import os
 import shutil
-import signal
 import subprocess
-import time
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -47,7 +42,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     # Imported for annotations only. watchdog is imported BY the
     # supervisor's callers, not the other way round, so a runtime
     # import here would risk a cycle for no benefit.
-    from app.runtime.supervisor import Supervisor
+    from app.runtime.lmw_supervisor import LmwSupervisor
     from app.system import lmw_internal
 
 logger = logging.getLogger(__name__)
@@ -132,7 +127,7 @@ def engine_health_path(row: Any) -> str:
     """The row's backend health path (``capabilities.health_path``); /health
     when the registry cannot say, so a registry hiccup never stops a probe."""
     try:
-        return str(registry.get(row.backend).capabilities.health_path)
+        return str(registry.for_model(row).capabilities.health_path)
     except Exception:  # noqa: BLE001
         logger.debug("watchdog: could not resolve backend health path for %s; /health", row.id)
         return "/health"
@@ -239,414 +234,8 @@ def prune_crash_dirs(settings, model_id: str) -> None:
             logger.warning("watchdog: could not prune %s", stale)
 
 
-class RestartBudget:
-    """Crash-loop guard. An engine that dies on startup must not be restarted
-    forever: that burns GPU cycles and buries the first crash under identical
-    reports."""
-
-    def __init__(self, max_restarts: int, window_s: float) -> None:
-        self._max = max_restarts
-        self._window = window_s
-        self._events: dict[str, list[float]] = {}
-
-    def allow(self, model_id: str, now: float | None = None) -> bool:
-        now = time.monotonic() if now is None else now
-        events = [t for t in self._events.get(model_id, []) if now - t < self._window]
-        self._events[model_id] = events
-        return len(events) < self._max
-
-    def record(self, model_id: str, now: float | None = None) -> None:
-        now = time.monotonic() if now is None else now
-        self._events.setdefault(model_id, []).append(now)
-
-    def reset(self, model_id: str) -> None:
-        self._events.pop(model_id, None)
-
-    def reconfigure(self, max_restarts: int) -> None:
-        """Apply a live settings change without losing the crash history."""
-        self._max = max_restarts
-
-
-def _gpu_compute_apps() -> list[tuple[int, int]]:
-    """[(pid, used_MiB)] of every GPU compute process. Empty on any failure.
-
-    NVML first (``app/system/gpu_nvml.py``: about 40 ms, capped at 5 s, and
-    the same driver call nvidia-smi makes); nvidia-smi when NVML is not
-    installed, not loadable, forced off or failing. Neither lists a process
-    whose memory the driver does not report. Behind ``lmw`` the NVML reading is
-    ``lmw``'s (``gpu_nvml.snapshot_blocking`` asks its ``gpu/nvml``).
-    """
-    from app.system import gpu_nvml
-
-    snap = gpu_nvml.snapshot_blocking()
-    if snap is not None:
-        return [(int(a["pid"]), int(a["memory_mib"])) for a in snap.get("apps") or []]
-    return _gpu_compute_apps_nvidia_smi()
-
-
-def _gpu_compute_apps_nvidia_smi() -> list[tuple[int, int]]:
-    """[(pid, used_MiB)] from nvidia-smi. Empty on any failure.
-
-    It keeps its own shell-out behind ``lmw`` too, this MR: the fallback when
-    ``gpu_nvml.snapshot_blocking`` (``lmw``'s ``gpu/nvml`` there) gives None; a
-    stateless read that records no probe health, moving with its owner later."""
-    try:
-        out = subprocess.run(  # noqa: S603
-            ["nvidia-smi", "--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"],
-            capture_output=True,
-            text=True,
-            timeout=15,
-            check=False,
-        )
-    except Exception:  # noqa: BLE001
-        return []
-    apps = []
-    for line in out.stdout.splitlines():
-        parts = [x.strip() for x in line.split(",")]
-        if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
-            apps.append((int(parts[0]), int(parts[1])))
-    return apps
-
-
-def _cmdline(pid: int) -> str:
-    try:
-        return (
-            Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
-        )
-    except OSError:
-        return ""
-
-
-def _ppid(pid: int) -> int | None:
-    try:
-        for line in Path(f"/proc/{pid}/status").read_text().splitlines():
-            if line.startswith("PPid:"):
-                return int(line.split()[1])
-    except (OSError, ValueError):
-        return None
-    return None
-
-
-def _sid(pid: int) -> int:
-    """Session id of ``pid``; raises ``OSError`` when it cannot be read.
-
-    #218 — this is the one fact about an orphaned worker that outlives its
-    process tree. ``LocalSubprocessDriver.spawn`` starts every engine with
-    ``start_new_session=True``, so the ``vllm serve`` wrapper is a session
-    LEADER and its session id equals its own pid. EngineCore and the
-    ``VLLM::Worker_TP*`` processes are forked underneath it, inherit that
-    session id, and keep it after the wrapper is dead — which is exactly the
-    state the reaper has to reason about. Nothing else in the corpse still
-    names the warden that started it: the parent chain is broken (that is what
-    makes it an orphan) and the cmdline is just text anyone can produce.
-
-    ``app.system.pid_attribution.read_pgid`` is a second, independent read of
-    the same ``start_new_session=True`` fact via the process GROUP id. Session
-    id is the stronger of the two — a ``setpgid`` moves a process out of its
-    group but nothing short of ``setsid`` moves it out of its session — so the
-    two want unifying onto this one; not in #218's scope, but do not add a
-    third.
-
-    The read fails in two ways the caller must tell apart in its log:
-    ``ProcessLookupError`` (ESRCH) means the pid exited between the nvidia-smi
-    read and here — a harmless race; ``PermissionError`` (EPERM) means the pid
-    is alive in another PID namespace — a boundary the warden cannot cross.
-    Both mean "not attributable", so the caller declines either way — but the
-    2026-09-30 incident log said only ``session=None`` and an operator could
-    not tell which of the two they were looking at (#278 slice 3).
-    """
-    return os.getsid(pid)
-
-
-def _has_live_ancestor(pid: int, live_pids: set[int]) -> bool:
-    """Walk up to see whether this process still belongs to a running engine.
-
-    The container shares the host PID namespace, so orphans are reparented to the
-    container shim rather than PID 1 — "ppid == 1" is NOT a valid orphan test here.
-    Ancestry against the supervisor's live handles is.
-    """
-    seen = 0
-    cur = _ppid(pid)
-    while cur and cur > 1 and seen < 20:
-        if cur in live_pids:
-            return True
-        cur = _ppid(cur)
-        seen += 1
-    return False
-
-
-@dataclass(frozen=True)
-class EngineOwnership:
-    """What this warden can *prove* about which GPU processes are its own (#218).
-
-    ``sessions`` holds the session ids of engines this warden started — i.e.
-    the pids of the ``vllm serve`` wrappers it spawned, live or already exited,
-    because the local driver makes every wrapper a session leader (see
-    :func:`_sid`). Membership of one of those sessions is the ownership signal:
-    a process is ours only if it was forked underneath a wrapper we started.
-
-    ``live_pids`` holds the wrapper pids the supervisor still has a running
-    handle for. Those are the "do not touch" set — their workers belong to a
-    model that is serving right now.
-
-    An EMPTY ``sessions`` set means "this warden cannot attribute anything",
-    and the reaper then kills nothing at all. That is the deliberate choice
-    #218 asks for. After a warden restart the in-memory handle table is gone
-    and ``RuntimeRepo.clear_all()`` has already wiped the persisted pids, so
-    the previous generation's session ids are unrecoverable — and a pid read
-    back from disk after a restart names whatever the kernel has since handed
-    that number to, which is how you kill a stranger. Missing an orphan costs
-    one failed reload and an operator-visible "Free memory on device cuda:0"
-    error; killing another tenant's engine costs them their job with no
-    warning and no way back. We take the recoverable failure.
-    """
-
-    sessions: frozenset[int] = frozenset()
-    live_pids: frozenset[int] = frozenset()
-
-
-# model_id -> [(wrapper pid, monotonic timestamp it was recorded), ...].
-#
-# #218 — the ownership signal for an orphaned worker is its session id, which
-# equals the pid of the wrapper that fathered it. But the supervisor drops the
-# handle the instant the wrapper exits (``_watch_exit`` pops it in the same
-# breath as flipping the row to 'failed'), so on the exit-path sweep —
-# the commonest crash shape here — ``sup.get_pid`` already returns None and
-# that pid is gone before anything gets a chance to reap. This ledger keeps it.
-#
-# A model may hold MORE THAN ONE wrapper pid at once. A crash, a fast
-# replacement spawn, and a slow exit-watcher leave the first wrapper dead
-# with its workers still holding VRAM while the second wrapper is already
-# registered — and a wrapper that dies within a single watchdog interval is
-# never seen by a tick-based ``remember_wrapper_pids`` sample at all (the
-# 2026-09-30 double spawn). So pids are ALSO recorded at spawn time, through
-# the supervisor's ``on_wrapper_spawn`` hook, and EVERY fresh pid for a model
-# goes into ``engine_ownership`` on a restart. The ledger is the only copy of
-# a pid the handle table has already forgotten.
-#
-# Deliberately in-process and NOT persisted: a pid is only meaningful for the
-# lifetime of the process table that issued it.
-_WRAPPER_PIDS: dict[str, list[tuple[int, float]]] = {}
-
-# How long a remembered wrapper pid may be trusted. Pid numbers wrap, and a
-# model that failed and was never restarted would otherwise leave its pid in
-# the ledger indefinitely, until the kernel hands that number to a stranger who
-# then looks like one of ours. A restart happens within a tick or two of the
-# crash, so a quarter of an hour is generous for the legitimate use and short
-# enough that wraparound is not a realistic worry.
-_WRAPPER_PID_TTL_S = 900.0
-
-# A model is (re)spawned at most once per load, and a load needs a crash plus
-# a sweep interval, so a handful of pids per model covers every shape. The cap
-# only guards a churning model from pinning ledger memory.
-_WRAPPER_PID_CAP = 8
-
-
-def _fresh_entries(model_id: str) -> list[tuple[int, float]] | None:
-    """The model's ledger entries still inside the TTL, or None if it has none.
-
-    Expired entries are pruned on the way out and the model's key dropped when
-    its last entry expires, so a never-restarted model leaves no pid behind.
-    """
-    entries = _WRAPPER_PIDS.get(model_id)
-    if not entries:
-        return None
-    now = time.monotonic()
-    fresh = [e for e in entries if now - e[1] <= _WRAPPER_PID_TTL_S]
-    if not fresh:
-        _WRAPPER_PIDS.pop(model_id, None)
-        return None
-    if len(fresh) < len(entries):
-        _WRAPPER_PIDS[model_id] = fresh
-    return fresh
-
-
-def record_wrapper_pid(model_id: str, pid: int | None) -> None:
-    """Remember that this warden spawned wrapper ``pid`` for ``model_id``.
-
-    Called at spawn time by the supervisor (``on_wrapper_spawn``) so a wrapper
-    that dies before the next tick is still in the ledger, and on every tick
-    by ``remember_wrapper_pids`` for the pid the supervisor still holds.
-    Re-recording a pid refreshes its stamp instead of duplicating it.
-    """
-    if not pid:
-        return
-    now = time.monotonic()
-    entries = _WRAPPER_PIDS.get(model_id, [])
-    kept = [(p, t) for p, t in entries if p != pid and now - t <= _WRAPPER_PID_TTL_S]
-    kept.append((pid, now))
-    _WRAPPER_PIDS[model_id] = kept[-_WRAPPER_PID_CAP:]
-
-
-def remember_wrapper_pids(sup: Supervisor) -> None:
-    """Snapshot the supervisor's live wrapper pids into the session ledger."""
-    for model_id in list(sup._handles):  # noqa: SLF001 — no public "all handles" read
-        record_wrapper_pid(model_id, sup.get_pid(model_id))
-
-
-def forget_wrapper_pids(keep: set[str]) -> None:
-    """Drop ledger entries for models that no longer exist."""
-    for gone in [m for m in _WRAPPER_PIDS if m not in keep]:
-        _WRAPPER_PIDS.pop(gone, None)
-
-
-def fresh_wrapper_pids(model_id: str) -> list[int]:
-    """Every wrapper pid still fresh enough to attribute sessions to, newest first."""
-    entries = _fresh_entries(model_id)
-    return [pid for pid, _ in reversed(entries)] if entries else []
-
-
-def last_wrapper_pid(model_id: str) -> int | None:
-    """Last wrapper pid observed for ``model_id``, if still fresh enough to act on."""
-    entries = _fresh_entries(model_id)
-    return entries[-1][0] if entries else None
-
-
-def engine_ownership(
-    sup: Supervisor, *, also_sessions: Iterable[int | None] = ()
-) -> EngineOwnership:
-    """Read the supervisor's handle table into an :class:`EngineOwnership`.
-
-    ``also_sessions`` carries wrapper pids the supervisor no longer holds a
-    handle for — the engine ``_restart`` just force-unloaded, or one recovered
-    from the ledger. Those are precisely the sessions whose workers are still
-    holding VRAM, so leaving them out would make the reaper a no-op on the only
-    case it exists for. Callers must sample them BEFORE the unload:
-    ``Supervisor.unload`` pops the handle in a ``finally``, after which
-    ``get_pid`` returns None and the session id is unrecoverable.
-    """
-    sessions: set[int] = {p for p in also_sessions if p}
-    live: set[int] = set()
-    # Private read: there is no public accessor that also includes handles
-    # whose process has exited, and those are exactly the ones whose workers
-    # may still be holding VRAM. ``parent_pid_to_model()`` filters them out.
-    for model_id, handle in sup._handles.items():  # noqa: SLF001
-        pid = sup.get_pid(model_id)
-        if not pid:
-            continue
-        sessions.add(pid)
-        if getattr(handle, "returncode", None) is None:
-            live.add(pid)
-    return EngineOwnership(frozenset(sessions), frozenset(live))
-
-
-def _classify_gpu_holders(
-    owned: EngineOwnership,
-) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]:
-    """Partition the GPU compute apps into (reapable, declined).
-
-    *Reapable*: forked under a wrapper this warden spawned, and that wrapper is
-    gone — a true orphan of ours.
-    *Declined*: holds VRAM and is NOT provably ours. Returned, rather than
-    silently dropped, so the caller can say out loud what it left alone and why;
-    an operator staring at a failed reload needs to see that something else on
-    the box is sitting on the memory.
-    Processes belonging to a live engine of ours are in neither list — they are
-    simply fine, and reporting them as "declined" would bury the interesting case.
-    """
-    reapable: list[tuple[int, str]] = []
-    declined: list[tuple[int, str]] = []
-    live = set(owned.live_pids)
-    for pid, used in _gpu_compute_apps():
-        cmd = _cmdline(pid)
-        try:
-            sid = _sid(pid)
-        except OSError as exc:
-            # Gone (ESRCH) or unreadable (EPERM): not attributable, and never
-            # a kill — but say WHICH, because a bare session=None after a
-            # multi-gigabyte refusal sent the 2026-09-30 operator guessing
-            # between a pid-namespace boundary and a race (#278 slice 3).
-            code = errno.errorcode.get(exc.errno, str(exc.errno))
-            declined.append(
-                (pid, f"session=unreadable ({code}) not one of ours; {used} MiB; {cmd[:80]}")
-            )
-            continue
-        if sid is None or sid not in owned.sessions:
-            # #218 — this test used to be ``"vllm" in cmd.lower()``, which is
-            # not an ownership signal at all. A second vllm-warden on the same
-            # box, another team's vLLM container, and a researcher's
-            # ``python -m vllm.entrypoints.openai.api_server`` all matched it,
-            # and all were SIGKILLed the moment this warden recovered a crashed
-            # model. Session membership is a fact about who forked the process;
-            # a substring of argv is a fact about nothing.
-            declined.append((pid, f"session={sid} not one of ours; {used} MiB; {cmd[:80]}"))
-            continue
-        if sid in live or _has_live_ancestor(pid, live):
-            continue  # belongs to an engine that is still running
-        if "VLLM::" not in cmd and "vllm" not in cmd.lower():
-            # Defence in depth, NOT the ownership test. Session ids are pids and
-            # pid numbers wrap, so a session we recorded could in principle be
-            # re-created by an unrelated leader. Requiring the process to also
-            # look like a vLLM engine keeps that rare collision from becoming a
-            # kill.
-            declined.append(
-                (
-                    pid,
-                    f"in our session {sid} but does not look like vLLM; {used} MiB; {cmd[:80]}",
-                )
-            )
-            continue
-        reapable.append((pid, cmd))
-    return reapable, declined
-
-
-def reap_orphan_gpu_holders(owned: EngineOwnership) -> list[int]:
-    """SIGKILL *this warden's* vLLM workers that still hold VRAM with no live engine.
-
-    ``unload(force=True)`` only reaps the process the driver spawned — the
-    ``vllm serve`` wrapper. The TP workers are its grandchildren and they SURVIVE
-    it: observed 2026-08-17 with four ``VLLM::Worker_TP*`` processes holding
-    10550 MiB each long after EngineCore and the wrapper were gone. Any reload
-    then dies with "Free memory on device cuda:0 (4.98/15.6 GiB) is less than
-    desired (14.82 GiB)", which is a wasted restart and a wasted crash budget.
-
-    A process is killed only when all three hold: it holds GPU memory, it lives
-    in a session rooted at a wrapper THIS warden spawned (``owned.sessions``),
-    and that wrapper is no longer running. Anything it cannot positively
-    attribute it leaves alone and logs — see :class:`EngineOwnership` for why
-    that trade is the right way round.
-    """
-    reapable, declined = _classify_gpu_holders(owned)
-    if declined:
-        logger.warning(
-            "watchdog: leaving %d GPU process(es) alone — not provably ours (#218): %s",
-            len(declined),
-            "; ".join(f"pid {pid}: {why}" for pid, why in declined),
-        )
-    killed = []
-    for pid, cmd in reapable:
-        try:
-            os.kill(pid, signal.SIGKILL)
-            killed.append(pid)
-            logger.warning("watchdog: killed orphaned GPU holder %s (%s)", pid, cmd[:60])
-        except (ProcessLookupError, PermissionError) as exc:
-            logger.warning("watchdog: could not kill orphan %s: %s", pid, exc)
-    return killed
-
-
-async def wait_for_gpu_release(
-    owned: EngineOwnership, *, timeout_s: float = 30.0, interval_s: float = 2.0
-) -> bool:
-    """Wait until none of *our* orphaned processes still holds VRAM. Freeing is
-    not instant after SIGKILL, and reloading too early reproduces the very
-    failure we are recovering from.
-
-    Only processes the reaper would kill are waited on. A foreign GPU holder is
-    not going to release anything because we asked nicely, so blocking on one
-    would just add 30s to a reload that is going to fail either way — the
-    declined-kill log line is what tells the operator about it.
-    """
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        reapable, _ = await asyncio.to_thread(_classify_gpu_holders, owned)
-        if not reapable:
-            return True
-        await asyncio.sleep(interval_s)
-    return False
-
-
 def _restart_superseded(
-    sup: Supervisor, model_id: str, generation_at_start: int, spawned_generation: int | None
+    sup: LmwSupervisor, model_id: str, generation_at_start: int, spawned_generation: int | None
 ) -> bool:
     """#278 — True when a newer load has since owned ``model_id`` so this
     restart's terminal status write must be dropped, not applied.
@@ -666,21 +255,11 @@ def _restart_superseded(
     return sup.get_generation(model_id) != generation_at_start or sup.is_running(model_id)
 
 
-def _behind_lmw(sup: Any) -> bool:
-    """Whether ``sup`` is the supervisor behind ``lmw`` (``lmw`` spawns the engines,
-    keeps their runs, reaps their orphans and sweeps their logs). Imported here:
-    ``lmw_supervisor`` imports the supervisor, which this module must not."""
-    from app.runtime.lmw_supervisor import behind_lmw  # noqa: PLC0415
-
-    return behind_lmw(sup)
-
-
 async def _reap_in_lmw(model_id: str, doomed_pids: list[int | None]) -> None:
-    """The restart's orphan reap, behind ``lmw``: one call to ``reap-orphans`` with
-    the pids sampled before the force-unload. lmw logs what it kills and declines;
-    the "VRAM still held" line is logged here from its answer, as the Python path
-    logs it. lmw unavailable: proceed as with no GPU apps (the Python reaper's empty
-    list), with one warning."""
+    """The restart's orphan reap: one call to ``lmw``'s ``reap-orphans`` with the
+    pids sampled before the force-unload. lmw logs what it kills and declines;
+    the "VRAM still held" line is logged here from its answer. lmw unavailable:
+    proceed as with no GPU apps, with one warning."""
     from app.system import lmw_internal  # noqa: PLC0415
 
     try:
@@ -770,30 +349,18 @@ async def _restart(
                     model_id,
                 )
                 return "skipped: row changed"
-        # Sampled BEFORE the unload, and falling back to the ledger when the
-        # wrapper already exited on its own: these pids are the session ids of
-        # the very workers the reaper has to find (#218), and ``unload`` pops
-        # the handle in a ``finally``, after which they are unrecoverable.
-        # EVERY fresh ledger entry goes in, not just the newest: a double
-        # spawn leaves the first wrapper's workers in the FIRST wrapper's
-        # session, and that pid is only in the ledger (#278 slice 3).
-        doomed_pids = [sup.get_pid(model_id), *fresh_wrapper_pids(model_id)]
+        # Sampled BEFORE the unload: this pid is the session id of the very
+        # workers the reaper has to find (#218), and ``unload`` pops the handle
+        # in a ``finally``, after which it is unrecoverable. lmw's engine table
+        # holds the earlier wrappers of a double spawn (#278 slice 3).
+        doomed_pids = [sup.get_pid(model_id)]
         # force=True is the step a plain reload misses: the stale wrapper still
         # holds its port and GPU claims, so a fresh spawn would fail on both.
         await sup.unload(model_id, force=True)
 
         # force-unload kills only the wrapper the driver spawned; the TP workers
         # are its grandchildren and survive, still holding all the VRAM.
-        if _behind_lmw(sup):
-            # Behind lmw the ledger is lmw's engine table and lmw reaps (MR5a).
-            await _reap_in_lmw(model_id, doomed_pids)
-        else:
-            owned = engine_ownership(sup, also_sessions=tuple(doomed_pids))
-            # Off the loop: the GPU holder list is a blocking read (NVML, lmw's
-            # internal API behind lmw with VW_ENGINE_SPAWN=python, or nvidia-smi).
-            killed = await asyncio.to_thread(reap_orphan_gpu_holders, owned)
-            if killed and not await wait_for_gpu_release(owned):
-                logger.error("watchdog: VRAM still held after killing %s; reloading anyway", killed)
+        await _reap_in_lmw(model_id, doomed_pids)
 
         async with open_db(settings.db_path) as db:
             model = await ModelRepo(db).get(model_id)
@@ -852,7 +419,6 @@ async def _restart(
                 port,
                 overrides,
                 on_spawn=_on_spawn,
-                load_progress=getattr(app_state, "load_progress", None),
             )
         )
         sup.register_load_runner(model_id, load_task)
@@ -902,7 +468,7 @@ async def _restart(
             # 'loading' when the pod restarted hours later.
             #
             # Put it back to 'failed' and restore the restart flag, so the next
-            # sweep retries it under the RestartBudget rather than the row
+            # sweep retries it under the crash-loop budget rather than the row
             # silently leaving the recoverable set.
             async with open_db(settings.db_path) as db:
                 await ModelRepo(db).update_status(
@@ -1015,19 +581,19 @@ async def restore_after_warden_restart(settings, app_state) -> list[str]:
     return restored
 
 
-async def restart_crashed_models(settings, app_state, budget) -> list[str]:
+async def restart_crashed_models(settings, app_state) -> list[str]:
     """Restart engines that died while the warden stayed up.
 
     ``check_once`` only probes rows the DB believes are ``loaded``. When the
-    engine's own wrapper exits, the supervisor's ``_watch_exit`` gets there
+    engine's own wrapper exits, the supervisor's exit watcher gets there
     first and flips the row to ``failed`` -- at which point the health-probe
     loop stops looking at it forever and NOTHING restarts it. That is the gap
     that kept prod down twice on 2026-08-18 (09:15 and 13:11), both times
     until a human noticed.
 
-    Shares the SAME ``RestartBudget`` as the probe path on purpose: a model
-    flapping between the two paths must still hit one combined ceiling rather
-    than getting a fresh allowance from each.
+    Charges the SAME crash-loop budget (in ``lmw``) as the probe path on purpose:
+    a model flapping between the two paths must still hit one combined ceiling
+    rather than getting a fresh allowance from each.
 
     Evidence is captured BEFORE the restart, because the restart overwrites
     the live engine log with a fresh startup. The probe path already did this;
@@ -1036,24 +602,15 @@ async def restart_crashed_models(settings, app_state, budget) -> list[str]:
     """
     async with open_db(settings.db_path) as db:
         rows = await ModelRepo(db).list_all()
-    # NB the wrapper-pid ledger (#218) is refreshed by ``check_once``, which
-    # ``run_watchdog_forever`` always runs immediately before this sweep. It is
-    # not refreshed here on purpose: by the time a row reaches this path its
-    # wrapper has usually already exited and the supervisor has dropped the
-    # handle, so re-reading it now would find nothing the earlier pass did not.
     out = []
     leases = getattr(app_state, "stress_leases", None)
-    in_lmw = _behind_lmw(getattr(app_state, "supervisor", None))
     for row in (r for r in rows if wants_restart(r, leases=leases)):
-        if in_lmw:
-            # The crash-loop budget lives in lmw; max_restarts is the loop's live value.
-            cfg = getattr(app_state, "watchdog_cfg", None) or {}
-            max_restarts = cfg.get("max_restarts", settings.watchdog_max_restarts)
-            allowed = await _charge_in_lmw(settings, row.id, max_restarts)
-            if allowed is None:
-                continue  # lmw unavailable: not an exhausted budget; try next tick
-        else:
-            allowed = budget.allow(row.id)
+        # The crash-loop budget lives in lmw; max_restarts is the loop's live value.
+        cfg = getattr(app_state, "watchdog_cfg", None) or {}
+        max_restarts = cfg.get("max_restarts", settings.watchdog_max_restarts)
+        allowed = await _charge_in_lmw(settings, row.id, max_restarts)
+        if allowed is None:
+            continue  # lmw unavailable: not an exhausted budget; try next tick
         if not allowed:
             logger.error("watchdog: %s exceeded the restart budget — leaving it failed", row.id)
             # Drop the flag so the sweep stops retrying it every tick and the
@@ -1074,8 +631,6 @@ async def restart_crashed_models(settings, app_state, budget) -> list[str]:
             },
         )
         prune_crash_dirs(settings, row.id)
-        if not in_lmw:
-            budget.record(row.id)
         try:
             outcome = await _restart(
                 settings,
@@ -1092,9 +647,7 @@ async def restart_crashed_models(settings, app_state, budget) -> list[str]:
     return out
 
 
-async def check_once(
-    settings, app_state, state: dict, budget: RestartBudget, cfg: dict | None = None
-) -> None:
+async def check_once(settings, app_state, cfg: dict | None = None) -> None:
     """One watchdog pass over every model the DB believes is loaded."""
     cfg = cfg or {
         "failure_threshold": settings.watchdog_failure_threshold,
@@ -1102,27 +655,13 @@ async def check_once(
     }
     threshold = cfg["failure_threshold"]
     sup = app_state.supervisor
-    in_lmw = _behind_lmw(sup)
     async with open_db(settings.db_path) as db:
         rows = await ModelRepo(db).list_all()
-
-    # Refresh the wrapper-pid ledger while the handles are still there — after
-    # a crash the supervisor has already dropped them, and that pid is the only
-    # ownership signal an orphaned worker carries (#218). Pruned against the
-    # full row set so a deleted model does not leave a pid behind to be
-    # confused with whatever the kernel reissues that number to.
-    remember_wrapper_pids(sup)
-    forget_wrapper_pids({r.id for r in rows})
 
     # 'loading' is deliberately skipped: the load path owns that window and has
     # its own timeout. Probing it would restart a model that is merely slow.
     loaded = [r for r in rows if r.status == "loaded"]
-    live = {r.id for r in loaded}
-    if in_lmw:
-        await _retain_in_lmw([r.id for r in loaded])
-    else:
-        for gone in [k for k in state if k not in live]:
-            state.pop(gone, None)
+    await _retain_in_lmw([r.id for r in loaded])
 
     leases = getattr(app_state, "stress_leases", None)
     for row in loaded:
@@ -1137,33 +676,16 @@ async def check_once(
         # after three.
         if leases is not None and leases.is_held(row.id):
             continue
-        if in_lmw:
-            # lmw probes, keeps the streak and answers; the lines stay Python's.
-            watch = await _health_watch_in_lmw(row, threshold)
-            if watch is None or not watch.probed:
-                continue  # lmw unavailable, or no entry for the model: nothing to probe
-            if watch.healthy:
-                if watch.recovered:
-                    logger.info("watchdog: %s recovered on its own", row.id)
-                continue
-            fails, detail = watch.fails, watch.detail
-            due = watch.due
-        else:
-            port = sup.get_port(row.id)
-            if port is None:
-                continue  # no runtime record yet; nothing to probe
-            host = sup.get_host(row.id) or "127.0.0.1"
-            healthy, detail = await probe_health(host, port, engine_health_path(row))
-            if healthy:
-                if state.get(row.id):
-                    logger.info("watchdog: %s recovered on its own", row.id)
-                state[row.id] = 0
-                budget.reset(row.id)
-                continue
-
-            state[row.id] = state.get(row.id, 0) + 1
-            fails = state[row.id]
-            due = fails >= threshold
+        # lmw probes, keeps the streak and answers; the lines stay Python's.
+        watch = await _health_watch_in_lmw(row, threshold)
+        if watch is None or not watch.probed:
+            continue  # lmw unavailable, or no entry for the model: nothing to probe
+        if watch.healthy:
+            if watch.recovered:
+                logger.info("watchdog: %s recovered on its own", row.id)
+            continue
+        fails, detail = watch.fails, watch.detail
+        due = watch.due
         logger.warning(
             "watchdog: %s health probe failed (%d/%d): %s",
             row.id,
@@ -1174,8 +696,6 @@ async def check_once(
         if not due:
             continue
 
-        if not in_lmw:
-            state[row.id] = 0
         handle = sup._handles.get(row.id)  # noqa: SLF001 — exit code is the evidence
         overrides = sup.get_overrides(row.id)  # preserves an auto-capped context
         report = {
@@ -1202,14 +722,11 @@ async def check_once(
             "effective_overrides": overrides,
         }
 
-        if in_lmw:
-            allowed = await _charge_in_lmw(settings, row.id, cfg["max_restarts"])
-            if allowed is None:
-                # lmw already reset the streak when it answered `due`, so the next restart
-                # attempt comes only after another `failure_threshold` failed probes.
-                continue  # lmw unavailable: skip this pass, no evidence and no write
-        else:
-            allowed = budget.allow(row.id)
+        allowed = await _charge_in_lmw(settings, row.id, cfg["max_restarts"])
+        if allowed is None:
+            # lmw already reset the streak when it answered `due`, so the next restart
+            # attempt comes only after another `failure_threshold` failed probes.
+            continue  # lmw unavailable: skip this pass, no evidence and no write
         if not allowed:
             report["restart"] = "refused: crash-loop guard"
             capture_evidence(settings, row.id, report=report)
@@ -1226,8 +743,6 @@ async def check_once(
 
         # Evidence BEFORE recovery — the restart destroys the scene.
         crash_dir = capture_evidence(settings, row.id, report=report)
-        if not in_lmw:
-            budget.record(row.id)
         logger.error(
             "watchdog: %s engine is dead (%s); evidence in %s — restarting",
             row.id,
@@ -1257,31 +772,8 @@ async def check_once(
         logger.warning("watchdog: %s restart finished with status=%s", row.id, outcome)
 
 
-async def _sweep_engine_logs(app_state: Any) -> None:
-    """Rotate engine logs that grew past the cap mid-run (#216).
-
-    The in-container driver's spawn-time rename only works while no writer
-    holds the file; a long-lived engine appends to the same O_APPEND fd for
-    weeks, so the sweep copy-truncates instead. It is housekeeping, not
-    health probing — it runs even when the watchdog is disabled — and it
-    must never stop the loop: a failure is logged and retried next tick.
-    """
-    try:
-        supervisor = app_state.supervisor
-        # Build the live set on the event loop: the handle table is owned
-        # by the loop and a load or unload racing a worker-thread read
-        # would raise "dictionary changed size during iteration". Only
-        # the driver's file work goes to the thread.
-        live = supervisor.live_engine_ids()
-        await asyncio.to_thread(supervisor.sweep_engine_logs, live)
-    except Exception:
-        logger.exception("watchdog: engine log sweep failed; continuing")
-
-
 async def run_watchdog_forever(settings, app_state) -> None:
-    state: dict[str, int] = {}
     cfg = await live_config(settings)
-    budget = RestartBudget(cfg["max_restarts"], settings.watchdog_restart_window_s)
     logger.info(
         "engine watchdog started (every %ss, %s consecutive failures to act, restore-on-boot=%s)",
         cfg["interval_s"],
@@ -1303,20 +795,15 @@ async def run_watchdog_forever(settings, app_state) -> None:
         try:
             cfg = await live_config(settings)
             app_state.watchdog_cfg = cfg
-            budget.reconfigure(cfg["max_restarts"])
-            # In-run log rotation runs on EVERY tick, even with health
-            # probing disabled: a disabled watchdog does not mean the
-            # engines stop logging. Behind lmw, lmw sweeps on its own tick.
-            if not _behind_lmw(app_state.supervisor):
-                await _sweep_engine_logs(app_state)
+            # lmw sweeps the engine logs on its own tick.
             if cfg["enabled"]:
-                await check_once(settings, app_state, state, budget, cfg)
+                await check_once(settings, app_state, cfg)
                 # Runs AFTER check_once so a model the probe path just gave up
                 # on is picked up on the next tick rather than restarted twice
                 # in the same pass. Covers the engines that died with their
                 # wrapper, which check_once can never see (it only looks at
                 # rows the DB believes are 'loaded').
-                swept = await restart_crashed_models(settings, app_state, budget)
+                swept = await restart_crashed_models(settings, app_state)
                 if swept:
                     logger.warning("watchdog: restarted crashed engines: %s", swept)
         except asyncio.CancelledError:

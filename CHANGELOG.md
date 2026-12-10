@@ -7,6 +7,55 @@ date-versioned: `vYYYY.MM.DD.N`, where `N` counts the releases made that day.
 
 ## [Unreleased]
 
+## [v2026.12.09.1] — 2026-12-09
+
+### Added
+
+- **A model can pin its engine module version** with `engine_module_version`, for example
+  `0.5.0` or a nightly such as `0.6.0-nightly.20261207`. Without a pin, a model uses the
+  module's newest release. A prerelease (a nightly) is used only by a model that pins it, so
+  a module that has only nightly builds is now offered, but saving a model on it needs a
+  pin. The pin is checked when you save: a version that is not installed is refused (422),
+  and the model's `engine_settings` are checked against the pinned version. If a pinned
+  version is removed later, the model shows the reason in `engine_error` and a load is
+  refused before any GPU is taken. Changing a model to another engine drops its pin.
+  `GET /api/system/backends` adds `module_versions` (the installed versions of each engine
+  module, newest first) and `has_release`. A built-in engine takes no `engine_module_version`;
+  vLLM keeps its own `engine_vllm_version`. Existing installs: nothing changes. The new
+  `models.engine_module_version` column (migration 0075) is empty for every existing model.
+
+### Changed
+
+- The Python engine path is gone: `lmw` alone starts, watches and stops the engines, keeps their ports, GPUs and load progress, and reads the GPUs. Nothing changes for an install running the default. `VW_ENGINE_SPAWN` is no longer read; an install that still sets it gets a warning at start and runs on `lmw`. To go back to the Python path, roll back to v2026.12.08.3 (no database restore is needed) and set `VW_ENGINE_SPAWN=python` there; develop's migration 0075 (`engine_module_version`) ships in the same release, so a model pinned with `engine_module_version` loses the pin on that rollback. The `docker` Python package is no longer in the image.
+- **Engines no longer report usage statistics.** Upstream vLLM sends anonymous usage statistics (hardware, model architecture, settings; never request content) unless told not to, and the Hugging Face hub library sends telemetry. Every engine now starts with `VLLM_NO_USAGE_STATS=1`, `DO_NOT_TRACK=1` and `HF_HUB_DISABLE_TELEMETRY=1`. A model can still opt in with `VLLM_NO_USAGE_STATS=0` in its extra environment. **`HF_HUB_OFFLINE=1` now reaches the engine too:** before, it stopped LM Warden's own downloads, but the engine, started with the Hugging Face repo id and token, could still contact the hub when it loaded a model. Upgrade note: an install that sets `HF_HUB_OFFLINE=1` must have every model it loads already in the model cache; a load whose files are missing now fails instead of downloading them.
+- Behind `lmw`, the docker engine driver now reaches a Docker daemon over TCP
+  (`DOCKER_HOST=tcp://…`, `https://…`), with TLS from `DOCKER_TLS_VERIFY`/`DOCKER_CERT_PATH` and the
+  proxy environment applied as the app's Docker client did; other `DOCKER_HOST` values are refused
+  with the Docker SDK's own message instead of pointing at `VW_ENGINE_SPAWN=python`.
+- Behind `lmw` with the docker engine driver, image pulls run the Docker credential helpers (`credsStore`, `credHelpers`) like the Python path did (helper asked first, the static `auths` entry when it has nothing, a missing or failing helper fails the load with docker-py's message), so a private registry behind a helper no longer needs a pre-pull or `VW_ENGINE_SPAWN=python`. Before this, when a helper was configured `lmw` pulled anonymously (or with a static `auths` entry) and never asked the helper; it now asks the helper first, as the Python path did.
+- Behind `lmw`, the engine health checks (load and watchdog) now work through a proxy given as an
+  `https://` URL, as they did in the app. Its certificate is checked against the system's CA
+  certificates plus a built-in Mozilla set, and a TLS failure shows as `ProxyError` with the TLS
+  library's message.
+
+### Security
+
+- **Dependencies with fixable Critical advisories are upgraded.** A vulnerability scan flagged three of LM Warden's dependencies with Critical advisories that have fixed releases: the web console's Next.js goes from 15.5.9 to 15.5.29 (with `eslint-config-next` and `@next/bundle-analyzer` to match), Pillow (image uploads in Chat, and the Pillow the bundled vLLM engine runs with) from 12.3.0 to 13.0.0, and PyJWT (console sign-in sessions) from 2.9.0 to 2.15.1. The macOS bundle's lock is updated to the same versions. The Docker image also patches what the vLLM base image ships: certifi goes to 2026.11.20 and uv to 0.13.13 in the system Python, and Ubuntu's `python3-jwt` package (PyJWT 2.7.0, unused: LM Warden imports its own PyJWT) is removed, together with the packages that depend on it (`python3-oauthlib`, `python3-lazr.restfulclient`, `python3-launchpadlib`, `python3-software-properties`, `software-properties-common`). The image no longer has `add-apt-repository`. Existing installs: nothing to do. Sign-in sessions issued before the upgrade stay valid. If you set `VW_JWT_SECRET` yourself to a value shorter than 32 bytes, PyJWT now logs an `InsecureKeyLengthWarning`; it still works, but use a longer secret (the generated one is 64 random bytes). uvloop (the event loop the server runs on) is now pinned at 0.23.0: 0.24.0 leaves a stray pipe open in every process the server starts (the KV store daemon, the model downloader).
+
+### Fixed
+
+- **A model pinned to the removed bundled vLLM build loads again.** v2026.12.04.1 replaced the
+  bundled build `0.34.0rc1.dev1202-pr69165` with `0.34.1rc1.dev248-g8c102bebd` and asked operators
+  to re-pin by hand; a model left on the old id was refused at every load, and after an update the
+  watchdog spent its restart budget on it. The database upgrade now moves those pins to
+  `0.34.1rc1.dev248-g8c102bebd` (migration 0076). Other pins are untouched.
+- **Upgrade note for v2026.12.07.1, corrected: stacks run with plain `docker compose`.** A stack
+  file taken from the PodWarden catalogue keeps its Caddyfile inline (`configs:`), and
+  `docker compose up -d` does not recreate Caddy when only that inline Caddyfile changed. After
+  removing the `ui` service, Caddy keeps sending `/ui` to the deleted container until it restarts.
+  Run `docker compose up -d --remove-orphans`, then `docker compose up -d --force-recreate caddy`.
+  `install.sh --start` and a PodWarden redeploy already restart Caddy.
+
 ## [v2026.12.08.3] — 2026-12-08
 
 ### Added

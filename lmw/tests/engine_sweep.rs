@@ -7,11 +7,14 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use lmw::engine::docker::fake::FakeDaemon;
+use lmw::engine::docker::run::DockerSpawn;
 use lmw::engine::log::log_path;
 use lmw::engine::sweep::{
     run_sweeps, sweep_tick, SweepConfig, DEFAULT_INTERVAL, DEFAULT_MAX_BYTES,
 };
-use lmw::engine::table::{EngineTable, SpawnRequest, WaitOutcome};
+use lmw::engine::table::{DockerSettings, EngineTable, SpawnRequest, WaitOutcome};
+use serde_json::{json, Value};
 
 fn sh(dir: &Path, model_id: &str, script: &str) -> SpawnRequest {
     SpawnRequest {
@@ -75,6 +78,70 @@ async fn sweep_tick_live_models_only() {
     );
     table.terminate_all(Duration::from_secs(1)).await;
     assert!(!table.is_running(&live.run_id));
+}
+
+/// A docker run's log is its pump's (truncated per spawn, never rotated): the sweep leaves
+/// it alone even when it is over the cap, and still sweeps a live local run's.
+#[tokio::test]
+async fn sweep_tick_skips_docker_runs() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/docker_driver");
+    let read = |rel: &str| -> Value {
+        serde_json::from_slice(&std::fs::read(fixtures.join(rel)).unwrap()).unwrap()
+    };
+    let case = read("cases/spawn_basic_vllm.json");
+    let requests = read("expected/spawn_basic_vllm.json")["requests"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let fake = FakeDaemon::replay(requests).await;
+    let dir = tempfile::tempdir().unwrap();
+    let table = EngineTable::with_docker(DockerSettings {
+        host: Some(format!("unix://{}", fake.socket().display())),
+        timeout: Duration::from_secs(5),
+        config_paths: vec![],
+        env: lmw::engine::load::proxy::EnvSource::fixed(&[]),
+        helper_path: None,
+    });
+    let spec = &case["spec"];
+    let docker: DockerSpawn = serde_json::from_value(json!({
+        "driver": "docker",
+        "model_id": spec["model_id"],
+        "argv": spec["argv"],
+        "env": spec["env"],
+        "port": spec["port"],
+        "image": "vllm/vllm-openai:v0.20.0",
+        "gpu_indices": spec["gpu_indices"],
+        "backend": spec["backend"],
+        "log_dir": dir.path(),
+        "shm_size": "16g",
+        "ipc_mode": "host",
+        "network": "vllm-warden_default",
+    }))
+    .unwrap();
+    let model = spec["model_id"].as_str().unwrap().to_string();
+    table.spawn_docker(docker).await.unwrap();
+    table
+        .spawn(sh(dir.path(), "local", "exec sleep 600"))
+        .await
+        .unwrap();
+    // The replayed stream has ended; make both logs big.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let (docker_log, local_log) = (log_path(dir.path(), &model), log_path(dir.path(), "local"));
+    grow(&docker_log, 4096);
+    grow(&local_log, 4096);
+    let docker_before = size(&docker_log);
+
+    let rotated = sweep_tick(&table, &cfg(dir.path(), 1024, DEFAULT_INTERVAL)).await;
+
+    assert_eq!(rotated, 1, "only the local run's log");
+    assert!(size(&local_log) < 4096, "the local log was copy-truncated");
+    assert_eq!(
+        size(&docker_log),
+        docker_before,
+        "a docker log is not swept"
+    );
+    assert!(!dir.path().join(format!("{model}.log.1")).exists());
+    table.terminate_all(Duration::from_secs(1)).await;
 }
 
 #[test]

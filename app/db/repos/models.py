@@ -124,6 +124,9 @@ class ModelRow:
     # Migration 0074: the model's values for its engine module's own settings (a JSON object);
     # None = none given. Reload-only: it changes the engine's argv.
     engine_settings: dict[str, Any] | None = None
+    # Migration 0075: the engine module version this model is pinned to; None = the module's
+    # newest release. Reload-only: it changes which engine runs.
+    engine_module_version: str | None = None
 
 
 # Column list shared by insert + every SELECT so we can't drift them.
@@ -142,7 +145,8 @@ _MODEL_COLS = (
     "data_parallel_size, dp_affinity_enabled, dp_spill_threshold, "
     "layout_notice_level, layout_notice, thinking_policy, kv_store, kv_store_weight, "
     "reasoning_budget, reasoning_budget_mode, reasoning_effort_budgets, "
-    "cache_tier, cache_min_tokens, cache_max_gb, prompt_shaping, engine_settings"
+    "cache_tier, cache_min_tokens, cache_max_gb, prompt_shaping, engine_settings, "
+    "engine_module_version"
 )
 
 
@@ -201,6 +205,7 @@ def _decode_row(row: tuple) -> ModelRow:
         cache_max_gb=row[45] if row[45] is not None else 60,
         prompt_shaping=bool(row[46]) if row[46] is not None else True,
         engine_settings=json.loads(row[47]) if row[47] else None,
+        engine_module_version=row[48],
     )
 
 
@@ -228,8 +233,9 @@ class ModelRepo:
                 backend, mmproj_filename, n_gpu_layers,
                 data_parallel_size, dp_affinity_enabled, dp_spill_threshold, thinking_policy, kv_store,
                 kv_store_weight, reasoning_budget, reasoning_budget_mode, reasoning_effort_budgets,
-                cache_tier, cache_min_tokens, cache_max_gb, prompt_shaping, engine_settings
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                cache_tier, cache_min_tokens, cache_max_gb, prompt_shaping, engine_settings,
+                engine_module_version
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 row.id,
                 row.served_model_name,
@@ -274,6 +280,7 @@ class ModelRepo:
                 row.cache_max_gb,
                 int(row.prompt_shaping),
                 json.dumps(row.engine_settings) if row.engine_settings is not None else None,
+                row.engine_module_version,
             ),
         )
         await self._commit()

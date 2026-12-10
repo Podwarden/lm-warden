@@ -1,9 +1,8 @@
-"""Engine spawn, exit and stop, on both targets (LMW_CONTRACT_TARGET=python|lmw).
+"""Engine spawn, exit and stop (LMW_CONTRACT_TARGET=lmw; the module skips on python).
 
 A real model load and unload through the HTTP API, against the fake engine
-(tests/contract/fake_engine_shim.py). Behind lmw the engine is lmw's child; standalone it is
-the Python app's. Everything observable must be the same either way: status, ``last_error``
-(``(rc=<n>)``, negative for a signal), the engine log and its sentinel, the engine's own
+(tests/contract/fake_engine_shim.py). The engine is lmw's child. What is pinned: status,
+``last_error`` (``(rc=<n>)``, negative for a signal), the engine log and its sentinel, the engine's own
 session and process group, the whole group stopped on unload, a curated environment. Every
 check goes through HTTP or /proc (the deps image has no procps), never Python internals.
 
@@ -32,11 +31,13 @@ import pytest
 
 from tests.contract.conftest import (
     EngineServer,
-    Server,
     contract_target,
+    needs_lmw,
     start_engine_server,
 )
 from tests.contract.fake_engine_shim import set_knobs, write_shim
+
+pytestmark = needs_lmw
 
 TIMEOUT_S = 60.0
 #: app/runtime/supervisor.py's UNLOAD_GRACE_SECONDS.
@@ -307,14 +308,10 @@ def test_load_and_unload_fake_engine(engines: Engines) -> None:
     assert st is not None
     # Its own session and process group (setsid), so a group kill reaches its workers.
     assert st.pgrp == pid and st.session == pid, st
-    # The engine's parent is the server process: lmw on the lmw target, the uvicorn
-    # process on the python target (never lmw's Python child).
+    # The engine's parent is the server process, lmw (never lmw's Python child).
     assert st.ppid == server.proc.pid, (st, _cmdline(st.ppid))
     parent = " ".join(_cmdline(st.ppid))
-    if server.which == "lmw":
-        assert _cmdline(st.ppid)[0].endswith("lmw"), parent
-    else:
-        assert "uvicorn" in parent, parent
+    assert _cmdline(st.ppid)[0].endswith("lmw"), parent
 
     start_line = f"fake engine {m.name}: listening on"
     lines = engines.backlog(m, lambda ls: any(start_line in line for line in ls))
@@ -410,16 +407,13 @@ def test_engine_env_and_session(engines: Engines, tmp_path: Path) -> None:
     assert env["CUDA_VISIBLE_DEVICES"] == "0"
 
     # stdin /dev/null, stdout and stderr the engine log, and no other file inherited (no
-    # socket, no database). Standalone, uvicorn's uvloop leaves duplicates of the three
-    # stdio fds above 2 in the engine (12, 13 and 15 today); lmw passes only 0-2. Both
-    # are today's behaviour for their target, so only what the fds point at is pinned.
+    # socket, no database): lmw passes only 0-2.
     fds: dict[str, str] = got["fds"]
     log = str(engines.log_path(m))
     assert fds["0"] == "/dev/null", json.dumps(fds)
     assert fds["1"] == fds["2"] == log, json.dumps(fds)
     assert set(fds.values()) == {"/dev/null", log}, json.dumps(fds)
-    if engines.es.server.which == "lmw":
-        assert sorted(fds) == ["0", "1", "2"], json.dumps(fds)
+    assert sorted(fds) == ["0", "1", "2"], json.dumps(fds)
 
     st = _stat(pid)
     assert st is not None and st.session == pid and st.pgrp == pid, st
@@ -438,14 +432,8 @@ def _app_pid(lmw_pid: int) -> int:
     return apps[0]
 
 
-#: lmw's exit-time stop line, whatever the count.
-STOPPING = re.compile(rb"lmw: stopping \d+ engine\(s\)")
-
-
 def test_engines_stopped_when_the_app_dies(own_engine_server: Callable[..., Engines]) -> None:
     # Review Focus 4: the app dies, lmw stops the engine instead of leaving an orphan.
-    if contract_target() != "lmw":
-        pytest.skip("lmw target only: standalone, the app is the engine's owner")
     engines = own_engine_server()
     lmw = engines.es.server
     m = engines.model()
@@ -462,8 +450,6 @@ def test_engines_stopped_when_the_app_dies(own_engine_server: Callable[..., Engi
 def test_engines_stopped_on_normal_stop(own_engine_server: Callable[..., Engines]) -> None:
     # Review Focus 4 (final review, 2026-12-07): the app's clean shutdown does not unload
     # its engines, so every clean stop of lmw goes through lmw's own engine stop.
-    if contract_target() != "lmw":
-        pytest.skip("lmw target only: standalone there is no lmw to stop the engines")
     engines = own_engine_server()
     lmw = engines.es.server
     m = engines.model()
@@ -478,43 +464,26 @@ def test_engines_stopped_on_normal_stop(own_engine_server: Callable[..., Engines
     assert b"lmw: stopping 1 engine(s) still running" in log
 
 
-def test_rollback_spawn_python_behind_lmw(own_engine_server: Callable[..., Engines]) -> None:
-    # The rollback lever: VW_ENGINE_SPAWN=python behind lmw, the app spawns its engines
-    # itself (as standalone), and lmw's engine table stays empty.
-    if contract_target() != "lmw":
-        pytest.skip("lmw target only: VW_ENGINE_SPAWN is read only behind lmw")
+def test_engine_spawn_python_is_ignored(own_engine_server: Callable[..., Engines]) -> None:
+    # An install upgraded with VW_ENGINE_SPAWN=python still set: the app warns once and
+    # lmw starts the engine, as without the variable.
     engines = own_engine_server(VW_ENGINE_SPAWN="python")
-    lmw = engines.es.server
-    app = _app_pid(lmw.proc.pid)
+    server = engines.es.server
     m = engines.model()
-
     engines.load(m)
     pid = engines.engine_pid(m)
     st = _stat(pid)
     assert st is not None
-    assert st.ppid == app and st.ppid != lmw.proc.pid, (st, _cmdline(st.ppid))
-    assert st.pgrp == pid and st.session == pid, st
+    assert st.ppid == server.proc.pid, (st, _cmdline(st.ppid))
+    assert _cmdline(st.ppid)[0].endswith("lmw"), _cmdline(st.ppid)
+    log = server.log.read_bytes().decode(errors="replace")
+    warning = (
+        "VW_ENGINE_SPAWN='python' is ignored: lmw starts the engines "
+        "(the Python engine path was removed)"
+    )
+    assert log.count(warning) == 1, log[-4000:]
     engines.unload(m)
     engines.wait_status(m, "pulled")
-    _wait(lambda: not _alive(pid), f"engine {pid} to be gone", 5.0)
-
-    # Loaded again, then the app dies: lmw has nothing to stop, so the engine is left
-    # an orphan (today's standalone behaviour), and lmw says no stopping line.
-    engines.load(m)
-    pid = engines.engine_pid(m)
-    try:
-        os.kill(app, signal.SIGKILL)
-        code = lmw.proc.wait(timeout=40)
-        log = lmw.log.read_bytes()
-        assert code == 128 + signal.SIGKILL, log[-2000:].decode(errors="replace")
-        assert STOPPING.search(log) is None, log[-2000:].decode(errors="replace")
-        assert _alive(pid), "the orphaned engine was stopped by someone"
-    finally:
-        try:
-            os.killpg(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        _wait(lambda: not _alive(pid), f"orphaned engine {pid} to be gone", 5.0)
 
 
 def test_log_rotated_at_spawn(own_engine_server: Callable[..., Engines]) -> None:
@@ -539,7 +508,7 @@ def test_log_rotated_at_spawn(own_engine_server: Callable[..., Engines]) -> None
 
 # --- GPU, port and unload behaviour (slice 1 MR4: lmw owns the table, ports and GPUs) ---
 
-#: app/runtime/gpu_ownership.py conflict_message's tail.
+#: conflict_message's tail (app/runtime/lmw_supervisor.py, lmw's supervisor_admission).
 GPU_CONFLICT_TAIL = (
     " — unload it first, or load this model on a free GPU. LM Warden runs one loaded model per GPU."
 )
@@ -654,45 +623,3 @@ def test_force_unload_while_loading_leaves_no_engine(engines: Engines) -> None:
     # Nothing came back for the cancelled load meanwhile.
     assert engines.row(m)["status"] == "pulled"
     assert m.shim is not None and _pids_running(str(m.shim)) == []
-
-
-def _internal_models(lmw: Server) -> dict[str, Any]:
-    """``GET /internal/v1/models`` of a running lmw, with the per-boot secret its app
-    child was given (read from the child's /proc environ, as the same user)."""
-    raw = Path(f"/proc/{_app_pid(lmw.proc.pid)}/environ").read_bytes()
-    env = dict(e.split("=", 1) for e in raw.decode().split("\0") if "=" in e)
-    r = httpx.get(
-        f"{env['LMW_INTERNAL_URL']}/internal/v1/models",
-        headers={"Authorization": f"Bearer {env['LMW_INTERNAL_SECRET']}"},
-        timeout=10.0,
-    )
-    assert r.status_code == 200, (r.status_code, r.text)
-    got: dict[str, Any] = r.json()
-    return got
-
-
-def test_rollback_uses_python_supervisor(
-    engines: Engines, own_engine_server: Callable[..., Engines]
-) -> None:
-    # The rollback lever also selects the Python supervisor: with VW_ENGINE_SPAWN=python,
-    # lmw's model table stays empty while the API reports the model loaded. By default the
-    # same load is in lmw's table (the control).
-    if contract_target() != "lmw":
-        pytest.skip("lmw target only: VW_ENGINE_SPAWN is read only behind lmw")
-    m = engines.model()
-    engines.load(m)
-    table = _internal_models(engines.es.server)
-    assert list(table["models"]) == [m.id], table
-    assert table["models"][m.id]["state"] == "ready", table
-    assert table["gpus"] == {"0": m.id}, table
-    engines.unload(m)
-    engines.wait_status(m, "pulled")
-
-    rollback = own_engine_server(VW_ENGINE_SPAWN="python")
-    r = rollback.model()
-    rollback.load(r)
-    assert rollback.row(r)["status"] == "loaded"
-    table = _internal_models(rollback.es.server)
-    assert table["models"] == {} and table["gpus"] == {} and table["generations"] == {}, table
-    rollback.unload(r)
-    rollback.wait_status(r, "pulled")

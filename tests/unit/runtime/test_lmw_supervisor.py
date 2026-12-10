@@ -16,13 +16,13 @@ import pytest
 
 from app.runtime import lmw_supervisor
 from app.runtime.engine.lmw_driver import LmwDockerDriver, LmwHandle, LmwSubprocessDriver
-from app.runtime.gpu_ownership import GpuConflict
 from app.runtime.lmw_supervisor import (
+    GpuConflict,
     LmwPortAllocator,
     LmwSupervisor,
+    PortExhausted,
     configure_admission,
 )
-from app.runtime.port_alloc import PortExhausted
 from app.runtime.supervisor import ModelState, UnloadRefused
 from app.runtime.unified_admission import KvReserve
 from app.system import lmw_internal
@@ -115,8 +115,7 @@ async def _settled() -> None:
 
 
 async def test_load_sends_claim_spawn_and_meta_and_fills_the_mirror(fake, tmp_path):
-    spawned: list[tuple[str, int]] = []
-    sup = _sup(tmp_path, on_wrapper_spawn=lambda mid, pid: spawned.append((mid, pid)))
+    sup = _sup(tmp_path)
     await sup.load(_model(), port=10007, overrides={"max_model_len": 4096})
 
     [body] = fake.bodies("models/qwen/load")
@@ -146,13 +145,12 @@ async def test_load_sends_claim_spawn_and_meta_and_fills_the_mirror(fake, tmp_pa
     assert sup.is_running("qwen")
     assert sup.get_overrides("qwen") == {"max_model_len": 4096}
     assert sup.get_variant("qwen") is not None
-    handle = sup.get_handle("qwen")
+    handle = sup._handles["qwen"]
     assert isinstance(handle, LmwHandle) and handle.run_id == fake.entries["qwen"].run_id
     assert sup._handles["qwen"] is handle
     assert sup.gpus.owner_of(1) == "qwen" and sup.gpus.all_claims() == {1: "qwen", 2: "qwen"}
     assert sup.parent_pid_to_model() == {4242: "qwen"}
     assert sup.live_engine_ids() == {"qwen"}
-    assert spawned == [("qwen", 4242)]
 
 
 async def test_spawn_body_is_the_drivers_own(fake, tmp_path):
@@ -348,8 +346,6 @@ async def test_unified_budget_unknown_is_refused_before_the_build(fake, tmp_path
 
 
 async def test_unified_over_budget_is_refused_before_the_build(fake, tmp_path):
-    from app.runtime.unified_admission import UnifiedMemoryAdmission
-
     sup = _unified_sup(tmp_path, budget=10 * _GIB, weights=6 * _GIB)
     await sup.load(_model("big", gpus=[0]), port=10001)
     sup._estimate = lambda m: 5 * _GIB
@@ -362,14 +358,6 @@ async def test_unified_over_budget_is_refused_before_the_build(fake, tmp_path):
         "unload a model first, or load a smaller one."
     )
     assert str(exc.value) == want
-    # Byte for byte what the Python admission said for the same two loads.
-    py = UnifiedMemoryAdmission(budget_bytes=10 * _GIB, estimate=lambda m: m.size, kv_estimate=None)
-    big, small = _model("big"), _model()
-    big.size, small.size = 6 * _GIB, 5 * _GIB
-    py.claim("big", [0], label="big-served", model=big)
-    with pytest.raises(GpuConflict) as py_exc:
-        py.claim("qwen", [0], label="qwen-served", model=small)
-    assert str(py_exc.value) == want
     assert fake.bodies("models/qwen/load") == []
     # Once the big model exits, the same load fits.
     fake.exit_engine("big", 0)
@@ -543,7 +531,7 @@ async def test_unload_ready_model(fake, tmp_path):
     sup = _sup(tmp_path, ports=ports)
     port = ports.allocate()
     await sup.load(_model(), port=port)
-    handle = sup.get_handle("qwen")
+    handle = sup._handles["qwen"]
     await sup.mark_warming("qwen")
     await sup.mark_ready("qwen")
     await sup.unload("qwen")
@@ -555,6 +543,25 @@ async def test_unload_ready_model(fake, tmp_path):
     assert port not in fake.used
     ports.release(port)  # lmw returned it with the model: a no-op here
     assert fake.bodies("ports/release") == []
+
+
+async def test_unload_timeout_covers_lmws_docker_worst_case(fake, tmp_path):
+    """The unload waits out lmw's worst case against a daemon that does not
+    answer: the stop (``t + 60``), the bounded code wait (grace + 10), the
+    remove (60), plus 30."""
+    seen: list[httpx.Request] = []
+    inner = fake.handle
+
+    def spy(req: httpx.Request) -> Any:
+        seen.append(req)
+        return inner(req)
+
+    with patch.object(lmw_internal, "_transport", httpx.MockTransport(spy)):
+        sup = _sup(tmp_path)
+        await sup.load(_model(), port=10001)
+        await sup.unload("qwen", force=True)
+    [unload] = [r for r in seen if r.url.path.endswith("/unload")]
+    assert unload.extensions["timeout"]["read"] == 30 + (30 + 60) + 10 + 60 + 30
 
 
 async def test_unload_refused_locally_with_todays_text(fake, tmp_path):
@@ -707,7 +714,7 @@ async def test_a_stale_watcher_does_not_touch_a_newer_load(fake, tmp_path):
 
     sup = _sup(tmp_path)
     await sup.load(_model(), port=10001, on_exit=on_exit)
-    handle = sup.get_handle("qwen")
+    handle = sup._handles["qwen"]
     assert isinstance(handle, LmwHandle)
     # A watcher of generation 1 that learns of its exit only now, after
     # generation 2 registered: the mirror's generation decides.
@@ -740,7 +747,6 @@ async def test_hot_getters_make_no_http_call(fake, tmp_path):
         sup.is_running(mid)
         sup.get_state(mid)
         sup.get_pid(mid)
-        sup.get_handle(mid)
     sup.gpus.owner_of(1)
     sup.gpus.all_claims()
     sup.parent_pid_to_model()
@@ -928,25 +934,22 @@ def test_supervisor_needs_an_lmw_driver(tmp_path):
 class _AppSettings:
     load_max_s = 7200.0
 
-    def __init__(self, tmp_path, *, engine_spawn: str = "") -> None:
+    def __init__(self, tmp_path) -> None:
         self.engine_driver = "local"
-        self.engine_spawn = engine_spawn
         self.hf_cache_dir = str(tmp_path / "hf")
         self.data_dir = str(tmp_path)
         self.hf_token_path = str(tmp_path / "hf-token")
         self.engine_log_max_bytes = 777
 
 
-async def test_behind_lmw_the_state_lives_in_lmw(fake, tmp_path):
+async def test_the_state_lives_in_lmw(fake, tmp_path):
     from app.main import _build_supervisor
 
-    ports, sup = await _build_supervisor(
-        _AppSettings(tmp_path), profile="linux", kv_store=None, on_wrapper_spawn=None
-    )
+    ports, sup = await _build_supervisor(_AppSettings(tmp_path), profile="linux", kv_store=None)
     assert type(ports) is LmwPortAllocator
     assert type(sup) is LmwSupervisor
     assert sup._port_pool is ports
-    assert isinstance(sup.driver, LmwSubprocessDriver)
+    assert isinstance(sup._driver, LmwSubprocessDriver)
     assert sup._admission_kind == "gpus" and sup._admission_pending is None
     assert fake.bodies("admission") == [{"kind": "gpus"}]
 
@@ -958,9 +961,7 @@ async def test_behind_lmw_the_app_starts_with_the_internal_api_down(fake, tmp_pa
         raise httpx.ConnectError("refused")
 
     monkeypatch.setattr(lmw_internal, "_transport", httpx.MockTransport(down))
-    _, sup = await _build_supervisor(
-        _AppSettings(tmp_path), profile="linux", kv_store=None, on_wrapper_spawn=None
-    )
+    _, sup = await _build_supervisor(_AppSettings(tmp_path), profile="linux", kv_store=None)
     assert type(sup) is LmwSupervisor
     assert sup._admission_pending == {"kind": "gpus"}
 
@@ -972,58 +973,6 @@ async def test_behind_lmw_on_apple_lmw_admits_by_unified_memory(fake, tmp_path, 
         return 7 * 1024**3
 
     monkeypatch.setattr("app.runtime.unified_admission.unified_budget", budget)
-    _, sup = await _build_supervisor(
-        _AppSettings(tmp_path), profile="apple", kv_store=None, on_wrapper_spawn=None
-    )
+    _, sup = await _build_supervisor(_AppSettings(tmp_path), profile="apple", kv_store=None)
     assert type(sup) is LmwSupervisor and sup._admission_kind == "unified"
     assert fake.bodies("admission") == [{"kind": "unified", "budget_bytes": 7 * 1024**3}]
-
-
-@pytest.mark.parametrize("behind", [True, False])
-async def test_rollback_keeps_todays_python_objects(fake, tmp_path, monkeypatch, behind):
-    from app.main import _build_supervisor
-    from app.runtime.gpu_ownership import GpuOwnership
-    from app.runtime.port_alloc import PortAllocator
-    from app.runtime.supervisor import Supervisor
-
-    if not behind:
-        monkeypatch.delenv(lmw_internal.ENV_BEHIND)
-    settings = _AppSettings(tmp_path, engine_spawn="python" if behind else "")
-    ports, sup = await _build_supervisor(
-        settings, profile="linux", kv_store=None, on_wrapper_spawn=None
-    )
-    assert type(ports) is PortAllocator
-    assert type(sup) is Supervisor
-    assert type(sup.gpus) is GpuOwnership
-    assert fake.requests == []
-
-
-async def test_behind_lmw_the_wrapper_ledger_is_not_wired(fake, tmp_path):
-    """MR5a: lmw keeps the ledger (its engine table), so the spawn-time hook that feeds
-    the Python one is not wired behind lmw."""
-    from app.main import _build_supervisor
-
-    def hook(model_id: str, pid: int) -> None:
-        raise AssertionError("not behind lmw")
-
-    _, sup = await _build_supervisor(
-        _AppSettings(tmp_path), profile="linux", kv_store=None, on_wrapper_spawn=hook
-    )
-    assert type(sup) is LmwSupervisor
-    assert sup._on_wrapper_spawn is None
-
-
-@pytest.mark.parametrize("behind", [True, False])
-async def test_rollback_keeps_the_wrapper_ledger_wired(fake, tmp_path, monkeypatch, behind):
-    from app.main import _build_supervisor
-
-    def hook(model_id: str, pid: int) -> None:
-        pass
-
-    if not behind:
-        monkeypatch.delenv(lmw_internal.ENV_BEHIND)
-    settings = _AppSettings(tmp_path, engine_spawn="python" if behind else "")
-    _, sup = await _build_supervisor(
-        settings, profile="linux", kv_store=None, on_wrapper_spawn=hook
-    )
-    assert sup._on_wrapper_spawn is hook

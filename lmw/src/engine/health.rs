@@ -3,15 +3,18 @@
 //!
 //! The GET honours the proxy environment as httpx's `trust_env` does
 //! ([`crate::engine::load::proxy`]): re-read at every call, direct or forwarded through an
-//! HTTP proxy (an `https://` proxy needs TLS to the proxy, which `lmw` has not: that GET
-//! fails). One `timeout` bounds the whole GET including the body.
+//! HTTP proxy (the GET is forwarded through an `http://` proxy, or over TLS to an `https://`
+//! one, as httpcore's forward mode does). One `timeout` bounds the whole GET including the
+//! body.
 
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use http_body_util::{BodyExt, Empty};
+use tokio::io::{AsyncRead, AsyncWrite};
 
 use super::load::proxy::{EnvSource, ProxyMap, Route};
+use crate::tls;
 
 /// The watchdog's bound on one probe (`PROBE_TIMEOUT_S`).
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -63,18 +66,10 @@ pub fn detail(r: &Result<(u16, Vec<u8>), ProbeError>) -> String {
 }
 
 /// Why the proxy environment makes every GET fail, if it does: a malformed proxy setting
-/// (httpx fails to build its client), or an `https://` proxy (a deviation: httpx would
-/// reach it over TLS) for this target.
-pub fn proxy_unusable(env: &EnvSource, host: &str, port: u16) -> Option<String> {
-    match ProxyMap::from_env(&env.vars()).map(|m| m.route("http", host, port)) {
-        Err(e) => Some(e),
-        Ok(Route::Proxy(p)) if p.scheme != "http" => Some(https_proxy_text(&p.scheme)),
-        _ => None,
-    }
-}
-
-fn https_proxy_text(scheme: &str) -> String {
-    format!("an {scheme}:// proxy needs TLS to the proxy, which lmw has not")
+/// (httpx fails to build its client). An `https://` proxy is usable; one that fails TLS is
+/// an ordinary failed GET.
+pub fn proxy_unusable(env: &EnvSource, _host: &str, _port: u16) -> Option<String> {
+    ProxyMap::from_env(&env.vars()).err()
 }
 
 fn io_kind(e: &(dyn std::error::Error + 'static)) -> Option<std::io::ErrorKind> {
@@ -123,9 +118,6 @@ pub async fn get(
         .map_err(ProbeError::Proxy)?
         .route("http", host, port);
     let proxy = match &route {
-        Route::Proxy(p) if p.scheme != "http" => {
-            return Err(ProbeError::Proxy(https_proxy_text(&p.scheme)))
-        }
         Route::Proxy(p) => Some(p),
         Route::Direct => None,
     };
@@ -156,45 +148,75 @@ pub async fn get(
         .map_err(|e| ProbeError::Protocol(e.to_string()))?;
 
     let started = Instant::now();
+    // TCP connect and, for an `https` proxy, the TLS handshake are the connect phase.
     let connect = async {
         match proxy {
-            Some(p) => tokio::net::TcpStream::connect((p.host.as_str(), p.port))
-                .await
-                .map_err(|e| ProbeError::Proxy(e.to_string())),
+            Some(p) => {
+                let tcp = tokio::net::TcpStream::connect((p.host.as_str(), p.port))
+                    .await
+                    .map_err(|e| ProbeError::Proxy(e.to_string()))?;
+                if p.scheme == "https" {
+                    let tls = tls::connect(tcp, &p.host, tls::default_client_config())
+                        .await
+                        .map_err(ProbeError::Proxy)?;
+                    Ok(Conn::Tls(Box::new(tls)))
+                } else {
+                    Ok(Conn::Plain(tcp))
+                }
+            }
             None => tokio::net::TcpStream::connect((host, port))
                 .await
+                .map(Conn::Plain)
                 .map_err(|e| ProbeError::Connect(e.to_string())),
         }
     };
-    let stream = tokio::time::timeout(timeout, connect)
+    let conn = tokio::time::timeout(timeout, connect)
         .await
         .map_err(|_| ProbeError::ConnectTimeout)??;
     let via_proxy = proxy.is_some();
-    let rest = async {
-        let (mut sender, conn) =
-            hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(stream))
-                .await
-                .map_err(|e| hyper_error(e, via_proxy))?;
-        tokio::spawn(async move {
-            let _ = conn.await;
-        });
-        let resp = sender
-            .send_request(req)
-            .await
-            .map_err(|e| hyper_error(e, via_proxy))?;
-        let status = resp.status().as_u16();
-        let body = resp
-            .into_body()
-            .collect()
-            .await
-            .map_err(|e| hyper_error(e, via_proxy))?
-            .to_bytes();
-        Ok((status, body.to_vec()))
-    };
     let left = timeout.saturating_sub(started.elapsed());
-    tokio::time::timeout(left, rest)
+    let exchanged = async {
+        match conn {
+            Conn::Plain(s) => exchange(s, req, via_proxy).await,
+            Conn::Tls(s) => exchange(*s, req, via_proxy).await,
+        }
+    };
+    tokio::time::timeout(left, exchanged)
         .await
         .map_err(|_| ProbeError::ReadTimeout)?
+}
+
+/// The connected stream: the TCP stream (direct, or an `http` proxy) or TLS over it.
+enum Conn {
+    Plain(tokio::net::TcpStream),
+    Tls(Box<tokio_rustls::client::TlsStream<tokio::net::TcpStream>>),
+}
+
+/// The HTTP/1 exchange over a connected `stream`: send `req`, read the whole answer.
+async fn exchange<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
+    stream: S,
+    req: hyper::Request<Empty<Bytes>>,
+    via_proxy: bool,
+) -> Result<(u16, Vec<u8>), ProbeError> {
+    let (mut sender, conn) =
+        hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(stream))
+            .await
+            .map_err(|e| hyper_error(e, via_proxy))?;
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
+    let resp = sender
+        .send_request(req)
+        .await
+        .map_err(|e| hyper_error(e, via_proxy))?;
+    let status = resp.status().as_u16();
+    let body = resp
+        .into_body()
+        .collect()
+        .await
+        .map_err(|e| hyper_error(e, via_proxy))?
+        .to_bytes();
+    Ok((status, body.to_vec()))
 }
 
 #[cfg(test)]

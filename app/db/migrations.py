@@ -18,8 +18,7 @@ the only failure mode in this tree with no in-band recovery path.
 
 The trigger is not exotic. A pod evicted mid-migration does it, and so does
 ENOSPC on /data — the same volume the engine logs share, and a failure this
-project has already hit once (2026-06-15; see ``_rotate`` in
-app/runtime/engine/local_subprocess.py).
+project has already hit once (2026-06-15).
 
 So we split each file into statements ourselves and run them inside
 ``BEGIN IMMEDIATE ... COMMIT`` that also covers the INSERT. An interruption now

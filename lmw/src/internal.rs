@@ -322,7 +322,7 @@ mod tests {
     use crate::config::{Config, ProbeMode, Profile};
     use crate::edition::Community;
     use crate::engine::api::parse_timeout;
-    use crate::engine::docker::fake::{frame, FakeDaemon, Reply};
+    use crate::engine::docker::fake::{frame, FakeDaemon, Listen, Reply};
     use crate::forward::Upstream;
     use crate::gpu::nvml::FakeNvml;
     use crate::gpu::run::FakeRunner;
@@ -960,46 +960,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sweep_route_rotates_listed_ids_only() {
-        let dir = tempfile::tempdir().unwrap();
-        for id in ["a", "b", "c"] {
-            std::fs::write(dir.path().join(format!("{id}.log")), "x".repeat(100)).unwrap();
-        }
-        let (addr, _state) = serve_state().await;
-        let body =
-            json!({"log_dir": dir.path(), "log_max_bytes": 10, "model_ids": ["c", "a", "zz"]});
-        let (status, v) = post(
-            addr,
-            &format!("{PREFIX}/engines/sweep-logs"),
-            &body.to_string(),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{v}");
-        assert_eq!(v, json!({"rotated": 2}));
-        for id in ["a", "c"] {
-            assert!(dir.path().join(format!("{id}.log.1")).exists(), "{id}");
-            assert_eq!(
-                std::fs::metadata(dir.path().join(format!("{id}.log")))
-                    .unwrap()
-                    .len(),
-                0
-            );
-        }
-        assert!(!dir.path().join("b.log.1").exists());
-        assert_eq!(
-            std::fs::metadata(dir.path().join("b.log")).unwrap().len(),
-            100
-        );
-        let (status, _) = post(
-            addr,
-            &format!("{PREFIX}/engines/sweep-logs"),
-            r#"{"log_dir": "/x"}"#,
-        )
-        .await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    }
-
-    #[tokio::test]
     async fn engine_routes_need_the_secret() {
         let (addr, state) = serve_state().await;
         let dir = tempfile::tempdir().unwrap();
@@ -1011,11 +971,6 @@ mod tests {
                 Method::POST,
                 format!("{PREFIX}/engines/x/terminate"),
                 r#"{"grace_s": 1}"#,
-            ),
-            (
-                Method::POST,
-                format!("{PREFIX}/engines/sweep-logs"),
-                r#"{"log_dir": "/x", "log_max_bytes": 1, "model_ids": []}"#,
             ),
         ] {
             for auth in [None, Some("Bearer x")] {
@@ -1241,6 +1196,8 @@ mod tests {
             host: Some(host),
             timeout: Duration::from_secs(5),
             config_paths: vec![],
+            env: crate::engine::load::proxy::EnvSource::fixed(&[]),
+            helper_path: None,
         }
     }
 
@@ -1415,9 +1372,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tcp_docker_host_is_refused() {
+    async fn ssh_docker_host_is_refused() {
         let dir = tempfile::tempdir().unwrap();
-        let (addr, state) = serve_docker("tcp://h:2375".to_string()).await;
+        let (addr, state) = serve_docker("ssh://user@h".to_string()).await;
         for _ in 0..2 {
             let (status, v) =
                 post(addr, &format!("{PREFIX}/engines"), &docker_body(dir.path())).await;
@@ -1427,8 +1384,48 @@ mod tests {
                 json!({
                     "detail": "spawn failed",
                     "errno": null,
-                    "strerror": "lmw supports only unix:// DOCKER_HOST; set VW_ENGINE_SPAWN=python to use tcp://h:2375",
+                    "strerror": "Install paramiko package to enable ssh:// support",
                     "filename": null,
+                })
+            );
+        }
+        assert_eq!(state.engines.running(), 0);
+    }
+
+    #[tokio::test]
+    async fn tcp_docker_host_spawns() {
+        let dir = tempfile::tempdir().unwrap();
+        let golden = golden_requests("spawn_basic_vllm");
+        let fake = FakeDaemon::replay_on(Listen::Tcp, golden.clone()).await;
+        let (addr, state) = serve_docker(fake.docker_host()).await;
+        let v = spawn_docker(addr, &fake, dir.path()).await;
+        assert_eq!(v["run_id"].as_str().unwrap().len(), 32);
+        assert_eq!(v["pid"], 4242);
+        assert_eq!(state.engines.running(), 1);
+        assert_eq!(lines(&fake.requests()), lines(&golden));
+        stop_all(&state).await;
+    }
+
+    #[tokio::test]
+    async fn tcp_connect_refused_is_docker_connect_with_address() {
+        let dir = tempfile::tempdir().unwrap();
+        // A port nothing listens on: bind, note, drop.
+        let port = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap().port()
+        };
+        let (addr, state) = serve_docker(format!("tcp://127.0.0.1:{port}")).await;
+        for _ in 0..2 {
+            let (status, v) =
+                post(addr, &format!("{PREFIX}/engines"), &docker_body(dir.path())).await;
+            assert_eq!(status, StatusCode::CONFLICT, "{v}");
+            assert_eq!(
+                v,
+                json!({
+                    "detail": "spawn failed",
+                    "errno": libc::ECONNREFUSED,
+                    "strerror": "Connection refused",
+                    "filename": format!("127.0.0.1:{port}"),
                 })
             );
         }
@@ -1973,7 +1970,6 @@ mod tests {
             "{reqs:?}"
         );
         assert_eq!(state.engines.running(), 1);
-        assert_eq!(state.engines.docker_model_ids(), ["m1"]);
         stop_all(&state).await;
     }
 
@@ -2283,36 +2279,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sweep_ignores_docker_runs() {
-        let dir = tempfile::tempdir().unwrap();
-        let fake = FakeDaemon::replay(golden_requests("spawn_basic_vllm")).await;
-        let (addr, state) = serve_docker(format!("unix://{}", fake.socket().display())).await;
-        spawn_docker(addr, &fake, dir.path()).await;
-        // The replayed stream has ended; make both logs big.
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        for id in ["m1", "other"] {
-            std::fs::write(dir.path().join(format!("{id}.log")), "x".repeat(100)).unwrap();
-        }
-        let body =
-            json!({"log_dir": dir.path(), "log_max_bytes": 10, "model_ids": ["m1", "other"]});
-        let (status, v) = post(
-            addr,
-            &format!("{PREFIX}/engines/sweep-logs"),
-            &body.to_string(),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{v}");
-        assert_eq!(v, json!({"rotated": 1}));
-        assert!(!dir.path().join("m1.log.1").exists());
-        assert_eq!(
-            std::fs::metadata(dir.path().join("m1.log")).unwrap().len(),
-            100
-        );
-        assert!(dir.path().join("other.log.1").exists());
-        state.engines.close();
-    }
-
-    #[tokio::test]
     async fn local_spawn_body_without_driver_still_works() {
         let dir = tempfile::tempdir().unwrap();
         let (addr, state) = serve_state().await;
@@ -2352,7 +2318,6 @@ mod tests {
             (Method::POST, format!("{PREFIX}/engines/x/wait")),
             (Method::HEAD, format!("{PREFIX}/engines/x/wait")),
             (Method::GET, format!("{PREFIX}/engines/x/terminate")),
-            (Method::GET, format!("{PREFIX}/engines/sweep-logs")),
         ] {
             let (status, _) = call(addr, method.clone(), &path, Some(&bearer())).await;
             assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED, "{method} {path}");

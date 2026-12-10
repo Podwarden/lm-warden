@@ -1,10 +1,10 @@
-"""The watchdog's health probe, failure streak and crash-loop budget, on both targets
-(LMW_CONTRACT_TARGET=python|lmw).
+"""The watchdog's health probe, failure streak and crash-loop budget
+(LMW_CONTRACT_TARGET=lmw; the module skips on python).
 
-Behind lmw the probe, the streak and the restart budget live in lmw (``POST
+The probe, the streak and the restart budget live in lmw (``POST
 /internal/v1/models/<id>/health-watch``, ``.../restart-budget``, ``watchdog/retain``,
-slice 1 MR5b); standalone they are the Python watchdog's own. Either way the same log
-lines, the same ``last_error`` text and the same crash reports come out: a loaded engine
+slice 1 MR5b); the Python watchdog decides, saves the evidence and restarts. The log
+lines, the ``last_error`` text and the crash reports are pinned: a loaded engine
 whose ``/health`` answers 500 is restarted after the failure threshold, and an engine
 that keeps dying is left ``failed`` once the budget is spent.
 
@@ -24,7 +24,7 @@ from typing import Any
 import httpx
 import pytest
 
-from tests.contract.conftest import EngineServer, contract_target, start_engine_server
+from tests.contract.conftest import EngineServer, contract_target, needs_lmw, start_engine_server
 from tests.contract.fake_engine_shim import set_knobs
 from tests.contract.test_engine_spawn import (
     Engines,
@@ -34,6 +34,8 @@ from tests.contract.test_engine_spawn import (
     _wait,
 )
 from tests.contract.test_load_runner import internal_get
+
+pytestmark = needs_lmw
 
 #: One probe-path restart end to end: two ticks to reach the threshold, then the reload.
 RESTART_TIMEOUT_S = 45.0
@@ -185,14 +187,13 @@ def test_dead_engine_restarted_after_threshold(watch: Engines) -> None:
     watch.load(m)
     dead = _kill_health(watch, m)
 
-    if contract_target() == "lmw":
-        # Mid-streak: one failure counted, the threshold (2) not yet reached.
-        seen = _wait(
-            lambda: (w := _lmw_watch(watch))["streaks"].get(m.id) == 1 and w,
-            "lmw's streak of 1",
-            RESTART_TIMEOUT_S,
-        )
-        assert seen["streaks"] == {m.id: 1}, seen
+    # Mid-streak: one failure counted, the threshold (2) not yet reached.
+    seen = _wait(
+        lambda: (w := _lmw_watch(watch))["streaks"].get(m.id) == 1 and w,
+        "lmw's streak of 1",
+        RESTART_TIMEOUT_S,
+    )
+    assert seen["streaks"] == {m.id: 1}, seen
 
     new = _wait_restarted(watch, m, dead)
     assert new != dead
@@ -202,11 +203,10 @@ def test_dead_engine_restarted_after_threshold(watch: Engines) -> None:
     assert first in log and second in log, log[-4000:]
     assert log.index(first) < log.index(second)
     assert f"watchdog: {m.id} engine is dead (" in log, log[-4000:]
-    if contract_target() == "lmw":
-        # Read at once, inside the tick after the reload: the restart reset the streak and
-        # is on the books (a healthy probe of the new engine would clear it a tick later).
-        after = _lmw_watch(watch)
-        assert after["streaks"] == {} and after["restarts"].get(m.id) == 1, after
+    # Read at once, inside the tick after the reload: the restart reset the streak and
+    # is on the books (a healthy probe of the new engine would clear it a tick later).
+    after = _lmw_watch(watch)
+    assert after["streaks"] == {} and after["restarts"].get(m.id) == 1, after
 
 
 def test_crash_loop_guard_text(watch: Engines) -> None:
@@ -271,18 +271,3 @@ def test_live_max_restarts_change_applies(watch3: Engines) -> None:
 
     row = watch3.wait_status(m, "failed", timeout_s=RESTART_TIMEOUT_S)
     assert row["last_error"] == _refusal(watch3, m, 1), row["last_error"]
-
-
-def test_rollback_python_watch(own_server: Callable[..., Engines]) -> None:
-    if contract_target() != "lmw":
-        pytest.skip("no lmw")
-    e = own_server(**WATCHDOG_ENV, VW_WATCHDOG_MAX_RESTARTS="1", VW_ENGINE_SPAWN="python")
-    m = e.model()
-    e.load(m)
-    dead = _kill_health(e, m)
-    _wait_restarted(e, m, dead)
-
-    log = _log(e)
-    assert f"watchdog: {m.id} health probe failed (1/2): HTTP 500: dead" in log, log[-4000:]
-    assert f"watchdog: {m.id} health probe failed (2/2): HTTP 500: dead" in log, log[-4000:]
-    assert _lmw_watch(e) == {"streaks": {}, "restarts": {}}

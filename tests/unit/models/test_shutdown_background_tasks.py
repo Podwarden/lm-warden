@@ -40,7 +40,7 @@ def _seed_loaded_model(db_path, model_id: str) -> None:
     """Seed a setup-done admin and a model row already in 'loaded' status.
 
     No supervisor state is registered for it (no engine was ever spawned in
-    this process), so ``ensure_unloadable`` and ``Supervisor.unload`` both
+    this process), so ``ensure_unloadable`` and ``LmwSupervisor.unload`` both
     find nothing to refuse — exactly the shape a real teardown has once the
     engine process is gone.
     """
@@ -113,7 +113,7 @@ async def test_unload_runner_is_cancelled_at_lifespan_exit(
         await asyncio.Event().wait()  # never set: the teardown never completes
 
     app = build_app()
-    with patch("app.runtime.supervisor.Supervisor.unload", new=hang_unload):
+    with patch("app.runtime.lmw_supervisor.LmwSupervisor.unload", new=hang_unload):
         async with app.router.lifespan_context(app):
             _seed_loaded_model(db_path, "hang-model")
             r = await _login_and_unload(app, "hang-model")
@@ -189,7 +189,7 @@ async def test_normal_unload_still_completes_and_drains_the_tracker(
 
     app = build_app()
     with (
-        patch("app.runtime.supervisor.Supervisor.unload", new=quick_unload),
+        patch("app.runtime.lmw_supervisor.LmwSupervisor.unload", new=quick_unload),
         patch.object(UpstreamClients, "discard_model", new=gated_discard),
     ):
         async with app.router.lifespan_context(app):

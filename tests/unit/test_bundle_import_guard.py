@@ -3,7 +3,7 @@
 The guard is the regression net the P11 prune is gated on: run by the bundled
 interpreter as ``<interp> -I -B scripts/macos/bundle-import-guard.py`` it
 imports every module the server needs on the Mac and exits 1 naming the first
-failure, so the prune (transformers ``modeling_*``/``modular_*``, PyObjCTest,
+failure, so the prune (transformers ``modeling_*``/``modular_*``, numpy tests,
 Tk, ...) can never drop something the server still imports.
 
 Selected only under ``-m macos``. The small legs run the guard with the
@@ -200,7 +200,6 @@ def test_list_is_sorted_and_never_names_pruned_files() -> None:
         "app.main",
         "app.runtime.backends.mlx",
         "app.runtime.backends.llamacpp.version",
-        "app.system.apple.metal",
         "mlx_lm.server",
         "transformers.models.auto.tokenization_auto",
         "transformers.models.auto.configuration_auto",

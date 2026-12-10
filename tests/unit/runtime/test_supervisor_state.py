@@ -1,144 +1,75 @@
-from unittest.mock import AsyncMock, MagicMock, patch
+"""The supervisor's state as the mirror reads it. The state machine itself
+(marks, the unload gate, exits) lives in lmw: lmw/tests/supervisor_models.rs and
+tests/unit/runtime/test_lmw_supervisor.py pin it."""
+
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from app.runtime.backends import LaunchPlan
-from app.runtime.supervisor import ModelState, UnloadRefused
-from tests.unit.runtime.sup_kinds import KINDS, Harness
+from app.runtime.supervisor import ModelState
+from tests.unit.runtime.lmw_sup import make_supervisor, stop_watchers
 
 
 class _Settings:
     load_max_s = 7200.0
 
 
-@pytest.fixture(params=KINDS)
-async def h(request, tmp_path, monkeypatch):
+@pytest.fixture
+def sup(tmp_path, monkeypatch):
     s = _Settings()
     s.data_dir = str(tmp_path)
     s.hf_token_path = str(tmp_path / "tok")
     s.hf_cache_dir = str(tmp_path / "hf-cache")
     (tmp_path / "tok").write_text("hf_x")
-    harness = Harness(request.param, s, monkeypatch)
-    yield harness
-    await harness.close()
+    sup, _fake = make_supervisor(s, monkeypatch)
+    return sup
+
+
+@pytest.fixture(autouse=True)
+async def _stop_watchers():
+    yield
+    await stop_watchers()
 
 
 @pytest.mark.asyncio
-async def test_load_sets_state_loading(h):
-    sup = h.sup
-    proc = MagicMock()
-    proc.pid = 1
-    proc.returncode = None
-    with patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=proc)):
-        model = MagicMock()
-        model.id = "m1"
-        model.gpu_indices = [0]
-        model.tensor_parallel_size = 1
-        # No engine-axis pin — a bare MagicMock would otherwise auto-return a
-        # truthy Mock for engine_image, tripping the #177 EnginePinUnsupported
-        # guard under the default subprocess driver. Real model rows carry NULL.
-        model.engine_image = None
-        model.engine_channel = None
-        model.engine_vllm_version = None
-        # NULL backend, i.e. every pre-0027 row: registry.get(None) decodes it
-        # to vLLM (D6). A bare MagicMock would auto-return a truthy Mock here
-        # and UnknownBackendError would abort the load.
-        model.backend = None
-        # Sub-project C: the supervisor resolves the row's pinned files before
-        # calling plan(). A bare MagicMock auto-returns a truthy Mock for
-        # mmproj_filename, and a set-but-unresolvable projector is a hard error
-        # (a vision model launched without one loads, serves, and silently
-        # ignores every image). Real vLLM rows carry NULL for both.
-        model.mmproj_filename = None
-        model.filename = None
-        # A served name the lmw load sends as the claim's label (a bare
-        # MagicMock attribute is not JSON).
-        model.served_model_name = "m1-served"
-        model.hf_repo = "Qwen/Q"
-        model.hf_revision = None
-        # Sub-project B: the supervisor no longer calls build_vllm_args /
-        # build_subprocess_env itself -- it asks the backend for a LaunchPlan.
-        # This test is about the state machine, not about launch construction,
-        # so stub the plan out at the same seam the two builders used to sit.
-        stub_plan = LaunchPlan(
-            argv=["vllm", "serve"], env={}, image=None, port=10001, gpu_indices=[0]
-        )
-        with patch("app.runtime.backends.vllm.VllmBackend.plan", return_value=stub_plan):
-            await sup.load(model, port=10001)
+async def test_load_sets_state_loading(sup):
+    model = MagicMock()
+    model.id = "m1"
+    model.gpu_indices = [0]
+    model.tensor_parallel_size = 1
+    # No engine-axis pin — a bare MagicMock would otherwise auto-return a
+    # truthy Mock for engine_image, tripping the #177 EnginePinUnsupported
+    # guard under the default subprocess driver. Real model rows carry NULL.
+    model.engine_image = None
+    model.engine_channel = None
+    model.engine_vllm_version = None
+    # NULL backend, i.e. every pre-0027 row: registry.get(None) decodes it
+    # to vLLM (D6). A bare MagicMock would auto-return a truthy Mock here
+    # and UnknownBackendError would abort the load.
+    model.backend = None
+    # Sub-project C: the supervisor resolves the row's pinned files before
+    # calling plan(). A bare MagicMock auto-returns a truthy Mock for
+    # mmproj_filename, and a set-but-unresolvable projector is a hard error
+    # (a vision model launched without one loads, serves, and silently
+    # ignores every image). Real vLLM rows carry NULL for both.
+    model.mmproj_filename = None
+    model.filename = None
+    # A served name the lmw load sends as the claim's label (a bare
+    # MagicMock attribute is not JSON).
+    model.served_model_name = "m1-served"
+    model.hf_repo = "Qwen/Q"
+    model.hf_revision = None
+    # Sub-project B: the supervisor no longer calls build_vllm_args /
+    # build_subprocess_env itself -- it asks the backend for a LaunchPlan.
+    # This test is about the state machine, not about launch construction,
+    # so stub the plan out at the same seam the two builders used to sit.
+    stub_plan = LaunchPlan(argv=["vllm", "serve"], env={}, image=None, port=10001, gpu_indices=[0])
+    with patch("app.runtime.backends.vllm.VllmBackend.plan", return_value=stub_plan):
+        await sup.load(model, port=10001)
     assert sup.get_state("m1") == ModelState.LOADING
 
 
 @pytest.mark.asyncio
-async def test_mark_warming_then_ready_transitions(h):
-    sup = h.sup
-    await h.register(state=ModelState.LOADING)
-    await sup.mark_warming("m1")
-    assert sup.get_state("m1") == ModelState.WARMING
-    await sup.mark_ready("m1")
-    assert sup.get_state("m1") == ModelState.READY
-
-
-@pytest.mark.asyncio
-async def test_unload_refused_from_loading(h):
-    sup = h.sup
-    await h.register(state=ModelState.LOADING)
-    with h.terminated() as sent:
-        with pytest.raises(UnloadRefused) as exc:
-            await sup.unload("m1")
-    assert "LOADING" in str(exc.value)
-    # Process must still be registered — no SIGTERM sent
-    assert "m1" in sup._handles
-    assert sent == []
-
-
-@pytest.mark.asyncio
-async def test_unload_refused_from_warming(h):
-    sup = h.sup
-    await h.register(state=ModelState.WARMING)
-    with pytest.raises(UnloadRefused):
-        await sup.unload("m1")
-    assert "m1" in sup._handles
-
-
-@pytest.mark.asyncio
-async def test_unload_force_bypasses_state_gate_from_loading(h):
-    sup = h.sup
-    await h.register(state=ModelState.LOADING)
-    with h.terminated() as sent:
-        await sup.unload("m1", force=True)
-    assert sent[-1] == h.sigterm(force=True)
-    assert "m1" not in sup._handles
-
-
-@pytest.mark.asyncio
-async def test_unload_from_ready_works_without_force(h):
-    sup = h.sup
-    await h.register(state=ModelState.READY)
-    with h.terminated() as sent:
-        await sup.unload("m1")
-    assert sent[-1] == h.sigterm(force=False)
-    assert "m1" not in sup._handles
-
-
-@pytest.mark.asyncio
-async def test_watch_exit_clears_state(h):
-    sup = h.sup
-    await h.register(state=ModelState.WARMING)
-    # Trigger natural exit
-    await h.exit("m1")
-    assert sup.get_state("m1") is None
-    assert "m1" not in sup._handles
-
-
-@pytest.mark.asyncio
-async def test_get_state_returns_none_for_unknown(h):
-    sup = h.sup
+async def test_get_state_returns_none_for_unknown(sup):
     assert sup.get_state("does-not-exist") is None
-
-
-@pytest.mark.asyncio
-async def test_mark_warming_raises_if_not_loading(h):
-    sup = h.sup
-    await h.register(state=ModelState.READY)
-    with pytest.raises(RuntimeError):
-        await sup.mark_warming("m1")

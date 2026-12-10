@@ -17,7 +17,6 @@ only when ``VW_SHELL_TOKEN`` is set — the wiring is a separate task
 from __future__ import annotations
 
 import asyncio
-import subprocess
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
@@ -30,18 +29,6 @@ from app.system.shell_status import ShellStatus, build_shell_status
 router = APIRouter()
 
 
-def _run(argv: list[str]) -> str | None:
-    """``subprocess.run(argv)`` -> stdout on returncode 0, else None.
-
-    The runner ``read_memory_pressure`` expects; a raising spawn or a non-zero
-    exit degrades to None (that probe then leaves the field None) and any
-    exception is swallowed by the caller's per-probe try, never a 500."""
-    completed = subprocess.run(argv, capture_output=True, text=True, timeout=2, check=False)
-    if completed.returncode != 0:
-        return None
-    return completed.stdout
-
-
 @router.get(
     "/api/shell/status",
     include_in_schema=False,
@@ -52,9 +39,9 @@ async def shell_status(request: Request) -> JSONResponse:
     """The shell's loaded models, memory and in-flight requests (loopback only).
 
     ``usable_bytes`` and ``pressure_level`` are the apple profile's memory
-    probes: the unified-memory budget in MiB scaled to bytes, and
-    ``kern.memorystatus_level``. On the linux profile both are None and no
-    subprocess runs. Any probe exception degrades that one value to None — a
+    probes, both read by ``lmw``: the unified-memory budget in MiB scaled to
+    bytes, and ``kern.memorystatus_level``. On the linux profile both are None
+    and ``lmw`` is not asked. Any probe exception degrades that one value to None — a
     wedged probe never takes the feed down with a 500.
     """
     supervisor: Any = request.app.state.supervisor

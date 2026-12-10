@@ -36,7 +36,7 @@ if TYPE_CHECKING:  # pragma: no cover - type-only, never imported at runtime
     from app.runtime.engine import EngineDriver
 
 # argv[0] and its subcommand. This pair used to be hard-coded inside
-# LocalSubprocessDriver.spawn, which is what made the driver vLLM-specific.
+# the engine driver's spawn, which is what made the driver vLLM-specific.
 LAUNCH_HEAD: tuple[str, ...] = ("vllm", "serve")
 
 CAPABILITIES = BackendCapabilities(
@@ -108,7 +108,7 @@ class VllmBackend:
         ``False``. ADVERTISING fails closed: an unknown driver, or ``None``,
         must not be told a pin is available, because a pin that is accepted and
         then silently discarded is the #177 bug. ENFORCEMENT in
-        ``Supervisor.load`` keeps the opposite default (``True``) so a test
+        ``LmwSupervisor.load`` keeps the opposite default (``True``) so a test
         stand-in driver is never wrongly blocked. The asymmetry is deliberate.
         """
         if isinstance(driver, str):
@@ -154,7 +154,7 @@ class VllmBackend:
         overrides: dict | None = None,
         # Accepted and IGNORED. vLLM takes a repo id and does its own cache
         # lookup, so it needs no resolved path -- but taking the argument is
-        # what lets Supervisor.load have one call site rather than a branch on
+        # what lets LmwSupervisor.load have one call site rather than a branch on
         # the backend's name. See the Protocol's plan() docstring.
         resolved=None,
         hf_token: str = "",

@@ -405,12 +405,11 @@ def test_a_backend_that_cannot_name_its_id_leaks_no_slot(tmp_data_dir, client):
     assert client.app.state.scheduler._inflight_for_test("m1") == 0
 
 
-async def test_load_records_the_engine_id_and_unload_clears_it(tmp_path):
+async def test_load_records_the_engine_id_and_unload_clears_it(tmp_path, monkeypatch):
     """The supervisor fixes the engine id at launch (with the resolved paths
     plan() used) and forgets it with the rest of the per-engine state."""
     from app.db.repos.models import ModelRow
-    from app.runtime.supervisor import Supervisor
-    from tests.fakes.fake_engine import FakeDriver
+    from tests.unit.runtime.lmw_sup import RecordingDriver, make_supervisor
 
     class _Settings:
         data_dir = str(tmp_path)
@@ -437,7 +436,9 @@ async def test_load_records_the_engine_id_and_unload_clears_it(tmp_path):
         extra_env={},
         backend="vllm",
     )
-    sup = Supervisor(_Settings(), driver=FakeDriver())
+    sup, _fake = make_supervisor(
+        _Settings(), monkeypatch, driver=RecordingDriver(log_dir=str(tmp_path))
+    )
     assert sup.get_engine_model_id("m1") is None
     await sup.load(row, port=8001)
     assert sup.get_engine_model_id("m1") == "qwen"

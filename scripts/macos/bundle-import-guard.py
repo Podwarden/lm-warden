@@ -7,7 +7,7 @@ the Mac and exits 1 naming the first failure:
     <interp> -I -B scripts/macos/bundle-import-guard.py [--list] [--only a,b] [--walk pkg]
 
 It is the regression net the P11 prune (transformers ``modeling_*`` /
-``modular_*`` / image-video files, PyObjCTest, Tk, ensurepip, headers) is
+``modular_*`` / image-video files, numpy tests, Tk, ensurepip, headers) is
 gated on: if the prune drops a file the server still imports, this script
 turns the bundle build red and names the module.
 
@@ -69,7 +69,6 @@ REQUIRED = (
     "mlx_lm.utils",
     "mlx_lm.tokenizer_utils",
     "transformers",
-    "Metal",
 )
 
 # (2) The server package: every submodule via walk_packages.

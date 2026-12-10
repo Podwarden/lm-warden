@@ -111,6 +111,9 @@ def test_new_columns_are_appended_last():
     from app.db.repos.models import _MODEL_COLS
 
     cols = [c.strip() for c in _MODEL_COLS.split(",")]
+    # 0075 appended the engine module version pin.
+    assert cols[-1:] == ["engine_module_version"]
+    cols = cols[:-1]
     # 0074 appended the engine module settings.
     assert cols[-1:] == ["engine_settings"]
     cols = cols[:-1]

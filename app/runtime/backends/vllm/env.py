@@ -34,7 +34,7 @@ log = logging.getLogger(__name__)
 # inside shm_broadcast.enqueue 78s-3min into serving.
 #
 # The docker driver sidesteps this by giving the engine container its own
-# large /dev/shm (docker_socket.ENGINE_SHM_SIZE, default 16g, plus
+# large /dev/shm (lmw_driver.ENGINE_SHM_SIZE, default 16g, plus
 # ipc_mode=host). The local-subprocess driver has no equivalent lever: the
 # engine is a child of the warden process and inherits the warden POD's
 # /dev/shm, which on Kubernetes is the 64 MiB default unless the pod spec
@@ -279,7 +279,7 @@ def warn_if_shm_undersized(
 
     Only the local-subprocess driver is checked: it hands the engine whatever
     /dev/shm the warden process itself has. The docker driver gives each engine
-    container its own (``docker_socket.ENGINE_SHM_SIZE`` / ``ipc_mode=host``),
+    container its own (``lmw_driver.ENGINE_SHM_SIZE`` / ``ipc_mode=host``),
     so the warden's own figure says nothing about it.
 
     This exists so an operator reads about the problem in the startup log
@@ -392,7 +392,21 @@ def build_subprocess_env(
         # Cost is one-time signal-handler installation; there is no reason a
         # production engine should ever die silently.
         "PYTHONFAULTHANDLER": "1",
+        # The engines must not phone home (LM Warden promises no analytics).
+        # Upstream vLLM reports anonymous usage statistics (hardware, model
+        # architecture, settings) unless one of these two is set, and the
+        # Hugging Face hub library sends telemetry unless the third is. Set
+        # before the extra_env merge, so an operator can still opt in per
+        # model with VLLM_NO_USAGE_STATS=0.
+        "VLLM_NO_USAGE_STATS": "1",
+        "DO_NOT_TRACK": "1",
+        "HF_HUB_DISABLE_TELEMETRY": "1",
     }
+    # HF_HUB_OFFLINE=1 on LM Warden stops its own downloads; the engine is
+    # started with a repo id and the token, so it needs the same switch or it
+    # may still contact the hub on load.
+    if os.environ.get("HF_HUB_OFFLINE", "").strip() == "1":
+        env["HF_HUB_OFFLINE"] = "1"
     # VLLM_ENGINE_READY_TIMEOUT_S: how long EngineCore waits for the full
     # engine (weights, compile, KV cache, CUDA graphs) to be "ready" before
     # declaring the load failed. Defaults to the stall-policy cap

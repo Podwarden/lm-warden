@@ -2,8 +2,7 @@ import pytest
 
 from app.db.repos.models import ModelRow
 from app.runtime.backends.vllm.args import build_vllm_args
-from app.runtime.supervisor import Supervisor
-from tests.fakes.fake_engine import FakeDriver
+from tests.unit.runtime.lmw_sup import RecordingDriver, make_supervisor
 
 
 def _row(**overrides) -> ModelRow:
@@ -464,10 +463,10 @@ def test_scheduling_policy_overridable_via_extra_args():
     assert args[idxs[-1] + 1] == "fcfs"
 
 
-# --- Supervisor threads the driver into the builder (#211) -------------------
+# --- LmwSupervisor threads the driver into the builder (#211) -------------------
 #
 # The tests above pin the builder's contract in isolation; these two pin the
-# ONE production call site that has to honour it (Supervisor.load →
+# ONE production call site that has to honour it (LmwSupervisor.load →
 # build_vllm_args). They live in this file rather than in
 # test_supervisor_driver.py because what they assert is the cmd_builder
 # contract — that the argv the engine actually launches with carries the bind
@@ -481,7 +480,7 @@ def test_scheduling_policy_overridable_via_extra_args():
 
 
 class _SupSettings:
-    """Minimal stand-in for the settings object Supervisor.load reads."""
+    """Minimal stand-in for the settings object LmwSupervisor.load reads."""
 
     def __init__(self, tmp_path, engine_driver: str):
         self.data_dir = str(tmp_path)
@@ -511,13 +510,12 @@ async def test_supervisor_load_binds_loopback_under_local_driver(tmp_path, monke
     # "local", i.e. the in-pod subprocess engine). The spawned argv must carry
     # 127.0.0.1 so the unauthenticated /v1/* never appears on the pod IP.
     monkeypatch.delenv("VW_ENGINE_BIND_HOST", raising=False)
-    drv = FakeDriver()
-    sup = Supervisor(_SupSettings(tmp_path, "local"), driver=drv)
+    drv = RecordingDriver(log_dir=str(tmp_path))
+    sup, _fake = make_supervisor(_SupSettings(tmp_path, "local"), monkeypatch, driver=drv)
     await sup.load(_SupModel(), port=8001)
     args = drv.spawned[0].argv
     assert args[args.index("--host") + 1] == "127.0.0.1"
-    # Reap the exit-watcher task; a bare load() leaves it pending and pytest
-    # prints "Task was destroyed but it is pending!" at interpreter shutdown.
+    # Reap the exit-watcher task; a bare load() leaves it polling lmw.
     await sup.unload("qwen", force=True)
 
 
@@ -527,8 +525,8 @@ async def test_supervisor_load_binds_all_interfaces_under_docker_driver(tmp_path
     # survive all the way into the spawned spec — a loopback bind there is the
     # #180 "Application startup complete. …then health probe timeout" failure.
     monkeypatch.delenv("VW_ENGINE_BIND_HOST", raising=False)
-    drv = FakeDriver()
-    sup = Supervisor(_SupSettings(tmp_path, "docker"), driver=drv)
+    drv = RecordingDriver(log_dir=str(tmp_path))
+    sup, _fake = make_supervisor(_SupSettings(tmp_path, "docker"), monkeypatch, driver=drv)
     await sup.load(_SupModel(), port=8001)
     args = drv.spawned[0].argv
     assert args[args.index("--host") + 1] == "0.0.0.0"

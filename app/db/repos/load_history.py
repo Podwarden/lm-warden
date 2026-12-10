@@ -90,6 +90,10 @@ def load_fingerprint(
         "gpu_memory_utilization": getattr(model, "gpu_memory_utilization", None),
         "vllm_env": dict(sorted(vllm_env.items())),
     }
+    # Only when pinned, so fingerprints of existing rows (and their load history) stay.
+    pin = getattr(model, "engine_module_version", None)
+    if isinstance(pin, str) and pin:
+        payload["engine_module_version"] = pin
     blob = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
@@ -111,7 +115,7 @@ class LoadHistoryRepo:
 
         Keeps only the newest ``_KEEP_NEWEST`` rows per model. Never raises:
         a recording failure (e.g. a stale model_id) must not fail the load —
-        the caller's ``on_loaded`` hook already wraps this in a try/except, but
+        the caller (``_start_engine_lmw``) already wraps this in a try/except, but
         the repo is defensive too so a direct caller is safe.
         """
         steps_json = json.dumps(

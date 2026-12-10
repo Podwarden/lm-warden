@@ -170,10 +170,6 @@ class Settings:
     # pre-#160); "docker" = sibling container via the host docker socket
     # (requires VLLM_ENGINE_IMAGE; image-channel resolution lands in P2/#161).
     engine_driver: str = "local"
-    # Behind lmw with the local driver: who spawns the engines. "" or "lmw" =
-    # lmw does; "python" = this process does, as before lmw owned them (the
-    # rollback lever, removed when slice 1 ends). Ignored when not behind lmw.
-    engine_spawn: str = ""
     # Prompt Lens (live prompt/output viewer) — ON by default (#346). When off the
     # proxy hot path is byte-identical to pre-Prompt Lens: no hub call happens at
     # any tap. All bounds are read once at startup into PromptLensHub.
@@ -266,7 +262,7 @@ class Settings:
     runaway_hard_max: int = 96000
 
     # --- Engine watchdog (2026-08-17) --------------------------------------
-    # _watch_exit waits on the `vllm serve` WRAPPER, but vLLM v1 runs EngineCore
+    # The exit watcher waits on the `vllm serve` WRAPPER, but vLLM v1 runs EngineCore
     # and the TP workers underneath it. Four times on 2026-08-17 EngineCore died
     # while the wrapper stayed alive, so the wait never returned, the row kept
     # status='loaded', and the proxy forwarded to a dead engine indefinitely.
@@ -396,7 +392,6 @@ def load_settings() -> Settings:
     else:
         load_max_s = max(7200.0, 3 * load_timeout_s)
     engine_driver = os.environ.get("VW_ENGINE_DRIVER", "local")
-    engine_spawn = os.environ.get("VW_ENGINE_SPAWN", "")
     watchdog_enabled = _truthy(os.environ.get("VW_WATCHDOG_ENABLED", "1"))
     watchdog_interval_s = _env_float("VW_WATCHDOG_INTERVAL_S", "30.0")
     watchdog_failure_threshold = _env_int("VW_WATCHDOG_FAILURE_THRESHOLD", "3")
@@ -505,7 +500,6 @@ def load_settings() -> Settings:
         load_stall_timeout_s=load_stall_timeout_s,
         load_max_s=load_max_s,
         engine_driver=engine_driver,
-        engine_spawn=engine_spawn,
         watchdog_enabled=watchdog_enabled,
         watchdog_interval_s=watchdog_interval_s,
         watchdog_failure_threshold=watchdog_failure_threshold,

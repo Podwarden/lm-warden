@@ -24,7 +24,7 @@
 //!   when the broken proxy is for another scheme, as httpx builds every mount.
 //! - **Use** (httpcore `AsyncHTTPProxy`): an `http://` URL is *forwarded*: an absolute-form
 //!   request to the proxy, no `CONNECT`. Through an `https://` proxy that request goes over
-//!   TLS to the proxy; `lmw` has no TLS client, so such a GET fails (see the runner).
+//!   TLS to the proxy (`crate::tls`).
 
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, Ipv6Addr};
@@ -91,7 +91,7 @@ pub fn getproxies_environment(env: &[(String, String)]) -> HashMap<String, Strin
 }
 
 /// Python's `str.strip()` set.
-fn py_strip(s: &str) -> &str {
+pub(crate) fn py_strip(s: &str) -> &str {
     s.trim_matches(|c: char| c.is_whitespace() || ('\x1c'..='\x1f').contains(&c))
 }
 
@@ -314,7 +314,7 @@ pub struct ProxyUrl {
 }
 
 /// `%XX` decoding (`urllib.parse.unquote`, invalid escapes kept, UTF-8 lossy).
-fn unquote(s: &str) -> String {
+pub(crate) fn unquote(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;

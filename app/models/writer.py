@@ -287,16 +287,25 @@ def _validation_detail(exc: ValidationError) -> list[dict[str, Any]]:
 
 
 async def _check_engine_settings(spec: ModelSpec) -> None:
-    """422 with the module's own errors when it refuses ``spec.engine_settings``; 503 when
-    lmw cannot be asked (never store settings that were not checked). A built-in engine has
-    none (``ModelSpec`` already refused any)."""
+    """422 with the module's own errors when it refuses ``spec.engine_settings``, or when
+    ``spec.engine_module_version`` names a version that is not installed (or is unset and
+    the module has only prereleases); 503 when lmw cannot be asked (never store settings
+    that were not checked). The settings are checked against the pinned version. A built-in
+    engine has neither (``ModelSpec`` already refused them)."""
     from app.runtime.backends import registry
 
     name = spec.backend or registry.DEFAULT_BACKEND
     if registry.is_builtin(name):
         return
     try:
-        await asyncio.to_thread(registry.validate_engine_settings, name, spec.engine_settings or {})
+        await asyncio.to_thread(
+            registry.validate_engine_settings,
+            name,
+            spec.engine_settings or {},
+            spec.engine_module_version,
+        )
+    except registry.ModuleVersionRefused as e:
+        raise ModelChangeRefused(status_code=422, detail=str(e)) from e
     except registry.EngineSettingsError as e:
         raise ModelChangeRefused(
             status_code=422,
@@ -369,6 +378,14 @@ async def _check_model_change(
         and _registry.is_builtin(coerced["backend"])
     ):
         coerced["engine_settings"] = None
+    # A module version pin belongs to one module: a move to another engine that does not
+    # name a version drops it (the new engine's newest release is used).
+    if (
+        "backend" in coerced
+        and "engine_module_version" not in coerced
+        and (current is None or coerced["backend"] != current.backend)
+    ):
+        coerced["engine_module_version"] = None
 
     # 5. merge and validate
     base: dict[str, Any] = {}
@@ -389,11 +406,12 @@ async def _check_model_change(
         raise ModelChangeRefused(status_code=422, detail=_validation_detail(exc)) from exc
 
     # An engine module checks its own settings: lmw does, so a write never stores values the
-    # module would refuse. Only when the write names the settings or the engine, so a module
+    # module would refuse, nor a version pin that is not installed. Only when the write names
+    # the settings, the pin or the engine, so a module
     # version that changed under stored settings does not block an unrelated edit. (A row
     # whose module is uninstalled is still refused by ModelSpec's backend check: unknown
     # engine.)
-    if "engine_settings" in coerced or "backend" in coerced:
+    if "engine_settings" in coerced or "backend" in coerced or "engine_module_version" in coerced:
         await _check_engine_settings(spec)
 
     # A docker-driver engine is a sibling container: it cannot reach the KV store

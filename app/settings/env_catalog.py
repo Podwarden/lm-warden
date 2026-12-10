@@ -636,13 +636,6 @@ _CONTAINER = [
         "How engines are started.",
         default="local",
     ),
-    _locked(
-        "VW_ENGINE_SPAWN",
-        GROUP_INSTALL,
-        _LOCK_INSTALL,
-        "Who starts the engines behind lmw, local or docker: lmw, or python (the rollback).",
-        default="lmw",
-    ),
     _locked("LM_ENGINE_IMAGE", GROUP_INSTALL, _LOCK_INSTALL, "Engine image for the docker driver."),
     _locked(
         "HF_HUB_OFFLINE",

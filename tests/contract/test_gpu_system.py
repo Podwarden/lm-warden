@@ -1,12 +1,12 @@
-"""GPU probe and system facts, on both targets (LMW_CONTRACT_TARGET=python|lmw).
+"""GPU probe and system facts (LMW_CONTRACT_TARGET=lmw; the module skips on python).
 
-Behind lmw the probe runs in lmw and Python asks it over the loopback internal API;
-standalone, Python probes itself. The public answers must be the same either way, so
-each server here runs against a golden case (tests/fixtures/gpu_probe/cases) through the
-fake nvidia-smi (tests/contract/bin), and the expectations are read from what Python
-answers for that case (expected/<case>.json) or computed by Python's own code in this
-process. NVML is never faked: the cases used are nvidia-smi ones, or ``smi_absent``,
-where NVML is tried for real and is not there (no libnvidia-ml on a CI host).
+The probe runs in lmw and Python asks it over the loopback internal API (there is
+no in-process probe). Each server here runs against a golden case
+(tests/fixtures/gpu_probe/cases) through the fake nvidia-smi (tests/contract/bin), and
+the expectations are the frozen answers for that case (expected/<case>.json), built
+with Python's route helpers in this process. NVML is never faked: the cases used are
+nvidia-smi ones, or ``smi_absent``, where NVML is tried for real and is not there (no
+libnvidia-ml on a CI host).
 """
 
 from __future__ import annotations
@@ -14,17 +14,17 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
-import pytest
 
 from tests.contract.conftest import (
     GpuServerFactory,
     Server,
     admin_headers,
-    contract_target,
     fake_gpu_callers,
-    gpu_case_env,
     gpu_expected,
+    needs_lmw,
 )
+
+pytestmark = needs_lmw
 
 TWO_CARDS = "two_cards_smi"
 TIMEOUT_S = 60.0
@@ -42,9 +42,8 @@ def _healthz_gpu(server: Server) -> dict[str, Any]:
 
 
 def _assert_probed_by_the_server(server: Server) -> None:
-    """Every nvidia-smi run so far was started by the server process itself: lmw on the
-    lmw target (so never its Python child, which must ask lmw instead), the uvicorn
-    process on the python target."""
+    """Every nvidia-smi run so far was started by the server process itself: lmw, never
+    its Python child, which must ask lmw instead."""
     callers = fake_gpu_callers(server)
     assert callers, "the fake nvidia-smi never ran"
     assert set(callers) == {server.proc.pid}, (server.which, server.proc.pid, callers)
@@ -134,24 +133,52 @@ def test_system_gpus_two_cards(gpu_server: GpuServerFactory) -> None:
     _assert_probed_by_the_server(server)
 
 
-def test_system_info_matches_python_on_this_host(
-    gpu_server: GpuServerFactory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The cpu/ram/os/docker slots are this host's, so the oracle is Python's own collector
-    run here, standalone, with the server's PATH and case (same fake nvidia-smi)."""
+def test_system_info_on_this_host(gpu_server: GpuServerFactory) -> None:
+    """The gpus slot is the case's (two cards through the fake nvidia-smi); the
+    cpu/ram/os slots are this host's, so they are checked for their documented types
+    and for naming this host. The collectors themselves are pinned by
+    ``gpu_golden.rs``'s ``system/*`` cases."""
+    import platform
+    from pathlib import Path
+
     server = gpu_server(TWO_CARDS)
-    body = _get(server, "/api/system/info", admin_headers(server))
-    assert body.status_code == 200, body.text
+    res = _get(server, "/api/system/info", admin_headers(server))
+    assert res.status_code == 200, res.text
     _assert_probed_by_the_server(server)
+    body = res.json()
 
-    monkeypatch.delenv("VW_BEHIND_LMW", raising=False)
-    for key, value in gpu_case_env(TWO_CARDS).items():
-        monkeypatch.setenv(key, value)
-    from app.system.system_info import collect_system_info
+    # What the case's fake nvidia-smi prints for the /info query and --version
+    # (tests/fixtures/gpu_probe/cases/two_cards_smi.json).
+    assert body["gpus"] == [
+        {
+            "index": 0,
+            "name": "NVIDIA RTX A4000",
+            "vram_total_mb": 16376,
+            "driver_version": "610.43.02",
+            "cuda_version": "13.3",
+        },
+        {
+            "index": 1,
+            "name": "Quadro RTX 5000",
+            "vram_total_mb": 15360,
+            "driver_version": "610.43.02",
+            "cuda_version": "13.3",
+        },
+    ]
 
-    expected = collect_system_info()
-    assert len(expected["gpus"]) == 2, expected
-    assert body.json() == expected
+    cpu, ram, os_ = body["cpu"], body["ram"], body["os"]
+    assert isinstance(cpu, dict) and isinstance(cpu["model"], str) and cpu["model"]
+    assert isinstance(cpu["physical_cores"], int) and cpu["physical_cores"] >= 0
+    assert isinstance(cpu["threads"], int) and cpu["threads"] >= 0
+    assert isinstance(ram, dict) and isinstance(ram["total_mb"], int) and ram["total_mb"] >= 0
+    assert isinstance(os_, dict)
+    assert all(isinstance(os_[k], str) and os_[k] for k in ("name", "version", "kernel"))
+    # NAME from /etc/os-release when the host has one, else the system's own name.
+    if not Path("/etc/os-release").exists():
+        assert os_["name"] == platform.system()
+    assert os_["kernel"] == platform.release()
+    docker = body["docker"]
+    assert isinstance(docker, dict) and isinstance(docker["available"], bool)
 
 
 def test_starts_and_reports_absent_without_nvidia(gpu_server: GpuServerFactory) -> None:
@@ -163,10 +190,9 @@ def test_starts_and_reports_absent_without_nvidia(gpu_server: GpuServerFactory) 
     assert r.json() == []
     gpu = _healthz_gpu(fresh)
     assert (gpu["state"], gpu["error"]) == ("absent", "nvidia-smi not found")
-    if fresh.which == "lmw":
-        # lmw probed, not its child: the operators' log line is lmw's.
-        line = "lmw: GPU telemetry absent: nvidia-smi not found (CPU-only host?)"
-        assert line in fresh.log.read_text(errors="replace")
+    # lmw probed, not its child: the operators' log line is lmw's.
+    line = "lmw: GPU telemetry absent: nvidia-smi not found (CPU-only host?)"
+    assert line in fresh.log.read_text(errors="replace")
 
     # The wizard cannot pass its GPU step on this host, so the admin comes from the env.
     server = gpu_server("smi_absent", bootstrap_admin=True)
@@ -194,8 +220,6 @@ def test_failing_driver_reported(gpu_server: GpuServerFactory) -> None:
 def test_internal_api_not_on_public_port(server: Server) -> None:
     """The internal API has a listener of its own (127.0.0.1:0); on the public port
     /internal/... is an unknown path that goes to Python and gets Python's 404."""
-    if contract_target() != "lmw":
-        pytest.skip("lmw target only")
     unknown = _get(server, "/no-such-path/internal-contract")
     assert unknown.status_code == 404
     for headers in (None, {"Authorization": "Bearer " + "0" * 64}):

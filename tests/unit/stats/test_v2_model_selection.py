@@ -283,9 +283,8 @@ def test_a_failing_gpu_probe_nulls_the_stale_current_numbers(tmp_data_dir, clien
     from app.system import gpu as gpu_mod
 
     auth = _ready(tmp_data_dir, client)
-    gpu_mod.reset_gpu_probe_health()
-    gpu_mod._record_primary_probe(
-        "failing", "nvidia-smi exit 255: Failed to initialize NVML: Unknown Error"
+    gpu_mod._gpu_probe_health = gpu_mod.GpuProbeHealth(
+        state="failing", error="nvidia-smi exit 255: Failed to initialize NVML: Unknown Error"
     )
     try:
         cur = _get(client, auth)["current"]
@@ -307,8 +306,7 @@ def test_a_healthy_probe_reports_its_state_alongside_the_numbers(tmp_data_dir, c
     from app.system import gpu as gpu_mod
 
     auth = _ready(tmp_data_dir, client)
-    gpu_mod.reset_gpu_probe_health()
-    gpu_mod._record_primary_probe("ok", None)
+    gpu_mod._gpu_probe_health = gpu_mod.GpuProbeHealth(state="ok")
     try:
         cur = _get(client, auth)["current"]
         assert cur["vram_used_mib"] == 14000

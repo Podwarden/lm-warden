@@ -841,7 +841,7 @@ def _stub_restart_and_unload(monkeypatch):
     restart = AsyncMock(return_value="loaded")
     unload = AsyncMock(return_value=None)
     monkeypatch.setattr("app.runtime.watchdog._restart", restart)
-    monkeypatch.setattr("app.runtime.supervisor.Supervisor.unload", unload)
+    monkeypatch.setattr("app.runtime.lmw_supervisor.LmwSupervisor.unload", unload)
     return restart, unload
 
 
@@ -973,7 +973,7 @@ def test_a_refusal_that_lands_after_the_unload_still_restarts(env, monkeypatch):
             )
             db.commit()
 
-    monkeypatch.setattr("app.runtime.supervisor.Supervisor.unload", _poison_then_unload)
+    monkeypatch.setattr("app.runtime.lmw_supervisor.LmwSupervisor.unload", _poison_then_unload)
     _seed_recommendation(env)
 
     r = _apply(env)
@@ -986,7 +986,7 @@ def test_a_refusal_that_lands_after_the_unload_still_restarts(env, monkeypatch):
 
 
 def test_the_unload_is_recorded_even_if_the_teardown_raises(env, monkeypatch):
-    """`Supervisor.unload` releases the handle, the port and the GPU claim in a
+    """`LmwSupervisor.unload` releases the handle, the port and the GPU claim in a
     `finally` of its own, so the engine is gone whether it returned or raised.
     The row must say so either way: a row claiming `loaded` with no process
     behind it is the lie this write exists to prevent."""
@@ -994,7 +994,7 @@ def test_the_unload_is_recorded_even_if_the_teardown_raises(env, monkeypatch):
 
     monkeypatch.setattr("app.runtime.watchdog._restart", AsyncMock(return_value="loaded"))
     monkeypatch.setattr(
-        "app.runtime.supervisor.Supervisor.unload",
+        "app.runtime.lmw_supervisor.LmwSupervisor.unload",
         AsyncMock(side_effect=RuntimeError("teardown blew up")),
     )
     _seed_recommendation(env)

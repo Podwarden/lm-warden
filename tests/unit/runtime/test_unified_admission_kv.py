@@ -7,39 +7,25 @@ will hold lives in the same unified memory. The rules under test:
   else the row's ``max_model_len``) is FIRM: weights + KV must fit or the load
   is refused, because the engine is told that context.
 * No explicit context: the model's own ``max_position_embeddings`` is charged
-  SOFTLY -- reserved in the ledger up to the remaining headroom, never the
+  SOFTLY -- reserved in lmw's ledger up to the remaining headroom, never the
   reason for a refusal (llama.cpp's ``--fit`` shrinks an unflagged context to
   what is free; mlx_lm grows its cache lazily).
 * Unreadable KV shape: a soft fallback of a quarter of the weights -- never 0,
   never a refusal the weights-only rule would not have made.
+
+Only the sizing lives in Python (``kv_cache_reserve``, sent in each load's claim);
+lmw's ledger applies these rules (lmw/tests/supervisor_admission.rs).
 """
 
 import json
 from fractions import Fraction
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from app.runtime.backends import LaunchPlan
-from app.runtime.gpu_ownership import GpuConflict, GpuOwnership
-from app.runtime.supervisor import Supervisor
-from app.runtime.unified_admission import (
-    KvReserve,
-    UnifiedMemoryAdmission,
-    admission_for_profile,
-    kv_cache_reserve,
-)
+from app.runtime.unified_admission import KvReserve, kv_cache_reserve
 
 GIB = 1024**3
-
-
-def _memsize_only(mib: int):
-    """A capacity reading with only hw.memsize (no ceiling, no sysctls): the
-    pre-P6 stand-in, so the budgets below are unchanged by the real probe."""
-    from app.models.capacity import UnifiedCapacity
-
-    return UnifiedCapacity(memsize=mib * 2**20)
 
 
 # Llama-3-8B shape: 32 layers x 8 KV heads x 128 head_dim, bf16 ->
@@ -180,160 +166,7 @@ def test_unknown_shape_or_context_is_none(cfg):
     assert kv_cache_reserve(cfg, _row(), None) is None
 
 
-# --- the admission -----------------------------------------------------------
-
-
-def _adm(budget, weights, kv):
-    return UnifiedMemoryAdmission(
-        budget_bytes=budget,
-        estimate=lambda model: weights[model.id],
-        kv_estimate=lambda model, overrides: kv(model, overrides),
-    )
-
-
-def _claim(adm, model_id, overrides=None):
-    adm.claim(model_id, [0], label=model_id, model=_row(id=model_id), overrides=overrides)
-
-
-def test_firm_kv_that_does_not_fit_is_refused_and_says_kv():
-    adm = _adm(9 * GIB, {"a": 6 * GIB}, lambda m, o: KvReserve(4 * GIB, 32768, True))
-    with pytest.raises(GpuConflict) as ei:
-        _claim(adm, "a")
-    msg = str(ei.value)
-    assert "10.0 GiB (6.0 GiB weights + 4.0 GiB KV cache for a 32768-token context)" in msg
-    assert "lower max_model_len" in msg  # the way out a firm context has
-    assert adm.resident() == {}
-
-
-def test_release_frees_the_kv_part_and_unblocks_the_next_load():
-    """The KV share lives in the same ledger entry as the weights: a release
-    (unload, crash, failed spawn -- all call it) must hand back BOTH, or the
-    held headroom would refuse every later load until the warden restarts."""
-    adm = _adm(
-        10 * GIB,
-        {"a": 6 * GIB, "b": 6 * GIB, "c": 6 * GIB},
-        lambda m, o: (
-            KvReserve(16 * GIB, 131072, False) if m.id == "a" else KvReserve(4 * GIB, 8192, True)
-        ),
-    )
-    _claim(adm, "a")  # soft: holds the whole headroom
-    with pytest.raises(GpuConflict):
-        _claim(adm, "b")
-    adm.release("a")
-    assert adm.resident() == {}
-    _claim(adm, "b")  # firm 6 + 4 fits the freed budget exactly
-    assert adm.resident() == {"b": 10 * GIB}
-    adm.release("b")
-    _claim(adm, "c")
-    assert adm.resident() == {"c": 10 * GIB}
-
-
-def test_firm_kv_is_charged_to_the_ledger():
-    adm = _adm(10 * GIB, {"a": 6 * GIB}, lambda m, o: KvReserve(4 * GIB, 32768, True))
-    _claim(adm, "a")
-    assert adm.resident() == {"a": 10 * GIB}
-
-
-def test_soft_kv_never_refuses_and_holds_only_free_room():
-    adm = _adm(10 * GIB, {"a": 6 * GIB}, lambda m, o: KvReserve(16 * GIB, 131072, False))
-    _claim(adm, "a")  # weights fit; the 16 GiB model-max KV does not -- admitted
-    assert adm.resident() == {"a": 10 * GIB}  # held up to the budget
-
-
-def test_a_soft_hold_never_blocks_a_later_load_that_weights_admit():
-    """A loaded with no context holds the free room softly; B, whose firm
-    bytes fit beside A's weights, is still admitted -- A's hold shrinks."""
-    adm = _adm(
-        10 * GIB,
-        {"a": 6 * GIB, "b": 2 * GIB, "c": 1 * GIB},
-        lambda m, o: (
-            KvReserve(16 * GIB, 131072, False) if m.id == "a" else KvReserve(GIB, 8192, True)
-        ),
-    )
-    _claim(adm, "a")
-    _claim(adm, "b")  # firm 2 + 1 beside a's 6 weights: fits
-    assert adm.resident() == {"a": 7 * GIB, "b": 3 * GIB}
-    with pytest.raises(GpuConflict):
-        _claim(adm, "c")  # firm 6 + 3 + 2 > 10: a real refusal
-    adm.release("b")
-    assert adm.resident() == {"a": 10 * GIB}  # a's hold grows back
-
-
-def test_release_hands_a_soft_hold_to_the_next_soft_holder():
-    """A released soft holder's want must leave the ledger too, or it keeps
-    eating the free room no resident model can use."""
-    adm = _adm(
-        10 * GIB, {"a": 2 * GIB, "b": 2 * GIB}, lambda m, o: KvReserve(16 * GIB, 131072, False)
-    )
-    _claim(adm, "a")
-    _claim(adm, "b")
-    assert adm.resident() == {"a": 8 * GIB, "b": 2 * GIB}
-    adm.release("a")
-    assert adm.resident() == {"b": 10 * GIB}
-
-
-def test_refusal_names_occupants_by_their_firm_bytes_not_the_soft_hold():
-    """A soft hold yields to any load, so it is not what the refusal blames."""
-    adm = _adm(
-        10 * GIB,
-        {"a": 6 * GIB, "b": 5 * GIB},
-        lambda m, o: (
-            KvReserve(16 * GIB, 131072, False) if m.id == "a" else KvReserve(GIB, 8192, True)
-        ),
-    )
-    _claim(adm, "a")
-    assert adm.resident() == {"a": 10 * GIB}
-    with pytest.raises(GpuConflict) as ei:
-        _claim(adm, "b")
-    assert "6.0 GiB is already used by 'a' (6.0 GiB)" in str(ei.value)
-
-
-def test_soft_holds_are_shared_first_come_and_never_exceed_the_budget():
-    adm = _adm(
-        10 * GIB, {"a": 4 * GIB, "b": 4 * GIB}, lambda m, o: KvReserve(4 * GIB, 131072, False)
-    )
-    _claim(adm, "a")
-    _claim(adm, "b")
-    assert adm.resident() == {"a": 6 * GIB, "b": 4 * GIB}
-    assert sum(adm.resident().values()) <= 10 * GIB
-
-
-def test_unknown_kv_falls_back_to_a_quarter_of_the_weights_softly():
-    adm = _adm(20 * GIB, {"a": 8 * GIB}, lambda m, o: None)
-    _claim(adm, "a")
-    assert adm.resident() == {"a": 10 * GIB}
-
-
-def test_unknown_kv_never_refuses_what_weights_only_admits():
-    adm = _adm(9 * GIB, {"a": 8 * GIB, "b": 1 * GIB}, lambda m, o: None)
-    _claim(adm, "a")
-    assert adm.resident() == {"a": 9 * GIB}
-    _claim(adm, "b")  # weights-only admits 8 + 1; the fallback hold yields
-    assert adm.resident() == {"a": 8 * GIB, "b": 1 * GIB}
-
-
-def test_kv_estimate_that_raises_takes_the_fallback():
-    def boom(model, overrides):
-        raise ValueError("bad config")
-
-    adm = _adm(20 * GIB, {"a": 8 * GIB}, boom)
-    _claim(adm, "a")
-    assert adm.resident() == {"a": 10 * GIB}
-
-
-def test_overrides_reach_the_kv_estimate():
-    seen = []
-
-    def kv(model, overrides):
-        seen.append(overrides)
-        return KvReserve(GIB, 8192, True)
-
-    adm = _adm(20 * GIB, {"a": GIB}, kv)
-    _claim(adm, "a", overrides={"max_model_len": 8192})
-    assert seen == [{"max_model_len": 8192}]
-
-
-# --- wiring: the apple profile reads config.json from the snapshot -----------
+# --- wiring: on unified memory the supervisor's default estimators read the snapshot ---
 
 
 def _snapshot(tmp_path, files, slug="models--org--tiny"):
@@ -344,27 +177,37 @@ def _snapshot(tmp_path, files, slug="models--org--tiny"):
     return snap
 
 
-@pytest.mark.asyncio
-async def test_apple_profile_charges_kv_from_the_snapshot_config(tmp_path):
+def _unified_supervisor(tmp_path, monkeypatch):
+    from tests.unit.runtime.lmw_sup import make_supervisor
+
+    settings = SimpleNamespace(
+        load_max_s=7200.0,
+        data_dir=str(tmp_path / "data"),
+        hf_token_path=str(tmp_path / "tok"),
+        hf_cache_dir=str(tmp_path),
+    )
+    sup, _fake = make_supervisor(settings, monkeypatch, admission_kind="unified")
+    return sup
+
+
+def test_apple_profile_charges_kv_from_the_snapshot_config(tmp_path, monkeypatch):
+    """The sizes a unified load's claim carries: the loaded files (the weights and
+    config.json) and the KV cache of the explicit context, from the snapshot's
+    config.json."""
     _snapshot(tmp_path, {"w.gguf": b"\0" * 1000, "config.json": json.dumps(LLAMA8B).encode()})
-    with patch(
-        "app.system.gpu._apple_capacity", new=AsyncMock(return_value=_memsize_only(64 * 1024))
-    ):
-        adm = await admission_for_profile("apple", hf_cache_dir=tmp_path)
+    sup = _unified_supervisor(tmp_path, monkeypatch)
     cfg_size = len(json.dumps(LLAMA8B))
     model = _row(id="t", hf_repo="org/tiny", filename="w.gguf", max_model_len=8192)
-    adm.claim("t", [0], label="t", model=model, overrides=None)
-    assert adm.resident() == {"t": 1000 + cfg_size + GIB}
+    assert sup._estimate(model) == 1000 + cfg_size
+    assert sup._kv_estimate(model, None) == KvReserve(GIB, 8192, True)
 
 
-@pytest.mark.asyncio
-async def test_apple_profile_reads_config_from_hf_config_repo(tmp_path):
+def test_apple_profile_reads_config_from_hf_config_repo(tmp_path, monkeypatch):
+    """#106: the config may live in another repo than the weights; the live
+    override is the context."""
     _snapshot(tmp_path, {"w.gguf": b"\0" * 1000})
     _snapshot(tmp_path, {"config.json": json.dumps(LLAMA8B).encode()}, slug="models--org--base")
-    with patch(
-        "app.system.gpu._apple_capacity", new=AsyncMock(return_value=_memsize_only(64 * 1024))
-    ):
-        adm = await admission_for_profile("apple", hf_cache_dir=tmp_path)
+    sup = _unified_supervisor(tmp_path, monkeypatch)
     model = _row(
         id="t",
         hf_repo="org/tiny",
@@ -372,57 +215,5 @@ async def test_apple_profile_reads_config_from_hf_config_repo(tmp_path):
         filename="w.gguf",
         max_model_len=8192,
     )
-    adm.claim("t", [0], label="t", model=model, overrides={"max_model_len": 16384})
-    assert adm.resident() == {"t": 1000 + 2 * GIB}
-
-
-# --- the supervisor hands its overrides to the admission ---------------------
-
-
-def test_gpu_ownership_accepts_and_ignores_overrides():
-    g = GpuOwnership()
-    g.claim("m1", [0], label="x", model=None, overrides={"max_model_len": 1})
-    with pytest.raises(GpuConflict):
-        g.claim("m2", [0], overrides=None)
-
-
-@pytest.mark.asyncio
-async def test_supervisor_passes_load_overrides_to_the_admission(tmp_path):
-    seen = []
-
-    def kv(model, overrides):
-        seen.append(overrides)
-        return KvReserve(GIB, 8192, True)
-
-    adm = UnifiedMemoryAdmission(budget_bytes=20 * GIB, estimate=lambda m: GIB, kv_estimate=kv)
-    s = SimpleNamespace(
-        load_max_s=7200.0,
-        data_dir=str(tmp_path),
-        hf_token_path=str(tmp_path / "tok"),
-        hf_cache_dir=str(tmp_path / "hf"),
-    )
-    sup = Supervisor(s, admission=adm)
-    model = MagicMock()
-    model.id = "a"
-    model.served_model_name = "a"
-    model.gpu_indices = [0]
-    model.tensor_parallel_size = 1
-    model.engine_image = None
-    model.engine_channel = None
-    model.engine_vllm_version = None
-    model.backend = None
-    model.mmproj_filename = None
-    model.filename = None
-    proc = MagicMock()
-    proc.pid = 1
-    proc.returncode = None
-    plan = LaunchPlan(argv=["vllm", "serve"], env={}, image=None, port=10001, gpu_indices=[0])
-    with (
-        patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=proc)),
-        patch("app.runtime.backends.vllm.VllmBackend.plan", return_value=plan),
-    ):
-        await sup.load(model, port=10001, overrides={"max_model_len": 8192})
-    assert seen == [{"max_model_len": 8192}]
-    assert adm.resident() == {"a": 2 * GIB}
-    for w in list(sup._watchers.values()):
-        w.cancel()
+    assert sup._estimate(model) == 1000
+    assert sup._kv_estimate(model, {"max_model_len": 16384}) == KvReserve(2 * GIB, 16384, True)

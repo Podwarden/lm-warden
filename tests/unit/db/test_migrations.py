@@ -104,7 +104,9 @@ async def test_migrations_idempotent(tmp_data_dir):
         # + 0072 (the identity columns, toolset table and session index take the kvsig name).
         # + 0073 (the key holder's own reasoning budget and level).
         # + 0074 (models.engine_settings: the engine module's own settings).
-        assert count == 73
+        # + 0075 (models.engine_module_version: the engine module version pin).
+        # + 0076 (models pinned to the removed bundled vLLM build move to its replacement).
+        assert count == 75
 
 
 async def test_migrations_create_all_v2_tables(tmp_data_dir):

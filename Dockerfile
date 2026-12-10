@@ -273,7 +273,7 @@ COPY --from=webui-build /webui/ /
 # migration runner's CLI) ships too, for checking the image's SQLite against
 # Python's (tests/contract/test_image.py). VW_BUILD_VERSION goes into
 # `lmw --version`. lmw owns the GPU probe and depends on ../native/lmw_gpu (its
-# model types and NVML session, without the PyO3 module), so both trees are copied
+# model types and NVML session), so both trees are copied
 # at the same relative place. NVML is dlopened at the first probe, never linked
 # (tests/contract/test_image.py::test_lmw_does_not_link_nvml).
 FROM rust:1.100.1-slim-bookworm AS lmw-build
@@ -288,19 +288,6 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/src/lmw/target,sharing=locked \
     VW_BUILD_VERSION="${VW_BUILD_VERSION}" cargo build --release --locked --bins \
  && install -m 0755 target/release/lmw target/release/lmw-migrate /usr/local/bin/
-
-# lmw_gpu: the NVML GPU probe (native/lmw_gpu, Rust + PyO3). app/system/gpu.py
-# reads the cards through it and falls back to nvidia-smi when it cannot (see
-# app/system/gpu_nvml.py). Built in maturin's manylinux2014 image as ONE abi3
-# wheel (Python >= 3.10), so it does not depend on the base image's Python or
-# glibc, and the image digest is pinned like the vLLM base. NVML itself
-# (libnvidia-ml.so.1) is loaded at runtime from the driver the NVIDIA
-# container runtime mounts; nothing NVIDIA is linked at build time. --locked
-# builds exactly the committed Cargo.lock.
-FROM ghcr.io/pyo3/maturin:v1.16.0@sha256:50bf2ff99eeff7b09332bad9baf4a5e925e2502304ae2f88f48ce8c06fd9957c AS lmw-gpu-build
-COPY native/lmw_gpu /io
-WORKDIR /io
-RUN maturin build --release --locked --compatibility manylinux2014 -o /wheels
 
 FROM vllm/vllm-openai@${VW_BASE_DIGEST} AS llamacpp-build
 ARG LLAMACPP_BUILD
@@ -530,6 +517,47 @@ COPY requirements.txt /app/
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     pip install -r requirements.txt
 
+# Packages the vLLM base ships with fixable Critical advisories that our own
+# pins do not cover. After requirements.txt, so nothing there moves them back.
+# - certifi and uv: pip-installed by the base into the system Python
+#   (/usr/local/lib/python3.12/dist-packages). vLLM declares neither, so an
+#   exact pin is safe; uv stays on the base's 0.13 line (the engines tool
+#   runs `uv pip install`). Re-check both when the base digest moves.
+# - Ubuntu's python3-jwt deb (PyJWT 2.7.0 in /usr/lib/python3/dist-packages).
+#   The app imports PyJWT from requirements.txt in /usr/local, which comes
+#   first on sys.path. Only python3-oauthlib depends on the deb; purging it
+#   also removes python3-oauthlib, python3-lazr.restfulclient,
+#   python3-launchpadlib, python3-software-properties and
+#   software-properties-common (add-apt-repository), none of which the image
+#   uses at run time. No autoremove: it would take python3 itself.
+# The check after it fails the build if anything pip-installed still needs a
+# Python package that went with the debs, or if the versions did not land.
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
+    pip install "certifi==2026.11.20" "uv==0.13.13" && \
+    apt-get purge -y python3-jwt && \
+    ! dpkg -s python3-jwt >/dev/null 2>&1 && \
+    python3 - <<'PY'
+import importlib.metadata as m, re, shutil, subprocess
+import certifi, jwt
+assert m.version("certifi") == "2026.11.20", "certifi is " + m.version("certifi")
+uv = subprocess.run([shutil.which("uv"), "--version"], capture_output=True, text=True, check=True).stdout.split()[1]
+assert uv == "0.13.13", "uv is " + uv
+assert jwt.__file__.startswith("/usr/local/"), "jwt imports from " + jwt.__file__
+assert m.version("pyjwt") == jwt.__version__, "pyjwt metadata and module disagree"
+gone = {"pyjwt", "oauthlib", "launchpadlib", "lazr-restfulclient"}
+norm = lambda s: re.sub(r"[-_.]+", "-", s).lower()
+present = {norm(d.metadata["Name"]) for d in m.distributions()}
+broken = []
+for d in m.distributions():
+    for r in d.requires or []:
+        name, _, marker = r.partition(";")
+        name = norm(re.split(r"[ \[<>=!~(]", name.strip(), maxsplit=1)[0])
+        if name in gone and "extra" not in marker and name not in present:
+            broken.append(f"{d.metadata['Name']} needs {name}")
+assert not broken, "removed packages are still required: " + ", ".join(broken)
+print("certifi", m.version("certifi"), "from", certifi.where(), "uv", uv, "pyjwt", jwt.__version__, "from", jwt.__file__)
+PY
+
 # kvsig[native]: the identity layer runs on kvsig's Rust core. kvsig falls back to its
 # pure-Python backend when the native module cannot load, which still works but is
 # about 4x slower on every proxied request -- fail the build instead.
@@ -599,14 +627,6 @@ COPY lmw_kv /opt/lmw_kv
 RUN pip install --no-deps /opt/lmw_kv && \
     python3 -c "import os, lmw_kv.connector, lmw_kv.daemon; from vllm.distributed.kv_transfer.kv_connector.factory import KVConnectorFactory; from vllm.config import KVTransferConfig; c = KVConnectorFactory.get_connector_class(KVTransferConfig(kv_connector='LmwKVConnector', kv_role='kv_both', kv_connector_module_path='lmw_kv.connector')); assert c.__name__ == 'LmwKVConnector', c; d = os.path.dirname(lmw_kv.__file__); assert 'site-packages' in d or 'dist-packages' in d, 'lmw_kv is not installed into site-packages: ' + d; print('lmw_kv imports OK, vLLM factory loads', c, 'from', d)" && \
     rm -rf /opt/lmw_kv
-
-# The NVML GPU probe wheel from the lmw-gpu-build stage. The check can only
-# prove the module imports: there is no GPU at build time, so snapshot() is
-# not called here (it raises NvmlUnavailable without a driver, by design).
-COPY --from=lmw-gpu-build /wheels /tmp/lmw-gpu-wheels
-RUN pip install --no-deps /tmp/lmw-gpu-wheels/lmw_gpu-*.whl && \
-    python3 -c "import lmw_gpu; assert callable(lmw_gpu.snapshot) and issubclass(lmw_gpu.NvmlUnavailable, Exception); print('lmw_gpu', lmw_gpu.__version__, 'imports OK')" && \
-    rm -rf /tmp/lmw-gpu-wheels
 
 # tini as PID 1 (ENTRYPOINT below). lmw supervises the Python app, which
 # starts the inference engines in sessions of their own; when one of them

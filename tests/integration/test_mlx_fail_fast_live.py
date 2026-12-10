@@ -8,14 +8,17 @@ died: ...`` line and dies, while the HTTP server keeps answering 503 on
 
 This drives the REAL engine on a broken COPY of the smoke model (every file
 copied except the weights, which are replaced by random bytes -- the source
-dir is only read) and the REAL load-progress watcher on its log, with the
-production stall thresholds and the production 5 s tick, then builds
-last_error the way the load route's give-up handler does. It proves, on Apple
+dir is only read) and reads its log line by line through the Python matcher
+``fatal_mlx_load_line``, the fatal-line rule lmw's load runner gives up on
+(``lmw/tests/load_progress_golden.rs::fatal_give_up_verdict`` holds lmw to it
+over the frozen ``expected/policy/fatal_verdict.json``). Then it builds
+last_error the way the load path's give-up handler does. It proves, on Apple
 silicon:
 
-* the engine is still alive and still answering 503 when the load is given
-  up -- the engine would never have ended this load on its own;
-* the give-up is a ``fatal`` verdict, within 60 s of spawn;
+* the engine's real output carries a line the matcher accepts, within 60 s of
+  spawn;
+* the engine is still alive and still answering 503 at that point -- the
+  engine would never have ended this load on its own;
 * last_error carries the engine's own fatal line and the log tail.
 
 Same prerequisites and skips as test_mlx_live_smoke.py (darwin/arm64, mlx_lm
@@ -25,13 +28,11 @@ green.
 
 from __future__ import annotations
 
-import asyncio
 import os
 import shutil
 import time
 import urllib.error
 import urllib.request
-from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -79,17 +80,32 @@ def _broken_copy(src: Path, dst: Path) -> None:
     assert weights, f"{src} has no *.safetensors to corrupt -- not an MLX model dir"
 
 
+def _first_fatal_line(log_path: Path, proc, budget_s: float) -> tuple[str, float, bool] | None:
+    """Poll the engine log until a line passes ``fatal_mlx_load_line``: that
+    line's fatal words, the seconds since ``budget_s`` started, and whether the
+    engine was still alive. None when the budget runs out first."""
+    from app.runtime.backends.mlx.diagnostics import fatal_mlx_load_line
+
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < budget_s:
+        try:
+            text = log_path.read_bytes().decode("utf-8", "replace")
+        except OSError:
+            text = ""
+        for line in text.splitlines():
+            found = fatal_mlx_load_line(line)
+            if found is not None:
+                return found, time.monotonic() - t0, proc.poll() is None
+        time.sleep(0.5)
+    return None
+
+
 def test_corrupt_weights_fail_fast_with_the_tail(tmp_path, monkeypatch):
     _skip_if_no_mlx()
     from app.models.routes_api import _fatal_load_suffix
     from app.runtime.backends import registry
     from app.runtime.backends.mlx import MlxBackend
     from app.runtime.backends.paths import ResolvedModelPaths
-    from app.runtime.load_progress.follow import LogFollower
-    from app.runtime.load_progress.policy import StallPolicy, Verdict
-    from app.runtime.load_progress.registry import LoadProgressRegistry
-    from app.runtime.load_progress.tracker import LoadTracker, VitalsSample
-    from app.runtime.load_progress.watcher import watch_load
 
     # The route resolves the diagnosis grammar through the registry; make sure
     # this process's registry serves the row's backend whatever the profile.
@@ -108,63 +124,17 @@ def test_corrupt_weights_fail_fast_with_the_tail(tmp_path, monkeypatch):
     settings = SimpleNamespace(logs_dir=tmp_path / "logs")
     settings.logs_dir.mkdir()
     log_path = settings.logs_dir / f"{model.id}.log"
-    # The real policy thresholds -- the fail-fast must not lean on a short one.
-    policy = StallPolicy(warn_s=300.0, give_up_s=1200.0, max_s=7200.0)
 
-    given: list[tuple[float, Verdict, bool]] = []
-
-    t0 = time.monotonic()
     proc = _launch(plan.argv, plan.env, log_path)
     try:
-        # Built right after the spawn, as the load route builds it.
-        follower = LogFollower(log_path)
-        tracker = LoadTracker(
-            model_id=model.id,
-            generation=1,
-            backend="mlx",
-            started_at=t0,
-            started_wall=datetime.now(UTC),
-        )
-        progress = LoadProgressRegistry()
-        progress.start(tracker)
-
-        async def sample() -> VitalsSample:
-            return VitalsSample(
-                at=time.monotonic(), cpu_seconds=None, gpu_mem_mib=None, read_bytes=None
-            )
-
-        async def on_give_up(v: Verdict) -> None:
-            given.append((time.monotonic() - t0, v, proc.poll() is None))
-
-        async def run() -> None:
-            await asyncio.wait_for(
-                watch_load(
-                    tracker=tracker,
-                    follower=follower,
-                    sample=sample,
-                    policy=policy,
-                    still_current=lambda: True,
-                    on_give_up=on_give_up,
-                    registry=progress,
-                    interval_s=5.0,  # production tick
-                ),
-                timeout=_FAIL_FAST_BUDGET_S,
-            )
-
-        try:
-            asyncio.run(run())
-        except TimeoutError:
+        got = _first_fatal_line(log_path, proc, _FAIL_FAST_BUDGET_S)
+        if got is None:
             pytest.fail(
-                f"no give-up within {_FAIL_FAST_BUDGET_S:.0f}s of spawn "
+                f"no fatal load line within {_FAIL_FAST_BUDGET_S:.0f}s of spawn "
                 f"(exit={proc.poll()}):\n{_log_tail(log_path)}"
             )
-        follower.close()
-
-        assert len(given) == 1, given
-        elapsed, verdict, alive = given[0]
-        assert verdict.fatal is True
-        assert verdict.state == "give_up"
-        assert "mlx_lm.server generation thread died:" in (verdict.reason or "")
+        fatal, elapsed, alive = got
+        assert "mlx_lm.server generation thread died:" in fatal
         assert elapsed < _FAIL_FAST_BUDGET_S
         assert alive, "the engine exited on its own -- the fail-fast proved nothing"
         # The fatal line lands before the HTTP server binds, so /health may not
@@ -179,15 +149,17 @@ def test_corrupt_weights_fail_fast_with_the_tail(tmp_path, monkeypatch):
         assert code == 503, f"/health answered {code}, expected the load-failed 503"
         assert proc.poll() is None, "the engine exited on its own after the fatal line"
 
-        last_error = (
-            f"{verdict.reason} — gave up; engine stopped and GPUs released"
-            + _fatal_load_suffix(settings, model.id, "mlx")
+        # lmw's runner gives up with this reason (load_progress_golden.rs
+        # fatal_give_up_verdict); the warden appends the fatal suffix.
+        reason = f"engine load failed and the engine will not recover ({fatal})"
+        last_error = f"{reason} — gave up; engine stopped and GPUs released" + _fatal_load_suffix(
+            settings, model.id, "mlx"
         )
         assert "--- engine log tail ---" in last_error
         assert "load_safetensors" in last_error
         print(
-            f"mlx fail-fast: pid={proc.pid} port={port} gave_up_after={elapsed:.1f}s "
-            f"(policy give_up_s={policy.give_up_s:.0f}s) alive={alive} health={code}\n"
+            f"mlx fail-fast: pid={proc.pid} port={port} fatal_after={elapsed:.1f}s "
+            f"alive={alive} health={code}\n"
             f"last_error:\n{last_error}"
         )
     finally:

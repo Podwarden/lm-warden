@@ -44,6 +44,7 @@ from unittest.mock import AsyncMock, patch
 
 from app.runtime.watchdog import wants_restart
 from tests.conftest import bearer, csrf_header, jwt_login, seed_admin_token, seed_admin_user
+from tests.unit.runtime.lmw_sup import fake_lmw
 
 MODELS_URL = "/api/models"
 TEMPLATES_URL = "/api/models/templates"
@@ -125,12 +126,20 @@ def _stub_probe(client, indices):
     )
 
 
-def _stub_engine():
-    """Patch the supervisor + health-check so a load 202s without touching a
-    real process, same pattern as tests/unit/models/test_load_endpoint.py."""
+def _stub_engine(monkeypatch):
+    """Patch the supervisor + lmw's load outcome so a load 202s without touching
+    a real process; the claim and the port come from the stand-in lmw
+    (tests/unit/runtime/fake_lmw.py)."""
+    from app.runtime.lmw_supervisor import LoadOutcome
+
+    fake_lmw(monkeypatch)
+    stopped = LoadOutcome(kind="stopped", reason=None, fatal=False, elapsed_s=0.0)
     return (
-        patch("app.runtime.supervisor.Supervisor.load", new=AsyncMock()),
-        patch("app.models.routes_api.wait_for_health", new=AsyncMock(return_value=True)),
+        patch("app.runtime.lmw_supervisor.LmwSupervisor.load", new=AsyncMock()),
+        patch(
+            "app.runtime.lmw_supervisor.LmwSupervisor.wait_load_outcome",
+            new=AsyncMock(return_value=stopped),
+        ),
     )
 
 
@@ -229,27 +238,27 @@ def test_admin_token_loading_a_trust_remote_code_model_is_refused(tmp_data_dir, 
     assert r.json()["detail"]["error_code"] == "session_only"
 
 
-def test_session_can_load_a_trust_remote_code_model(tmp_data_dir, client):
+def test_session_can_load_a_trust_remote_code_model(tmp_data_dir, client, monkeypatch):
     client.get("/healthz")
     db_path = tmp_data_dir / "vllm-warden.db"
     _seed_done(db_path, allowed=[0])
     _insert_model(db_path, model_id="trm", trust_remote_code=True)
     _stub_probe(client, [0])
     auth = jwt_login(client)
-    p1, p2 = _stub_engine()
+    p1, p2 = _stub_engine(monkeypatch)
     with p1, p2:
         r = client.post(f"{MODELS_URL}/trm/load", headers={**auth, **csrf_header(client)})
     assert r.status_code == 202, r.text
 
 
-def test_admin_token_can_still_load_an_ordinary_model(tmp_data_dir, client):
+def test_admin_token_can_still_load_an_ordinary_model(tmp_data_dir, client, monkeypatch):
     client.get("/healthz")
     db_path = tmp_data_dir / "vllm-warden.db"
     _seed_done(db_path, allowed=[0])
     _insert_model(db_path, model_id="ord", trust_remote_code=False)
     _stub_probe(client, [0])
     _, secret = seed_admin_token(db_path)
-    p1, p2 = _stub_engine()
+    p1, p2 = _stub_engine(monkeypatch)
     with p1, p2:
         r = client.post(f"{MODELS_URL}/ord/load", headers=bearer(secret))
     assert r.status_code == 202, r.text

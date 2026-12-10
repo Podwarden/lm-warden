@@ -1,14 +1,13 @@
-"""Behind ``lmw`` the watchdog restart's orphan reap and the engine-log sweep run in
-``lmw`` (slice 1 MR5a).
+"""The watchdog restart's orphan reap, the health watch and the crash-loop budget run in
+``lmw`` (slice 1 MR5a, MR5b); the Python watchdog keeps the tick, the row selection,
+the evidence, the restarts, every DB write and every log line.
 
-``_restart`` still samples ``doomed_pids`` before its force-unload, then asks
-``POST models/<id>/reap-orphans`` instead of building ``engine_ownership`` and
-calling ``reap_orphan_gpu_holders`` and ``wait_for_gpu_release`` itself; the
-watchdog loop stops calling ``_sweep_engine_logs`` (lmw has its own tick). The
-rollback path (the Python ``Supervisor``) is pinned by test_engine_watchdog.py
-and test_supervisor_sweep.py, unchanged.
+``_restart`` samples ``doomed_pids`` (the wrapper pid) before its force-unload, then asks
+``POST models/<id>/reap-orphans``. ``lmw`` sweeps the engine logs on its own tick: the
+loop never asks for it (the route is gone).
 
-A stand-in for the route is served through ``lmw_internal._transport``.
+A stand-in for the route is served through ``lmw_internal._transport``; the health watch
+and restart budget answers come from ``FakeLmw``.
 """
 
 from __future__ import annotations
@@ -39,8 +38,8 @@ class _Handle:
 
 
 class _FakeLmwSup(LmwSupervisor):
-    """An ``LmwSupervisor`` (so ``behind_lmw`` holds) with only the roles ``_restart``
-    uses, in memory: no model table in lmw is asked."""
+    """An ``LmwSupervisor`` with only the roles ``_restart`` uses, in memory: no model
+    table in lmw is asked."""
 
     def __init__(self, pid: int | None = None) -> None:  # no super().__init__: no lmw
         self._handles: dict[str, _Handle] = {}
@@ -128,8 +127,8 @@ def lmw(monkeypatch: pytest.MonkeyPatch):
 
 
 def _wire(monkeypatch: pytest.MonkeyPatch, sup: Any) -> tuple[list[Any], Any, Any]:
-    """Every ``_restart`` collaborator but the reap faked; the Python reaper's three
-    steps fail the test if they run. Returns (start_engine calls, app_state, settings)."""
+    """Every ``_restart`` collaborator but the reap faked. Returns (start_engine calls,
+    app_state, settings)."""
     starts: list[Any] = []
 
     class FakeRepo:
@@ -148,14 +147,8 @@ def _wire(monkeypatch: pytest.MonkeyPatch, sup: Any) -> tuple[list[Any], Any, An
     async def fake_start_engine(*a: Any, **k: Any) -> None:
         starts.append(a)
 
-    def python_reaper(*a: Any, **k: Any) -> Any:
-        raise AssertionError("behind lmw the Python reaper must not run")
-
     monkeypatch.setattr(wd, "open_db", lambda *a, **k: _NullDB())
     monkeypatch.setattr(wd, "ModelRepo", FakeRepo)
-    monkeypatch.setattr(wd, "engine_ownership", python_reaper)
-    monkeypatch.setattr(wd, "reap_orphan_gpu_holders", python_reaper)
-    monkeypatch.setattr(wd, "wait_for_gpu_release", python_reaper)
     monkeypatch.setattr("app.models.routes_api.start_engine", fake_start_engine)
     app_state = SimpleNamespace(
         supervisor=sup,
@@ -164,19 +157,11 @@ def _wire(monkeypatch: pytest.MonkeyPatch, sup: Any) -> tuple[list[Any], Any, An
     return starts, app_state, SimpleNamespace(db_path="x.db")
 
 
-@pytest.fixture(autouse=True)
-def _clean_ledger():
-    wd._WRAPPER_PIDS.clear()
-    yield
-    wd._WRAPPER_PIDS.clear()
-
-
 # ---- _restart behind lmw ------------------------------------------------------------
 
 
 async def test_restart_asks_lmw_to_reap_with_the_pids_sampled_before_the_unload(monkeypatch, lmw):
     route = lmw({"killed": [], "declined": [], "released": True})
-    wd.record_wrapper_pid("m1", 1001)  # a ledger entry still counts, as today
     sup = _FakeLmwSup(pid=800137)
     starts, app_state, settings = _wire(monkeypatch, sup)
 
@@ -188,9 +173,9 @@ async def test_restart_asks_lmw_to_reap_with_the_pids_sampled_before_the_unload(
     assert req.method == "POST"
     assert req.url.path == "/internal/v1/models/m1/reap-orphans"
     assert req.headers["authorization"] == f"Bearer {SECRET}"
-    doomed = route.bodies()[0]["doomed_pids"]
-    assert 800137 in doomed, "the wrapper pid read before the unload must reach lmw"
-    assert 1001 in doomed
+    assert route.bodies()[0]["doomed_pids"] == [
+        800137
+    ], "the wrapper pid read before the unload must reach lmw"
     assert len(starts) == 1, "the reload still runs"
     assert out == "loaded"
 
@@ -298,9 +283,11 @@ async def test_reap_answer_parses(monkeypatch, lmw):
 # ---- the watchdog loop behind lmw -----------------------------------------------------
 
 
-async def test_behind_lmw_the_loop_does_not_sweep_engine_logs(monkeypatch):
-    """lmw sweeps the engine logs on its own tick; the Python loop must not."""
-    calls = {"sweep": 0, "check": 0}
+async def test_the_loop_never_sweeps_engine_logs(monkeypatch):
+    """lmw sweeps the engine logs on its own tick; the Python loop never asks (the
+    ``sweep-logs`` route is gone)."""
+    fake = fake_lmw(monkeypatch)
+    calls = {"check": 0}
     ticked = asyncio.Event()
 
     async def fake_live_config(settings: Any) -> dict[str, Any]:
@@ -312,9 +299,6 @@ async def test_behind_lmw_the_loop_does_not_sweep_engine_logs(monkeypatch):
             "max_restarts": 3,
         }
 
-    async def fake_sweep(app_state: Any) -> None:
-        calls["sweep"] += 1
-
     async def fake_check(*a: Any) -> None:
         calls["check"] += 1
 
@@ -323,7 +307,6 @@ async def test_behind_lmw_the_loop_does_not_sweep_engine_logs(monkeypatch):
         return []
 
     monkeypatch.setattr(wd, "live_config", fake_live_config)
-    monkeypatch.setattr(wd, "_sweep_engine_logs", fake_sweep)
     monkeypatch.setattr(wd, "check_once", fake_check)
     monkeypatch.setattr(wd, "restart_crashed_models", fake_restart_crashed)
 
@@ -337,7 +320,8 @@ async def test_behind_lmw_the_loop_does_not_sweep_engine_logs(monkeypatch):
         await task
 
     assert calls["check"] == 1, "the tick ran"
-    assert calls["sweep"] == 0, "behind lmw the Python watchdog must not sweep engine logs"
+    assert not [p for p in fake.paths() if "sweep" in p], "no sweep-logs request"
+    assert not hasattr(wd, "_sweep_engine_logs")
 
 
 # ---- the health watch and the restart budget behind lmw (slice 1 MR5b) -----------------
@@ -345,6 +329,7 @@ async def test_behind_lmw_the_loop_does_not_sweep_engine_logs(monkeypatch):
 from pathlib import Path  # noqa: E402
 
 from tests.unit.runtime.fake_lmw import FakeLmw  # noqa: E402
+from tests.unit.runtime.lmw_sup import fake_lmw  # noqa: E402
 
 
 def _row(mid: str, status: str = "loaded", prior: str | None = None, backend: str = "vllm") -> Any:
@@ -449,11 +434,8 @@ def _hw(
             "due": due, "recovered": recovered}  # fmt: skip
 
 
-async def _check(rig: _Rig, cfg: dict[str, Any] | None = None) -> tuple[dict, wd.RestartBudget]:
-    state: dict[str, int] = {}
-    budget = wd.RestartBudget(3, 3600.0)
-    await wd.check_once(rig.settings, rig.app_state, state, budget, cfg or _cfg())
-    return state, budget
+async def _check(rig: _Rig, cfg: dict[str, Any] | None = None) -> None:
+    await wd.check_once(rig.settings, rig.app_state, cfg or _cfg())
 
 
 async def test_lmw_probe_logs_todays_lines(rig, caplog):
@@ -516,15 +498,14 @@ async def test_lmw_refused_charge_writes_todays_text(rig):
 async def test_lmw_sweep_charges_lmw_budget(rig):
     rig.rows = [_row("m1", "failed", prior="loaded")]
     rig.fake.restart_budget_answers["m1"] = [{"allowed": False}]
-    budget = wd.RestartBudget(3, 3600.0)
-    out = await wd.restart_crashed_models(rig.settings, rig.app_state, budget)
+    out = await wd.restart_crashed_models(rig.settings, rig.app_state)
     assert rig.writes == [("set_prior_status", "m1", None)]
     assert out == ["m1:budget-exhausted"]
     assert not rig.restarts and not rig.evidence
 
     rig.writes.clear()
     rig.fake.restart_budget_answers["m1"] = [{"allowed": True}]
-    out = await wd.restart_crashed_models(rig.settings, rig.app_state, budget)
+    out = await wd.restart_crashed_models(rig.settings, rig.app_state)
     assert len(rig.evidence) == 1 and len(rig.restarts) == 1
     assert out == ["m1:loaded"] and not rig.writes
 
@@ -579,7 +560,7 @@ async def test_lmw_unavailable_skips_without_writes(rig, caplog):
 
     # the sweep likewise
     rig.rows = [_row("m1", "failed", prior="loaded")]
-    out = await wd.restart_crashed_models(rig.settings, rig.app_state, wd.RestartBudget(3, 3600.0))
+    out = await wd.restart_crashed_models(rig.settings, rig.app_state)
     assert not rig.writes and not rig.restarts and not rig.evidence
     assert out == []
 
@@ -592,14 +573,6 @@ async def test_leased_and_loading_rows_never_reach_lmw(rig):
     hw = [p for _, p, _ in rig.watch_requests() if p.endswith("health-watch")]
     assert hw == ["models/m3/health-watch"]
     assert rig.fake.bodies("watchdog/retain") == [{"model_ids": ["m1", "m3"]}]
-
-
-async def test_lmw_path_leaves_python_state_untouched(rig):
-    rig.rows = [_row("m1")]
-    rig.fake.health_watch_answers["m1"] = [_hw(3, due=True)]
-    state, budget = await _check(rig)
-    assert state == {}
-    assert budget._events == {}  # noqa: SLF001
 
 
 async def test_lmw_health_watch_answer_parses(rig):

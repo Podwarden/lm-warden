@@ -14,13 +14,15 @@
 # --- shared with requirements.txt (keep identical) ---
 fastapi==0.115.6
 uvicorn[standard]==0.32.1
+# Pinned as in requirements.txt (uvloop 0.24.0 leaks a pipe into every child the api spawns).
+uvloop==0.23.0
 aiosqlite==0.20.0
 bcrypt==4.2.1
 aiofiles==24.1.0
 httpx==0.28.1
 python-multipart==0.0.20
-PyJWT[crypto]==2.9.0
-Pillow==12.3.0
+PyJWT[crypto]==2.15.1
+Pillow==13.0.0
 kvsig[native]==0.2.0
 
 # --- macOS-only ---
@@ -28,9 +30,6 @@ kvsig[native]==0.2.0
 # from the bundle's own interpreter. Pulls mlx + mlx-metal (the .metallib
 # shaders) and transformers.
 mlx-lm==0.32.2
-# MTLDevice.recommendedMaxWorkingSetSize / hasUnifiedMemory probe for
-# app/system/apple/metal.py (Metal design §8). Not on the stock interpreter.
-pyobjc-framework-Metal==12.2.2
 # On Linux, transformers + huggingface_hub come from the vllm/vllm-openai base
 # image; the bundle has no base image, so they are explicit here.
 # app/proxy/tokenizers.py imports transformers at module level, and

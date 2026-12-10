@@ -1,13 +1,16 @@
+"""``LmwSupervisor.load``: the Python half of a load (the KV tier, the image and
+pin resolution, the launch plan) with the state in the stand-in ``FakeLmw``
+(tests/unit/runtime/lmw_sup.py). Claims, generations and the GPU ledger live in
+lmw and are pinned in tests/unit/runtime/test_lmw_supervisor.py and
+lmw/tests/supervisor_models.rs."""
+
 import time
-from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from app.runtime.gpu_ownership import GpuConflict
 from app.runtime.kv_store import REATTACH_WINDOW_S
-from app.runtime.supervisor import EnginePinUnsupported, Supervisor
-from tests.fakes.fake_engine import FakeDriver
-from tests.unit.runtime.sup_kinds import KINDS, Harness
+from app.runtime.supervisor import EnginePinUnsupported
+from tests.unit.runtime.lmw_sup import RecordingDriver, make_supervisor, stop_watchers
 
 
 class _Settings:
@@ -39,49 +42,38 @@ def _kind_settings(tmp_path):
     return settings
 
 
-@pytest.fixture(params=KINDS)
-async def h(request, tmp_path, monkeypatch):
-    """Both supervisors; the Python one over ``FakeDriver``."""
-    kw = {"driver": FakeDriver()} if request.param == "python" else {}
-    harness = Harness(request.param, _kind_settings(tmp_path), monkeypatch, **kw)
-    yield harness
-    await harness.close()
+@pytest.fixture(autouse=True)
+async def _stop_watchers():
+    yield
+    await stop_watchers()
+
+
+def _sup(tmp_path, monkeypatch, **kw):
+    """The supervisor over ``FakeLmw`` and its recording driver (``kw``: the driver's)."""
+    driver = RecordingDriver(log_dir=str(tmp_path), **kw)
+    sup, fake = make_supervisor(_kind_settings(tmp_path), monkeypatch, driver=driver)
+    return sup, fake, driver
 
 
 @pytest.mark.asyncio
-async def test_load_claims_gpus_and_spawns_subprocess(tmp_path):
-    settings = _Settings()
-    settings.data_dir = str(tmp_path)
-    settings.hf_token_path = str(tmp_path / "hf-token")
-    (tmp_path / "hf-token").write_text("hf_xxx")
-
-    sup = Supervisor(settings)
-    fake_proc = MagicMock()
-    fake_proc.pid = 99999
-    fake_proc.returncode = None
-
-    with patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=fake_proc)) as spawn:
-        await sup.load(_M(), port=10001)
+async def test_load_claims_gpus_and_spawns_subprocess(tmp_path, monkeypatch):
+    sup, fake, _driver = _sup(tmp_path, monkeypatch)
+    await sup.load(_M(), port=10001)
 
     assert sup.gpus.owner_of(1) == "qwen"
     assert sup.gpus.owner_of(2) == "qwen"
     assert "qwen" in sup._handles
-    kwargs = spawn.call_args.kwargs
-    assert kwargs["env"]["CUDA_VISIBLE_DEVICES"] == "1,2"
-    assert "VW_ADMIN_PASSWORD" not in kwargs["env"]
-    assert kwargs["start_new_session"] is True
+    [body] = fake.bodies("models/qwen/load")
+    env = body["spawn"]["env"]
+    assert env["CUDA_VISIBLE_DEVICES"] == "1,2"
+    assert "VW_ADMIN_PASSWORD" not in env
 
 
 @pytest.mark.asyncio
-async def test_load_resolves_engine_image_from_model_channel(tmp_path):
+async def test_load_resolves_engine_image_from_model_channel(tmp_path, monkeypatch):
     # A model carrying an engine axis (channel + vLLM version) gets its
     # image resolved and handed to the driver on spec.image (#161-min).
-    settings = _Settings()
-    settings.data_dir = str(tmp_path)
-    settings.hf_token_path = str(tmp_path / "hf-token")
-    (tmp_path / "hf-token").write_text("hf_xxx")
-    driver = FakeDriver()
-    sup = Supervisor(settings, driver=driver)
+    sup, _fake, driver = _sup(tmp_path, monkeypatch)
     m = _M()
     m.engine_channel = "cuda-stable"
     m.engine_vllm_version = "0.20.0"
@@ -90,37 +82,21 @@ async def test_load_resolves_engine_image_from_model_channel(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_load_without_engine_axis_leaves_image_none(tmp_path):
+async def test_load_without_engine_axis_leaves_image_none(tmp_path, monkeypatch):
     # Legacy models (no engine axis) leave spec.image None so the driver
     # falls back to its default — the in-container path is unaffected.
-    settings = _Settings()
-    settings.data_dir = str(tmp_path)
-    settings.hf_token_path = str(tmp_path / "hf-token")
-    (tmp_path / "hf-token").write_text("hf_xxx")
-    driver = FakeDriver()
-    sup = Supervisor(settings, driver=driver)
+    sup, _fake, driver = _sup(tmp_path, monkeypatch)
     await sup.load(_M(), port=10001)
     assert driver.spawned[0].image is None
 
 
-class _SubprocessStyleDriver(FakeDriver):
-    """FakeDriver that, like the real in-container subprocess driver, cannot
-    honor an engine-image pin."""
-
-    supports_engine_image = False
-
-
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", KINDS)
-async def test_load_refuses_pin_under_subprocess_driver(tmp_path, monkeypatch, kind):
+async def test_load_refuses_pin_under_subprocess_driver(tmp_path, monkeypatch):
     # A driver that cannot swap the engine image + a model carrying an engine
     # pin => load() raises EnginePinUnsupported BEFORE any GPU is claimed, so
     # the pin is never silently discarded (the #177 bug) and no GPU is held.
-    # Behind lmw: LmwSubprocessDriver cannot either, and nothing reaches lmw.
-    driver = _SubprocessStyleDriver()
-    kw = {"driver": driver} if kind == "python" else {}
-    h = Harness(kind, _kind_settings(tmp_path), monkeypatch, **kw)
-    sup = h.sup
+    # LmwSubprocessDriver cannot swap it, and nothing reaches lmw.
+    sup, fake, driver = _sup(tmp_path, monkeypatch, supports_engine_image=False)
     m = _M()
     m.engine_channel = "cuda-stable"
     m.engine_vllm_version = "0.21.0"
@@ -134,156 +110,31 @@ async def test_load_refuses_pin_under_subprocess_driver(tmp_path, monkeypatch, k
     assert sup.gpus.owner_of(1) is None
     assert sup.gpus.owner_of(2) is None
     assert driver.spawned == []
-    assert h.fake is None or h.fake.requests == []
+    assert fake.requests == []
     assert "qwen" not in sup._handles
 
 
 @pytest.mark.asyncio
-async def test_load_legacy_model_ok_under_subprocess_driver(tmp_path):
+async def test_load_legacy_model_ok_under_subprocess_driver(tmp_path, monkeypatch):
     # A legacy model with no engine axis (image resolves to None) loads fine
     # under the subprocess driver — no regression for the default path.
-    settings = _Settings()
-    settings.data_dir = str(tmp_path)
-    settings.hf_token_path = str(tmp_path / "hf-token")
-    (tmp_path / "hf-token").write_text("hf_xxx")
-    driver = _SubprocessStyleDriver()
-    sup = Supervisor(settings, driver=driver)
+    sup, _fake, driver = _sup(tmp_path, monkeypatch, supports_engine_image=False)
     await sup.load(_M(), port=10001)
     assert driver.spawned[0].image is None
     assert sup.gpus.owner_of(1) == "qwen"
 
 
 @pytest.mark.asyncio
-async def test_load_pin_ok_under_docker_driver(tmp_path):
+async def test_load_pin_ok_under_docker_driver(tmp_path, monkeypatch):
     # A driver that CAN swap the engine image honors the pin — load succeeds
     # and the resolved image reaches the driver on spec.image.
-    settings = _Settings()
-    settings.data_dir = str(tmp_path)
-    settings.hf_token_path = str(tmp_path / "hf-token")
-    (tmp_path / "hf-token").write_text("hf_xxx")
-    driver = FakeDriver()
-    driver.supports_engine_image = True
-    sup = Supervisor(settings, driver=driver)
+    sup, _fake, driver = _sup(tmp_path, monkeypatch, supports_engine_image=True)
     m = _M()
     m.engine_channel = "cuda-stable"
     m.engine_vllm_version = "0.20.0"
     await sup.load(m, port=10001)
     assert driver.spawned[0].image == "vllm/vllm-openai:v0.20.0"
     assert sup.gpus.owner_of(1) == "qwen"
-
-
-@pytest.mark.asyncio
-async def test_load_conflict_releases_gpus(h):
-    sup = h.sup
-
-    m1 = _M()
-    m1.id = "m1"
-    m1.gpu_indices = [0, 1]
-    m2 = _M()
-    m2.id = "m2"
-    m2.gpu_indices = [1, 2]
-
-    await sup.load(m1, port=10001)
-    with pytest.raises(GpuConflict):
-        await sup.load(m2, port=10002)
-
-    assert sup.gpus.owner_of(0) == "m1"
-    assert sup.gpus.owner_of(1) == "m1"
-    assert sup.gpus.owner_of(2) is None
-
-
-@pytest.mark.asyncio
-async def test_failed_load_releases_gpus(tmp_path):
-    settings = _Settings()
-    settings.data_dir = str(tmp_path)
-    settings.hf_token_path = str(tmp_path / "hf-token")
-    (tmp_path / "hf-token").write_text("hf_xxx")
-    sup = Supervisor(settings)
-    m = _M()
-
-    with patch("asyncio.create_subprocess_exec", new=AsyncMock(side_effect=OSError("nope"))):
-        with pytest.raises(OSError):
-            await sup.load(m, port=10001)
-
-    assert sup.gpus.owner_of(1) is None
-    assert sup.gpus.owner_of(2) is None
-    assert "qwen" not in sup._handles
-
-
-@pytest.mark.asyncio
-async def test_load_increments_get_generation_per_attempt(h):
-    """#275 follow-up — a load runner (routes_api.start_engine) reads
-    ``get_generation()`` right after ``load()`` returns, then compares it
-    again before writing a terminal status, so a superseded attempt can tell
-    it is no longer current. The counter must be monotonic per model_id,
-    start above 0 (0 means "never loaded"), and survive an unload/reload
-    cycle without resetting or repeating a value.
-    """
-    sup = h.sup
-    m = _M()
-    m.id = "gen-model"
-
-    assert sup.get_generation(m.id) == 0
-
-    await sup.load(m, port=10001)
-    assert sup.get_generation(m.id) == 1
-
-    await sup.unload(m.id, force=True)
-
-    await sup.load(m, port=10002)
-    assert sup.get_generation(m.id) == 2
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("kind", KINDS)
-async def test_load_reports_the_spawned_wrapper_pid_to_the_hook(tmp_path, monkeypatch, kind):
-    """#278 slice 3 — the watchdog's session ledger must learn a wrapper pid at
-    spawn time, not at the next tick: a wrapper that dies within one tick is
-    never sampled by remember_wrapper_pids, and without the spawn-time record
-    the orphans it fathered are unattributable. The supervisor reports through
-    a hook so it never imports the watchdog."""
-    seen: list[tuple[str, int]] = []
-
-    def hook(model_id: str, pid: int) -> None:
-        seen.append((model_id, pid))
-
-    kw = {"driver": FakeDriver()} if kind == "python" else {}
-    h = Harness(kind, _kind_settings(tmp_path), monkeypatch, on_wrapper_spawn=hook, **kw)
-    m = _M()
-
-    await h.sup.load(m, port=10001)
-
-    assert seen == [("qwen", 4242)]
-    await h.close()
-
-
-# --- #278 slice 1: the per-model restart/load claim ---------------------------
-#
-# The watchdog's restart and an operator /load both claim the model before
-# touching it; the loser backs off. The claim is synchronous, per-model, and
-# released only by its holder.
-
-
-async def test_claim_grants_to_first_holder_and_holds_for_others(h):
-    sup = h.sup
-    assert sup.claim("qwen", "watchdog") is None, "the first claimant wins"
-    assert sup.claim("qwen", "load") == "watchdog", "a second holder hears who holds"
-    assert sup.claim("other", "load") is None, "the claim is per-model"
-
-
-async def test_claim_is_idempotent_for_the_same_holder(h):
-    sup = h.sup
-    assert sup.claim("qwen", "watchdog") is None
-    assert sup.claim("qwen", "watchdog") is None, "re-claiming is how _restart re-enters"
-
-
-async def test_release_claim_only_clears_for_the_holding_holder(h):
-    sup = h.sup
-    sup.claim("qwen", "watchdog")
-    sup.release_claim("qwen", "load")
-    assert sup.claim("qwen", "load") == "watchdog", "a non-holder must not free the claim"
-    sup.release_claim("qwen", "watchdog")
-    assert sup.claim("qwen", "load") is None, "the holder's release frees the model"
 
 
 class _FakeKv:
@@ -323,7 +174,7 @@ class _FakeKv:
 SHA = "c" * 40
 
 
-async def _load_with_kv(tmp_path, kv_store_value, kv, *, cached=True, spawned=None):
+async def _load_with_kv(tmp_path, monkeypatch, kv_store_value, kv, *, cached=True, spawned=None):
     settings = _Settings()
     settings.data_dir = str(tmp_path)
     settings.hf_token_path = str(tmp_path / "hf-token")
@@ -336,36 +187,32 @@ async def _load_with_kv(tmp_path, kv_store_value, kv, *, cached=True, spawned=No
     (tmp_path / "hf-token").write_text("hf_xxx")
     model = _M()
     model.kv_store = kv_store_value
-    sup = Supervisor(settings, kv_store=kv)
-    fake_proc = MagicMock()
-    fake_proc.pid = 99999
-    fake_proc.returncode = None
-    spawn = AsyncMock(return_value=fake_proc)
-    with patch("asyncio.create_subprocess_exec", new=spawn):
-        await sup.load(model, port=10001)
+    driver = RecordingDriver(log_dir=str(tmp_path))
+    sup, _fake = make_supervisor(settings, monkeypatch, kv_store=kv, driver=driver)
+    await sup.load(model, port=10001)
     if spawned is not None:
-        spawned.extend(str(a) for a in spawn.call_args.args)
+        spawned.extend(str(a) for a in driver.spec.argv)
     return sup
 
 
 @pytest.mark.asyncio
-async def test_load_waits_for_the_kv_daemon_when_kv_store_is_on(tmp_path, caplog):
+async def test_load_waits_for_the_kv_daemon_when_kv_store_is_on(tmp_path, monkeypatch, caplog):
     kv = _FakeKv(ok=False)
-    sup = await _load_with_kv(tmp_path, "ram", kv)
+    sup = await _load_with_kv(tmp_path, monkeypatch, "ram", kv)
     assert kv.calls == 1
     assert "qwen" in sup._handles  # unhealthy daemon: still loads
     assert "KV tier off until it is reloaded" in caplog.text
 
 
 @pytest.mark.asyncio
-async def test_load_does_not_wait_when_kv_store_is_off(tmp_path):
+async def test_load_does_not_wait_when_kv_store_is_off(tmp_path, monkeypatch):
     kv = _FakeKv()
-    await _load_with_kv(tmp_path, "off", kv)
+    await _load_with_kv(tmp_path, monkeypatch, "off", kv)
     assert kv.calls == 0
 
 
 @pytest.mark.asyncio
-async def test_load_refuses_kv_store_under_the_docker_driver(tmp_path):
+async def test_load_refuses_kv_store_under_the_docker_driver(tmp_path, monkeypatch):
     """F1: a sibling engine container cannot reach the daemon; refuse before any GPU claim."""
     from app.runtime.kv_store import KvTierUnsupported
 
@@ -378,11 +225,12 @@ async def test_load_refuses_kv_store_under_the_docker_driver(tmp_path):
     model = _M()
     model.kv_store = "ram"
     kv = _FakeKv()
-    driver = FakeDriver()
-    sup = Supervisor(settings, driver=driver, kv_store=kv)
+    driver = RecordingDriver(log_dir=str(tmp_path))
+    sup, fake = make_supervisor(settings, monkeypatch, driver=driver, kv_store=kv)
     with pytest.raises(KvTierUnsupported, match="VW_ENGINE_DRIVER=docker"):
         await sup.load(model, port=10001)
     assert driver.spawned == []
+    assert fake.requests == []  # nothing reached lmw: no claim
     assert sup.gpus.owner_of(1) is None
     assert kv.calls == 0
     model.kv_store = "off"
@@ -391,12 +239,14 @@ async def test_load_refuses_kv_store_under_the_docker_driver(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_kv_tier_is_reattaching_after_a_daemon_restart_then_on_again(tmp_path, caplog):
+async def test_kv_tier_is_reattaching_after_a_daemon_restart_then_on_again(
+    tmp_path, monkeypatch, caplog
+):
     """A restarted daemon: the engine reattaches by itself; the api says so, then "on"."""
     import logging
 
     kv = _FakeKv(ok=True)
-    sup = await _load_with_kv(tmp_path, "ram", kv)
+    sup = await _load_with_kv(tmp_path, monkeypatch, "ram", kv)
     assert sup.kv_tier("qwen") == {"state": "on", "reason": None, "generation": 1}
     kv.up = False
     assert sup.kv_tier("qwen")["state"] == "unavailable"
@@ -423,9 +273,11 @@ async def test_kv_tier_is_reattaching_after_a_daemon_restart_then_on_again(tmp_p
 
 
 @pytest.mark.asyncio
-async def test_reattaching_names_the_missing_pool_and_is_on_only_once_the_engine_is_back(tmp_path):
+async def test_reattaching_names_the_missing_pool_and_is_on_only_once_the_engine_is_back(
+    tmp_path, monkeypatch
+):
     kv = _FakeKv(ok=True)
-    sup = await _load_with_kv(tmp_path, "ram", kv)
+    sup = await _load_with_kv(tmp_path, monkeypatch, "ram", kv)
     kv.gen, kv.since = 2, time.monotonic()
     kv.pool = (False, "RAM pool 24 GiB does not fit /dev/shm 4 GiB")
     kv.registered = None  # the daemon withholds owners while it has no pool
@@ -437,9 +289,9 @@ async def test_reattaching_names_the_missing_pool_and_is_on_only_once_the_engine
 
 
 @pytest.mark.asyncio
-async def test_a_late_reattach_turns_off_until_reload_back_to_on(tmp_path):
+async def test_a_late_reattach_turns_off_until_reload_back_to_on(tmp_path, monkeypatch):
     kv = _FakeKv(ok=True)
-    sup = await _load_with_kv(tmp_path, "ram", kv)
+    sup = await _load_with_kv(tmp_path, monkeypatch, "ram", kv)
     kv.gen, kv.since, kv.registered = 2, time.monotonic() - REATTACH_WINDOW_S - 1, set()
     assert sup.kv_tier("qwen")["state"] == "off_until_reload"
     kv.registered = {"qwen"}
@@ -447,9 +299,9 @@ async def test_a_late_reattach_turns_off_until_reload_back_to_on(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_an_engine_that_does_not_reattach_in_time_is_off_until_reload(tmp_path):
+async def test_an_engine_that_does_not_reattach_in_time_is_off_until_reload(tmp_path, monkeypatch):
     kv = _FakeKv(ok=True)
-    sup = await _load_with_kv(tmp_path, "ram", kv)
+    sup = await _load_with_kv(tmp_path, monkeypatch, "ram", kv)
     kv.gen, kv.since = 2, time.monotonic() - REATTACH_WINDOW_S - 1
     kv.registered = set()
     tier = sup.kv_tier("qwen")
@@ -458,25 +310,25 @@ async def test_an_engine_that_does_not_reattach_in_time_is_off_until_reload(tmp_
 
 
 @pytest.mark.asyncio
-async def test_a_restarted_daemon_that_is_down_again_is_not_reattaching(tmp_path):
+async def test_a_restarted_daemon_that_is_down_again_is_not_reattaching(tmp_path, monkeypatch):
     kv = _FakeKv(ok=True)
-    sup = await _load_with_kv(tmp_path, "ram", kv)
+    sup = await _load_with_kv(tmp_path, monkeypatch, "ram", kv)
     kv.gen, kv.up, kv.since = 2, False, time.monotonic()
     assert sup.kv_tier("qwen")["state"] == "off_until_reload"
 
 
 @pytest.mark.asyncio
-async def test_a_daemon_that_cannot_say_who_registered_gets_the_whole_window(tmp_path):
+async def test_a_daemon_that_cannot_say_who_registered_gets_the_whole_window(tmp_path, monkeypatch):
     kv = _FakeKv(ok=True)
-    sup = await _load_with_kv(tmp_path, "ram", kv)
+    sup = await _load_with_kv(tmp_path, monkeypatch, "ram", kv)
     kv.gen, kv.since, kv.registered = 2, time.monotonic(), None
     assert sup.kv_tier("qwen")["state"] == "reattaching"
 
 
 @pytest.mark.asyncio
-async def test_kv_tier_is_off_until_reload_when_the_daemon_was_down_at_load(tmp_path):
+async def test_kv_tier_is_off_until_reload_when_the_daemon_was_down_at_load(tmp_path, monkeypatch):
     kv = _FakeKv(ok=False)
-    sup = await _load_with_kv(tmp_path, "ram", kv)
+    sup = await _load_with_kv(tmp_path, monkeypatch, "ram", kv)
     kv.up = True  # the daemon comes up later: this engine's connector is already off
     tier = sup.kv_tier("qwen")
     assert tier["state"] == "off_until_reload"
@@ -484,8 +336,8 @@ async def test_kv_tier_is_off_until_reload_when_the_daemon_was_down_at_load(tmp_
 
 
 @pytest.mark.asyncio
-async def test_kv_tier_is_none_for_a_model_without_the_tier(tmp_path):
-    sup = await _load_with_kv(tmp_path, "off", _FakeKv())
+async def test_kv_tier_is_none_for_a_model_without_the_tier(tmp_path, monkeypatch):
+    sup = await _load_with_kv(tmp_path, monkeypatch, "off", _FakeKv())
     assert sup.kv_tier("qwen") is None
     assert sup.kv_tiers() == {}
 
@@ -595,25 +447,27 @@ def test_kv_store_admin_route_shows_a_refused_start(client, tmp_data_dir):
 
 
 @pytest.mark.asyncio
-async def test_load_keys_the_tier_by_the_resolved_commit(tmp_path):
+async def test_load_keys_the_tier_by_the_resolved_commit(tmp_path, monkeypatch):
     """F6: hf_revision 'main' becomes the commit in the cache, never the branch name."""
     import json
 
     argv: list[str] = []
-    sup = await _load_with_kv(tmp_path, "ram", _FakeKv(), spawned=argv)
+    sup = await _load_with_kv(tmp_path, monkeypatch, "ram", _FakeKv(), spawned=argv)
     extra = json.loads(argv[argv.index("--kv-transfer-config") + 1])["kv_connector_extra_config"]
     assert extra["revision"] == SHA and extra["tokenizer_revision"] == SHA
     assert sup.kv_tier("qwen")["state"] == "on"
 
 
 @pytest.mark.asyncio
-async def test_load_with_an_unresolvable_revision_runs_with_the_tier_off(tmp_path, caplog):
+async def test_load_with_an_unresolvable_revision_runs_with_the_tier_off(
+    tmp_path, monkeypatch, caplog
+):
     """F6: no commit for 'main' in the cache: the engine loads without the connector."""
     import logging
 
     caplog.set_level(logging.WARNING, logger="app.runtime.supervisor")
     argv: list[str] = []
-    sup = await _load_with_kv(tmp_path, "ram", _FakeKv(), cached=False, spawned=argv)
+    sup = await _load_with_kv(tmp_path, monkeypatch, "ram", _FakeKv(), cached=False, spawned=argv)
     assert "--kv-transfer-config" not in argv
     assert "qwen" in sup._handles
     tier = sup.kv_tier("qwen")
@@ -622,9 +476,9 @@ async def test_load_with_an_unresolvable_revision_runs_with_the_tier_off(tmp_pat
 
 
 @pytest.mark.asyncio
-async def test_running_kv_workers_are_the_gpus_of_engines_that_use_the_store(tmp_path):
+async def test_running_kv_workers_are_the_gpus_of_engines_that_use_the_store(tmp_path, monkeypatch):
     kv = _FakeKv(ok=True)
-    sup = await _load_with_kv(tmp_path, "ram", kv)
+    sup = await _load_with_kv(tmp_path, monkeypatch, "ram", kv)
     assert sup._kv_running_workers() == len(sup.gpus.all_claims()) >= 1
     sup.gpus._owner[7] = "someone-without-the-tier"  # a GPU held by an engine with no tier
     assert sup._kv_running_workers() == len(sup.gpus.all_claims()) - 1

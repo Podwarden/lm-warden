@@ -224,7 +224,10 @@ def test_parse_metrics_reads_a_vllm_gauge():
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c.name for c in CASES])
-def test_plan_reproduces_the_golden_launch(case):
+def test_plan_reproduces_the_golden_launch(case, monkeypatch):
+    # The golden file records a default install, where HF_HUB_OFFLINE is unset;
+    # tests/conftest.py sets it for every test, and the engine env passes it on.
+    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
     plan = BACKEND.plan(
         case.model,
         port=case.port,

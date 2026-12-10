@@ -21,76 +21,49 @@ from app.runtime.boot_reconcile import (
     reconcile_poisoned_extra_fields,
     reconcile_stranded_models,
 )
-from app.runtime.port_alloc import PortAllocator
-from app.runtime.supervisor import Supervisor
+from app.runtime.engine.lmw_driver import LmwDockerDriver, LmwSubprocessDriver
+from app.runtime.lmw_supervisor import (
+    LmwPortAllocator,
+    LmwSupervisor,
+    configure_admission,
+)
 
 
-def _lmw_spawns(settings: object) -> bool:
-    """Whether ``lmw`` starts, watches and stops the engines: behind ``lmw``,
-    unless ``VW_ENGINE_SPAWN=python`` (the rollback lever: Python does, as it
-    did before). Read once, at startup."""
-    from app.system import lmw_internal
-
-    if not lmw_internal.enabled():
-        return False
-    spawn = str(getattr(settings, "engine_spawn", "") or "").strip().lower()
-    if spawn == "python":
-        return False
-    if spawn not in ("", "lmw"):
+def _warn_if_engine_spawn_set() -> None:
+    """``VW_ENGINE_SPAWN`` selected who starts the engines while the Python engine
+    path existed. It is gone: ``lmw`` starts them, whatever the value."""
+    value = os.environ.get("VW_ENGINE_SPAWN", "")
+    if value:
         logging.getLogger(__name__).warning(
-            "VW_ENGINE_SPAWN=%r is not 'lmw' or 'python'; lmw spawns the engines",
-            spawn,
+            "VW_ENGINE_SPAWN=%r is ignored: lmw starts the engines "
+            "(the Python engine path was removed)",
+            value,
         )
-    return True
 
 
 async def _build_supervisor(
-    settings: Any, *, profile: str, kv_store: Any, on_wrapper_spawn: Any
-) -> tuple[Any, Any]:
-    """The port allocator and the supervisor. Where ``lmw`` spawns the engines
-    (``_lmw_spawns``), the supervisor's state, the port pool and the load
-    admission live in ``lmw`` too: ``LmwPortAllocator`` and ``LmwSupervisor``,
-    after ``lmw`` is told how to admit loads. Otherwise (``VW_ENGINE_SPAWN=python``,
-    or not behind ``lmw``) the Python ``PortAllocator``, ``Supervisor`` and
-    admission, as before. ``on_wrapper_spawn`` (the watchdog's wrapper ledger) is
-    wired on that rollback path only: behind ``lmw``, ``lmw`` keeps the ledger."""
+    settings: Any, *, profile: str, kv_store: Any
+) -> tuple[LmwPortAllocator, LmwSupervisor]:
+    """The port allocator and the supervisor: the state, the port pool and the load
+    admission live in ``lmw`` (``LmwPortAllocator``, ``LmwSupervisor``), after
+    ``lmw`` is told how to admit loads. Without ``lmw`` (``LMW_INTERNAL_URL`` not
+    set) they are the same objects, and every call to ``lmw`` fails as
+    ``Unavailable``. ``lmw`` keeps the wrapper ledger and reaps orphans itself."""
     driver = _build_engine_driver(settings)
-    if _lmw_spawns(settings):
-        from app.runtime.lmw_supervisor import (
-            LmwPortAllocator,
-            LmwSupervisor,
-            configure_admission,
-        )
-
-        lmw_ports = LmwPortAllocator()
-        admission = await configure_admission(profile)
-        return lmw_ports, LmwSupervisor(
-            settings,
-            ports=lmw_ports,
-            driver=driver,
-            # lmw keeps the wrapper ledger (its engine table) and reaps the
-            # orphans itself (MR5a): the Python ledger is fed on the rollback
-            # path only.
-            on_wrapper_spawn=None,
-            kv_store=kv_store,
-            admission_kind=admission.kind,
-            admission_pending=None if admission.configured else admission.body,
-            budget_bytes=admission.body.get("budget_bytes"),
-        )
-    from app.runtime.unified_admission import admission_for_profile
-
-    ports = PortAllocator(start=10000, end=10999)
-    return ports, Supervisor(
+    lmw_ports = LmwPortAllocator()
+    admission = await configure_admission(profile)
+    return lmw_ports, LmwSupervisor(
         settings,
-        ports=ports,
+        ports=lmw_ports,
         driver=driver,
-        on_wrapper_spawn=on_wrapper_spawn,
         kv_store=kv_store,
-        admission=await admission_for_profile(profile, hf_cache_dir=settings.hf_cache_dir),
+        admission_kind=admission.kind,
+        admission_pending=None if admission.configured else admission.body,
+        budget_bytes=admission.body.get("budget_bytes"),
     )
 
 
-def _build_engine_driver(settings: Any) -> Any:
+def _build_engine_driver(settings: Any) -> LmwSubprocessDriver | LmwDockerDriver:
     """Pick the engine driver from settings (#160). Default is the
     in-container subprocess driver. The docker driver is opt-in and, until
     image-channel resolution lands in P2 (#161), requires an explicit
@@ -99,9 +72,7 @@ def _build_engine_driver(settings: Any) -> Any:
 
     log_dir = str(Path(settings.data_dir) / "logs")
     if settings.engine_driver == "docker":
-        import os
-
-        from app.runtime.engine.docker_socket import HFCACHE_MOUNT
+        from app.runtime.engine.lmw_driver import HFCACHE_MOUNT
 
         # #265 — the engine container is given the model-cache volume and
         # nothing else; the warden's data volume (SQLite DB + jwt_secret) is no
@@ -138,27 +109,10 @@ def _build_engine_driver(settings: Any) -> Any:
         # <data_dir>/logs/<model_id>.log — the only place routes_logs.py reads
         # from. Without it the UI Live-logs panel is stale/empty under the
         # docker driver. (#177 follow-up)
-        if _lmw_spawns(settings):
-            # lmw runs the engine containers over the Docker socket itself, so
-            # this path never imports the docker SDK.
-            from app.runtime.engine.lmw_driver import LmwDockerDriver
-
-            return LmwDockerDriver(image=image, log_dir=log_dir)
-        import docker
-
-        from app.runtime.engine.docker_socket import DockerSocketDriver
-
-        return DockerSocketDriver(client=docker.from_env(), image=image, log_dir=log_dir)
-    if _lmw_spawns(settings):
-        from app.runtime.engine.lmw_driver import LmwSubprocessDriver
-
-        return LmwSubprocessDriver(log_dir=log_dir, log_max_bytes=settings.engine_log_max_bytes)
-    from app.runtime.engine.local_subprocess import LocalSubprocessDriver
-
-    return LocalSubprocessDriver(
-        log_dir=log_dir,
-        log_max_bytes=settings.engine_log_max_bytes,
-    )
+        # lmw runs the engine containers over the Docker socket itself, so
+        # this path never imports the docker SDK.
+        return LmwDockerDriver(image=image, log_dir=log_dir)
+    return LmwSubprocessDriver(log_dir=log_dir, log_max_bytes=settings.engine_log_max_bytes)
 
 
 @asynccontextmanager
@@ -259,31 +213,16 @@ async def lifespan(app: FastAPI):
     # failure. Say so in the log while the operator is still reading it.
     warn_if_shm_undersized(settings.engine_driver)
 
-    # #278 slice 3 — the watchdog's session ledger must learn each wrapper pid
-    # at spawn time: the ledger's per-tick sample misses a wrapper that dies
-    # and is replaced within one interval (a double spawn), and the orphans
-    # the first wrapper left are then unattributable to this warden. Behind lmw
-    # (MR5a) lmw keeps that ledger and _build_supervisor does not wire the hook.
-    #
-    # Metal design s10: the load admission is chosen once from the deployment
-    # profile -- GpuOwnership on linux (unchanged), unified-memory bytes on apple.
+    # Metal design s10: lmw's load admission is chosen once from the deployment
+    # profile -- one model per GPU on linux, unified-memory bytes on apple.
     from app import platform_profile
-    from app.runtime.watchdog import record_wrapper_pid
 
+    _warn_if_engine_spawn_set()
     app.state.port_allocator, app.state.supervisor = await _build_supervisor(
         app.state.settings,
         profile=platform_profile.PROFILE,
         kv_store=app.state.kv_store,
-        on_wrapper_spawn=record_wrapper_pid,
     )
-
-    # Model load-progress registry (2026-10-18).  In-memory per-load tracker
-    # and verdict, keyed by model id.  Lives on app.state so the API/UI
-    # layer can read live progress without reaching into the load runner;
-    # the watcher loop is the single writer.
-    from app.runtime.load_progress.registry import LoadProgressRegistry  # noqa: PLC0415
-
-    app.state.load_progress = LoadProgressRegistry()
 
     # #236 — a row left in a transient status ('loading'/'unloading'/'pulling')
     # by a warden that died mid-operation describes an in-process object that

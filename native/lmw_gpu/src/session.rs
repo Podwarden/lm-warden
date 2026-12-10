@@ -1,7 +1,6 @@
 //! The NVML session: one initialised handle, kept between probes.
 //!
-//! Shared by the PyO3 module (`lib.rs`, feature `python`) and by `lmw`, which
-//! depends on this crate as an rlib without the Python feature.
+//! Used by `lmw`, which depends on this crate as an rlib.
 
 use std::sync::Mutex;
 

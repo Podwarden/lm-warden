@@ -64,6 +64,7 @@ from app.proxy.kv_scope import (
     reserved_salt,
     rewrite_cache_salt,
     running_backend,
+    running_module_version,
 )
 from app.proxy.live_tokens import LiveOutCounter
 from app.proxy.model_cache import all_aliases, all_models, model_by_served_name
@@ -1148,7 +1149,10 @@ def _honours_cache_salt(model: Any) -> bool:
     """Whether the backend isolates its prefix cache by cache_salt (#300).
     True when unknown: the vLLM default, and a salted chain errs to cold."""
     try:
-        return backend_registry.get(getattr(model, "backend", None)).capabilities.honours_cache_salt
+        pin = backend_registry.pin_of(model)
+        if pin and backend_registry.module_for(getattr(model, "backend", None), pin) is None:
+            return True  # the pinned version is not installed: unknown
+        return backend_registry.for_model(model).capabilities.honours_cache_salt
     except Exception:  # noqa: BLE001
         return True
 
@@ -1159,9 +1163,7 @@ def _engine_model_id(model: Any) -> str:
     served name, which is what a template module serves: the request path never fails on
     the registry."""
     try:
-        engine_id: str = backend_registry.get(getattr(model, "backend", None)).engine_model_id(
-            model
-        )
+        engine_id: str = backend_registry.for_model(model).engine_model_id(model)
     except backend_registry.UnknownBackendError:
         served: str = model.served_model_name
         return served
@@ -1172,11 +1174,7 @@ def _supports_request_priority(model: Any) -> bool:
     """Whether the backend reads a request's ``priority``. False when unknown: the hint is
     only injected for an engine known to read it."""
     try:
-        return bool(
-            backend_registry.get(
-                getattr(model, "backend", None)
-            ).capabilities.supports_request_priority
-        )
+        return bool(backend_registry.for_model(model).capabilities.supports_request_priority)
     except Exception:  # noqa: BLE001
         return False
 
@@ -1184,9 +1182,7 @@ def _supports_request_priority(model: Any) -> bool:
 def _cached_reporting(model: Any) -> str:
     """The backend's cached_tokens_reporting; "usage" when unknown (fail-open)."""
     try:
-        return backend_registry.get(
-            getattr(model, "backend", None)
-        ).capabilities.cached_tokens_reporting
+        return backend_registry.for_model(model).capabilities.cached_tokens_reporting
     except Exception:  # noqa: BLE001
         return "usage"
 
@@ -1686,10 +1682,13 @@ def _kv_isolation_preflight(
     # The engine as launched decides, not the row (which may have been edited since), both
     # the refusal and the salt rewrite, so an admitted isolated request is always salted.
     launched = running_backend(request.app.state, model, variant)
-    if isolated and (launched is None or not can_isolate_backend(launched)):
+    launched_version = running_module_version(request.app.state, model, variant)
+    if isolated and (launched is None or not can_isolate_backend(launched, launched_version)):
         raise HTTPException(403, cannot_isolate_message(getattr(model, "served_model_name", "")))
     salt_rewrite = (
-        can_isolate_backend(launched) if launched is not None else _honours_cache_salt(model)
+        can_isolate_backend(launched, launched_version)
+        if launched is not None
+        else _honours_cache_salt(model)
     )
     key_obj = getattr(request.app.state, "kvsig_key", None)
     nk = getattr(key_obj, "secret", None) if key_obj is not None else None

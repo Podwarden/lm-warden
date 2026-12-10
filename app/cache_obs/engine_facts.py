@@ -68,7 +68,7 @@ def model_facts(state: Any, model: Any) -> dict[str, Any]:
     ones that are null because the warden cannot say."""
     running = model.status == "loaded"
     try:
-        backend = backend_registry.get(getattr(model, "backend", None))
+        backend = backend_registry.for_model(model)
     except Exception:  # noqa: BLE001 -- an unregistered backend: nothing engine-side is known
         backend = None
     known = _engine_run(state, model, backend) if running and backend is not None else {}

@@ -1,17 +1,15 @@
-"""Load progress, give-up and timeouts, on both targets (LMW_CONTRACT_TARGET=python|lmw).
+"""Load progress, give-up and timeouts (LMW_CONTRACT_TARGET=lmw; the module skips on python).
 
 Slice 1 MR4b-2 moved the load runner after the spawn (health wait, log follower, vitals,
 stall policy) and the progress registry into lmw; Python keeps every database write. What
 a client sees must not move: the progress routes' shape and step statuses, every
 ``last_error`` text (#274's log-tail block, the give-up text and its suffix, the exit
-text), and the 503 "ready in ..." estimate. Each case runs with the same expectations on
-both targets, except ``test_rollback_python_runner`` (lmw only).
+text), and the 503 "ready in ..." estimate.
 
 The fake engine (tests/contract/fake_engine_shim.py) writes real vLLM line shapes on a
 schedule, answers ``/health`` with 503 until told otherwise, or exits on its own. The
 stall and deadline cases run on servers of their own with small ``VW_LOAD_*`` settings, so
-every other contract test keeps the defaults. The watcher ticks every 5 s on both targets
-(the first tick at the start of the load), so each scheduled log line lands midway between
+every other contract test keeps the defaults. The watcher ticks every 5 s (the first tick at the start of the load), so each scheduled log line lands midway between
 two ticks, about 2 s from either, and each phase stays visible across a whole tick; every
 check polls with a deadline.
 """
@@ -28,7 +26,13 @@ from typing import Any
 import httpx
 import pytest
 
-from tests.contract.conftest import EngineServer, Server, contract_target, start_engine_server
+from tests.contract.conftest import (
+    EngineServer,
+    Server,
+    contract_target,
+    needs_lmw,
+    start_engine_server,
+)
 from tests.contract.fake_engine_shim import set_knobs
 from tests.contract.test_engine_spawn import (
     SENTINEL,
@@ -39,6 +43,8 @@ from tests.contract.test_engine_spawn import (
     _app_pid,
     _wait,
 )
+
+pytestmark = needs_lmw
 
 #: STEP_LABELS for a vLLM row, in order (app/runtime/load_progress/parse.py).
 VLLM_STEPS = [
@@ -465,43 +471,6 @@ def test_unavailable_eta_text(engines: Engines) -> None:
 
     engines.unload(m, force=True)
     engines.wait_status(m, "pulled", timeout_s=UNLOAD_GRACE_S + 15)
-
-
-def test_rollback_python_runner(
-    engines: Engines, own_engine_server: Callable[..., Engines]
-) -> None:
-    # VW_ENGINE_SPAWN=python behind lmw: the Python runner and registry serve the progress
-    # routes, and lmw's own registry stays empty during the load. By default the same load
-    # is in lmw's registry (the control).
-    if contract_target() != "lmw":
-        pytest.skip("lmw target only: VW_ENGINE_SPAWN is read only behind lmw")
-    c = engines.model(health_status=503)
-    engines.start_load(c)
-    _wait(
-        lambda: [s["model_id"] for s in internal_get(engines.es.server, "load-progress").json()]
-        == [c.id],
-        "the load in lmw's registry",
-        10.0,
-    )
-    engines.unload(c, force=True)
-    engines.wait_status(c, "pulled", timeout_s=UNLOAD_GRACE_S + 15)
-
-    engines = own_engine_server(VW_ENGINE_SPAWN="python")
-    lmw = engines.es.server
-    m = engines.model(log_lines=[[1, SHARDS_HALF]], healthy_after_s=10)
-    engines.start_load(m)
-
-    wait_progress(engines, m, expect_steps(START="done", WEIGHTS="running"), 12.0)
-    assert [s["model_id"] for s in progress_list(engines)] == [m.id]
-    r = internal_get(lmw, "load-progress")
-    assert (r.status_code, r.json()) == (200, []), r.text
-    r = internal_get(lmw, f"load-progress/{m.id}")
-    assert (r.status_code, r.json()) == (404, NO_ACTIVE_LOAD), r.text
-
-    engines.wait_status(m, "loaded")
-    gone(engines, m)
-    engines.unload(m)
-    engines.wait_status(m, "pulled")
 
 
 @pytest.fixture

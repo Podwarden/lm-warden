@@ -33,7 +33,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -313,11 +313,11 @@ def _fast_bcrypt(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _not_behind_lmw(monkeypatch: pytest.MonkeyPatch):
-    """Every unit test runs standalone: the GPU and system readers probe
-    in-process, as in a dev run. A test that wants the client mode sets
-    ``VW_BEHIND_LMW`` and the two ``LMW_INTERNAL_*`` variables itself, then
-    calls ``lmw_internal.take_env()`` (or ``reset()``), which moves the two
-    out of ``os.environ`` as start-up does
+    """Every unit test starts without lmw, as a dev run does: no internal API, so
+    the GPU and system readers degrade ("LMW_INTERNAL_URL not set"). A test that
+    wants an answer sets ``VW_BEHIND_LMW`` and the two ``LMW_INTERNAL_*`` variables
+    itself, then calls ``lmw_internal.take_env()`` (or ``reset()``), which moves
+    the two out of ``os.environ`` as start-up does
     (tests/unit/system/test_gpu_behind_lmw.py)."""
     for name in ("VW_BEHIND_LMW", "LMW_INTERNAL_URL", "LMW_INTERNAL_SECRET"):
         monkeypatch.delenv(name, raising=False)
@@ -329,37 +329,16 @@ def _not_behind_lmw(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture(autouse=True)
-def _hermetic_nvml():
-    """Keep the NVML extension out of every unit test: on a GPU host with
-    ``lmw_gpu`` installed, the GPU probe would otherwise read the real cards
-    instead of the nvidia-smi fakes the tests drive. A test that wants NVML
-    overrides this fixture BY NAME (tests/unit/system/test_gpu_nvml.py)."""
-    from app.system import gpu_nvml
-
-    gpu_nvml.reset(None, loaded=True)
-    yield
-    gpu_nvml.reset()
-
-
-@pytest.fixture(autouse=True)
-def _hermetic_nvidia_smi(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make nvidia-smi look ABSENT in every unit test: a host with
-    /usr/bin/nvidia-smi but no working driver (a CPU-only build host: it exits 9) made the
-    probe 'failing' and nulled vram/util/power in the stats tests. A test
-    that wants a real or fake nvidia-smi overrides this fixture BY NAME in
-    its own module (tests/unit/system/test_gpu_probe_health.py does)."""
-
-    async def _absent(args, *, timeout=5.0):  # noqa: ASYNC109
-        # The exact outcome of the real function's FileNotFoundError arm for
-        # a primary probe; an optional probe's failure only logs debug.
-        if args is gpu.NVIDIA_SMI_CMD or args is gpu.NVIDIA_SMI_LIVE_CMD:
-            gpu._record_primary_probe("absent", "nvidia-smi not found")
-        return None
-
+def _hermetic_nvidia_smi() -> Iterator[None]:
+    """Every unit test starts with the GPU probe state 'unknown' and leaves it so:
+    the mirror of lmw's probe health (``gpu._gpu_probe_health``) is process state,
+    and a test that sets it (or gets an answer from a stub internal API) must not
+    leak it into the next. Nothing in the app probes the GPUs in-process (no
+    nvidia-smi, no ``lmw_gpu``): lmw does
+    (tests/unit/system/test_gpu_behind_lmw.py::test_without_lmw_gpu_routes_degrade)."""
     import app.system.gpu as gpu
 
     gpu.reset_gpu_probe_health()
-    monkeypatch.setattr(gpu, "_run_nvidia_smi", _absent)
     yield
     gpu.reset_gpu_probe_health()
 

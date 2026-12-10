@@ -1,13 +1,16 @@
 //! A Docker Engine API client over the daemon's unix socket: the requests docker-py 7.1.0
-//! sends for `DockerSocketDriver` (method, path, query pairs in docker-py's order, JSON
+//! sends for the (removed) Python Docker driver (method, path, query pairs in docker-py's order, JSON
 //! body), as recorded in `tests/fixtures/docker_driver/expected/*.json`.
 //!
 //! - **Version:** one unprefixed `GET /version` per client (clones share it); every other
 //!   path is `/v<ApiVersion>/...`, the version the daemon reports, as docker-py's
 //!   `version=None` negotiates. A failed negotiation is not cached.
 //! - **Transport:** a fresh HTTP/1.1 connection per request (hyper's low-level client),
-//!   `Host: localhost` as docker-py's `http+docker://localhost` base; a following logs
-//!   request holds its own connection for as long as its stream lives.
+//!   over the unix socket (`Host: localhost` as docker-py's `http+docker://localhost` base),
+//!   or TCP, with TLS for an `https` daemon and the proxy environment of `requests` (`conn`,
+//!   `route`; `Host`, the path prefix and the `Authorization` of a URL user come from
+//!   `host`); a following logs request holds its own connection for as long as its stream
+//!   lives.
 //! - **Encoding:** path parts quoted as `urllib.parse.quote(safe="/:")`, query pairs as
 //!   requests' `urlencode` (`quote_plus`); booleans as docker-py spells them (`True`/`False`,
 //!   `0`/`1` on `/logs`). Bodies are the caller's `serde_json::Value`, sent as
@@ -23,7 +26,6 @@
 use std::fmt;
 use std::future::Future;
 use std::io;
-use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -36,58 +38,49 @@ use hyper::body::{Body, Bytes, Incoming};
 use hyper::{Method, Request, Response};
 use hyper_util::rt::TokioIo;
 use serde_json::Value;
-use tokio::net::UnixStream;
 use tokio::sync::OnceCell;
 
-/// The socket docker (and docker-py) use when `DOCKER_HOST` is unset.
-const DEFAULT_SOCKET: &str = "/var/run/docker.sock";
+use super::conn;
+use super::host::DockerHost;
+use crate::engine::load::proxy::EnvSource;
 
 /// docker-py's default request timeout (`DEFAULT_TIMEOUT_SECONDS`).
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
-
-/// Where the daemon listens. Only a unix socket: any other `DOCKER_HOST` stays on Python's
-/// driver (`VW_ENGINE_SPAWN=python`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DockerHost {
-    Unix(PathBuf),
-}
-
-impl DockerHost {
-    /// From the value of `DOCKER_HOST`: unset or empty (and a bare `unix://`, as docker-py's
-    /// `parse_host`) is `/var/run/docker.sock`, `unix://<path>` is that path, and anything
-    /// else is the spawn error text the Global Constraints fix.
-    pub fn from_env(value: Option<&str>) -> Result<DockerHost, String> {
-        match value {
-            None | Some("") | Some("unix://") => {
-                Ok(DockerHost::Unix(PathBuf::from(DEFAULT_SOCKET)))
-            }
-            Some(v) => match v.strip_prefix("unix://") {
-                Some(path) => Ok(DockerHost::Unix(PathBuf::from(path))),
-                None => Err(format!(
-                    "lmw supports only unix:// DOCKER_HOST; set VW_ENGINE_SPAWN=python to use {v}"
-                )),
-            },
-        }
-    }
-}
 
 /// Why a Docker request failed.
 #[derive(Debug)]
 pub enum DockerError {
     /// The socket could not be reached (`ENOENT`, `EACCES`, ...).
     Connect(io::Error),
+    /// The proxy the connection goes through could not be reached; the text is its
+    /// `host:port` (what was dialled).
+    ProxyConnect(io::Error, String),
     /// The daemon answered 4xx or 5xx; `message` is its JSON `message`.
     Api { status: u16, message: String },
     /// The connection broke mid-request, or an answer could not be read or parsed.
     Protocol(String),
+    /// A credential helper failed; the text is docker-py's, shown verbatim.
+    Store(String),
 }
 
 impl fmt::Display for DockerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            DockerError::Connect(e) => write!(f, "docker: cannot connect: {e}"),
+            DockerError::Connect(e) | DockerError::ProxyConnect(e, _) => {
+                write!(f, "docker: cannot connect: {e}")
+            }
             DockerError::Api { status, message } => write!(f, "docker: {status} {message}"),
             DockerError::Protocol(m) => write!(f, "docker: {m}"),
+            DockerError::Store(m) => f.write_str(m),
+        }
+    }
+}
+
+impl From<super::auth::AuthError> for DockerError {
+    fn from(e: super::auth::AuthError) -> Self {
+        match e {
+            super::auth::AuthError::Config(m) => DockerError::Protocol(m),
+            super::auth::AuthError::Store(m) => DockerError::Store(m),
         }
     }
 }
@@ -142,6 +135,8 @@ struct Inner {
     host: DockerHost,
     version: OnceCell<String>,
     timeout: Duration,
+    /// Where the proxy variables for the daemon connection are read from.
+    env: EnvSource,
 }
 
 impl DockerClient {
@@ -152,11 +147,17 @@ impl DockerClient {
 
     /// A client whose bounded requests give up after `timeout` (tests inject a short one).
     pub fn with_timeout(host: DockerHost, timeout: Duration) -> Self {
+        Self::with_env(host, timeout, EnvSource::Process)
+    }
+
+    /// As [`with_timeout`](Self::with_timeout), reading the environment from `env`.
+    pub fn with_env(host: DockerHost, timeout: Duration, env: EnvSource) -> Self {
         DockerClient {
             inner: Arc::new(Inner {
                 host,
                 version: OnceCell::new(),
                 timeout,
+                env,
             }),
         }
     }
@@ -408,7 +409,7 @@ impl DockerClient {
         .await
     }
 
-    /// One request on a fresh connection to the socket.
+    /// One request on a fresh connection to the daemon.
     async fn send(
         &self,
         method: Method,
@@ -416,21 +417,39 @@ impl DockerClient {
         body: Option<&Value>,
         headers: &[(&str, &str)],
     ) -> Result<Response<Incoming>, DockerError> {
-        let DockerHost::Unix(socket) = &self.inner.host;
-        let stream = UnixStream::connect(socket)
-            .await
-            .map_err(DockerError::Connect)?;
+        let (stream, prefix) = conn::open(&self.inner.host, &self.inner.env).await?;
         let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
             .await
             .map_err(protocol)?;
         tokio::spawn(async move {
             let _ = conn.await;
         });
+        let (host_header, path_prefix, authorization) = match &self.inner.host {
+            DockerHost::Unix(_) => ("localhost".to_string(), "", None),
+            DockerHost::Tcp(d) => (
+                d.host_header(),
+                d.prefix.as_str(),
+                d.authorization.as_deref(),
+            ),
+        };
+        let target = match &prefix {
+            Some(p) => format!("{}{path_prefix}{target}", p.absolute),
+            None => format!("{path_prefix}{target}"),
+        };
         let mut req = Request::builder()
             .method(method)
             .uri(target)
-            .header("host", "localhost")
+            .header("host", host_header)
             .header("user-agent", concat!("lmw/", env!("CARGO_PKG_VERSION")));
+        if let Some(a) = authorization {
+            req = req.header("authorization", a);
+        }
+        if let Some(a) = prefix
+            .as_ref()
+            .and_then(|p| p.proxy_authorization.as_deref())
+        {
+            req = req.header("proxy-authorization", a);
+        }
         for (name, value) in headers {
             req = req.header(*name, *value);
         }
@@ -622,6 +641,7 @@ impl Stream for LogStream {
 mod tests {
     use super::*;
     use std::future::poll_fn;
+    use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
@@ -865,32 +885,6 @@ mod tests {
         let mut h = vec![stream, 0, 0, 0];
         h.extend_from_slice(&len.to_be_bytes());
         h
-    }
-
-    #[test]
-    fn docker_host_parsing() {
-        let sock = |p: &str| Ok(DockerHost::Unix(PathBuf::from(p)));
-        assert_eq!(DockerHost::from_env(None), sock("/var/run/docker.sock"));
-        assert_eq!(DockerHost::from_env(Some("")), sock("/var/run/docker.sock"));
-        assert_eq!(
-            DockerHost::from_env(Some("unix://")),
-            sock("/var/run/docker.sock")
-        );
-        assert_eq!(DockerHost::from_env(Some("unix:///x")), sock("/x"));
-        assert_eq!(
-            DockerHost::from_env(Some("unix:///run/user/1000/docker.sock")),
-            sock("/run/user/1000/docker.sock")
-        );
-        assert_eq!(
-            DockerHost::from_env(Some("tcp://h:2375")),
-            Err("lmw supports only unix:// DOCKER_HOST; set VW_ENGINE_SPAWN=python to use tcp://h:2375"
-                .to_string())
-        );
-        assert_eq!(
-            DockerHost::from_env(Some("ssh://user@h")),
-            Err("lmw supports only unix:// DOCKER_HOST; set VW_ENGINE_SPAWN=python to use ssh://user@h"
-                .to_string())
-        );
     }
 
     #[tokio::test]
@@ -1262,7 +1256,8 @@ mod tests {
             Reply::Json(200, json!({"Id": "x"}))
         })
         .await;
-        let c = short(&f, Duration::from_millis(200));
+        // 1 s, not 200 ms: the retry must answer inside it on a loaded CI runner too.
+        let c = short(&f, Duration::from_secs(1));
         let r = c.inspect("x").await;
         assert!(is_timeout(&r), "{r:?}");
         assert_eq!(c.api_version().await.unwrap(), "1.44");
@@ -1441,5 +1436,531 @@ mod tests {
         }
         // A failed negotiation is not cached: the next call tries again.
         assert!(matches!(c.inspect("x").await, Err(DockerError::Connect(_))));
+    }
+}
+
+/// The client over TCP and TLS, against the fake daemon on a TCP listener.
+#[cfg(test)]
+mod tcp_tests {
+    use super::*;
+    use crate::engine::docker::fake::{FakeDaemon, Listen, Reply, TlsListen};
+    use crate::engine::load::proxy::EnvSource;
+    use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+    use serde_json::json;
+    use std::path::Path;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
+
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    struct Ca {
+        der: CertificateDer<'static>,
+        pem: String,
+        issuer: Issuer<'static, KeyPair>,
+    }
+
+    struct Leaf {
+        chain: Vec<CertificateDer<'static>>,
+        pem: String,
+        key_pem: String,
+        key_der: Vec<u8>,
+    }
+
+    fn params(sans: &[&str]) -> CertificateParams {
+        CertificateParams::new(sans.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap()
+    }
+
+    fn ca() -> Ca {
+        let key = KeyPair::generate().unwrap();
+        let mut p = params(&[]);
+        // Distinct names: two CAs with one name fail a signature check, not the issuer's.
+        p.distinguished_name.push(
+            rcgen::DnType::CommonName,
+            format!("ca {}", NEXT.fetch_add(1, Ordering::Relaxed)),
+        );
+        p.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let cert = p.self_signed(&key).unwrap();
+        Ca {
+            der: cert.der().clone(),
+            pem: cert.pem(),
+            issuer: Issuer::new(p, key),
+        }
+    }
+
+    fn leaf(ca: &Ca, sans: &[&str]) -> Leaf {
+        let key = KeyPair::generate().unwrap();
+        let cert = params(sans).signed_by(&key, &ca.issuer).unwrap();
+        Leaf {
+            chain: vec![cert.der().clone()],
+            pem: cert.pem(),
+            key_pem: key.serialize_pem(),
+            key_der: key.serialize_der(),
+        }
+    }
+
+    fn listener(server: &Leaf, client_ca: Option<&Ca>) -> Listen {
+        Listen::Tls(TlsListen {
+            chain: server.chain.clone(),
+            key: PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(server.key_der.clone())),
+            client_ca: client_ca.map(|c| c.der.clone()),
+        })
+    }
+
+    /// `ca.pem` (the given CA), `cert.pem` and `key.pem` (a client leaf of `client_ca`).
+    fn cert_dir(dir: &Path, ca_pem: &str, client: &Leaf) {
+        std::fs::write(dir.join("ca.pem"), ca_pem).unwrap();
+        std::fs::write(dir.join("cert.pem"), &client.pem).unwrap();
+        std::fs::write(dir.join("key.pem"), &client.key_pem).unwrap();
+    }
+
+    fn version_handler(n: usize, req: &Value) -> Reply {
+        let _ = n;
+        if req["path"]
+            .as_str()
+            .is_some_and(|p| p.ends_with("/version"))
+        {
+            Reply::Json(200, json!({"ApiVersion": "1.44"}))
+        } else {
+            Reply::Json(200, json!({}))
+        }
+    }
+
+    fn client(host: &str, env: &[(&str, &str)]) -> DockerClient {
+        let vars = EnvSource::fixed(env).vars();
+        let host = DockerHost::from_env(Some(host), &vars).expect("a usable DOCKER_HOST");
+        DockerClient::with_env(host, Duration::from_secs(10), EnvSource::fixed(&[]))
+    }
+
+    fn port(fake: &FakeDaemon) -> u16 {
+        fake.addr().unwrap().port()
+    }
+
+    #[tokio::test]
+    async fn plain_tcp_reaches_the_daemon() {
+        let fake = FakeDaemon::start_on(Listen::Tcp, version_handler).await;
+        let c = client(&fake.docker_host(), &[]);
+        assert_eq!(c.api_version().await.unwrap(), "1.44");
+        c.create_image("busybox", "latest", None).await.unwrap();
+        let tcp = fake.requests();
+        assert_eq!(
+            fake.header_values("host"),
+            vec![format!("127.0.0.1:{}", port(&fake))]
+                .into_iter()
+                .cycle()
+                .take(2)
+                .collect::<Vec<_>>()
+        );
+
+        let unix = FakeDaemon::start(version_handler).await;
+        let u = client(&format!("unix://{}", unix.socket().display()), &[]);
+        assert_eq!(u.api_version().await.unwrap(), "1.44");
+        u.create_image("busybox", "latest", None).await.unwrap();
+        assert_eq!(tcp, unix.requests());
+        assert_eq!(unix.header_values("host"), vec!["localhost", "localhost"]);
+    }
+
+    #[tokio::test]
+    async fn a_path_prefix_and_url_user_are_sent() {
+        let fake = FakeDaemon::start_on(Listen::Tcp, version_handler).await;
+        let host = format!("tcp://u:@127.0.0.1:{}/pre", port(&fake));
+        let c = client(&host, &[]);
+        c.api_version().await.unwrap();
+        c.inspect_image("busybox").await.unwrap();
+        let paths: Vec<String> = fake
+            .requests()
+            .iter()
+            .map(|r| r["path"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(paths, ["/pre/version", "/pre/v1.44/images/busybox/json"]);
+        assert_eq!(fake.header_values("authorization"), ["Basic dTo="; 2]);
+    }
+
+    #[tokio::test]
+    async fn tls_verify_with_client_cert_reaches_the_daemon() {
+        let ca = ca();
+        let server = leaf(&ca, &["localhost", "127.0.0.1"]);
+        let client_leaf = leaf(&ca, &["client"]);
+        let dir = tempfile::tempdir().unwrap();
+        cert_dir(dir.path(), &ca.pem, &client_leaf);
+        let fake = FakeDaemon::start_on(listener(&server, Some(&ca)), version_handler).await;
+        let c = client(
+            &format!("tcp://localhost:{}", port(&fake)),
+            &[
+                ("DOCKER_TLS_VERIFY", "1"),
+                ("DOCKER_CERT_PATH", dir.path().to_str().unwrap()),
+            ],
+        );
+        assert_eq!(c.api_version().await.unwrap(), "1.44");
+    }
+
+    #[tokio::test]
+    async fn tls_verify_refuses_a_wrong_name() {
+        let ca = ca();
+        let server = leaf(&ca, &["other.invalid"]);
+        let client_leaf = leaf(&ca, &["client"]);
+        let dir = tempfile::tempdir().unwrap();
+        cert_dir(dir.path(), &ca.pem, &client_leaf);
+        let fake = FakeDaemon::start_on(listener(&server, None), version_handler).await;
+        let p = port(&fake);
+        let c = client(
+            &format!("tcp://localhost:{p}"),
+            &[
+                ("DOCKER_TLS_VERIFY", "1"),
+                ("DOCKER_CERT_PATH", dir.path().to_str().unwrap()),
+            ],
+        );
+        match c.api_version().await {
+            Err(DockerError::Protocol(m)) => {
+                assert!(
+                    m.starts_with(&format!("TLS handshake with localhost:{p}: ")),
+                    "{m}"
+                );
+                assert!(m.contains("not valid for name"), "{m}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn tls_verify_refuses_another_ca() {
+        let ca = ca();
+        let other = self::ca();
+        let server = leaf(&ca, &["localhost"]);
+        let client_leaf = leaf(&ca, &["client"]);
+        let dir = tempfile::tempdir().unwrap();
+        cert_dir(dir.path(), &other.pem, &client_leaf);
+        let fake = FakeDaemon::start_on(listener(&server, None), version_handler).await;
+        let c = client(
+            &format!("tcp://localhost:{}", port(&fake)),
+            &[
+                ("DOCKER_TLS_VERIFY", "1"),
+                ("DOCKER_CERT_PATH", dir.path().to_str().unwrap()),
+            ],
+        );
+        match c.api_version().await {
+            Err(DockerError::Protocol(m)) => assert!(m.contains("UnknownIssuer"), "{m}"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn cert_path_only_skips_verification() {
+        let ca = ca();
+        let other = self::ca();
+        let server = leaf(&ca, &["localhost"]);
+        let client_leaf = leaf(&ca, &["client"]);
+        let dir = tempfile::tempdir().unwrap();
+        cert_dir(dir.path(), &other.pem, &client_leaf);
+        let fake = FakeDaemon::start_on(listener(&server, None), version_handler).await;
+        let c = client(
+            &format!("tcp://localhost:{}", port(&fake)),
+            &[("DOCKER_CERT_PATH", dir.path().to_str().unwrap())],
+        );
+        assert_eq!(c.api_version().await.unwrap(), "1.44");
+    }
+
+    /// A client whose proxy variables (and TLS settings) are `env`.
+    fn proxied(host: &str, env: &[(&str, &str)]) -> DockerClient {
+        let vars = EnvSource::fixed(env).vars();
+        let host = DockerHost::from_env(Some(host), &vars).expect("a usable DOCKER_HOST");
+        DockerClient::with_env(host, Duration::from_secs(10), EnvSource::fixed(env))
+    }
+
+    /// A port nothing listens on.
+    fn closed_port() -> u16 {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().port()
+    }
+
+    /// A loopback port that refuses connections for as long as the returned fd lives: a TCP
+    /// socket bound but never listening. Unlike `closed_port`, no parallel test can take the
+    /// port in between, so a connect to it is always refused. Linux only: macOS answers a
+    /// connect to a bound, non-listening socket with a timeout, not a refusal.
+    #[cfg(target_os = "linux")]
+    fn held_closed_port() -> (std::os::fd::OwnedFd, u16) {
+        use std::os::fd::FromRawFd;
+        unsafe {
+            let fd = libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0);
+            assert!(fd >= 0, "socket: {}", io::Error::last_os_error());
+            let owned = std::os::fd::OwnedFd::from_raw_fd(fd);
+            let mut addr: libc::sockaddr_in = std::mem::zeroed();
+            addr.sin_family = libc::AF_INET as libc::sa_family_t;
+            addr.sin_addr.s_addr = u32::from_ne_bytes([127, 0, 0, 1]);
+            let len = std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t;
+            let rc = libc::bind(fd, (&raw const addr).cast(), len);
+            assert_eq!(rc, 0, "bind: {}", io::Error::last_os_error());
+            let mut len = len;
+            let rc = libc::getsockname(fd, (&raw mut addr).cast(), &mut len);
+            assert_eq!(rc, 0, "getsockname: {}", io::Error::last_os_error());
+            (owned, u16::from_be(addr.sin_port))
+        }
+    }
+
+    /// A forward proxy that only tunnels: it records each request head, answers `CONNECT`
+    /// with `reply` and, for a 200, relays to `target`.
+    struct Tunnel {
+        addr: std::net::SocketAddr,
+        heads: Arc<std::sync::Mutex<Vec<String>>>,
+        _task: tokio::task::JoinHandle<()>,
+    }
+
+    impl Tunnel {
+        async fn start(target: std::net::SocketAddr, reply: &'static str) -> Tunnel {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let heads = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let seen = heads.clone();
+            let task = tokio::spawn(async move {
+                loop {
+                    let Ok((mut c, _)) = listener.accept().await else {
+                        return;
+                    };
+                    let seen = seen.clone();
+                    tokio::spawn(async move {
+                        let mut head = Vec::new();
+                        let mut b = [0u8; 1];
+                        while !head.ends_with(b"\r\n\r\n") {
+                            if c.read_exact(&mut b).await.is_err() {
+                                return;
+                            }
+                            head.push(b[0]);
+                        }
+                        seen.lock()
+                            .unwrap()
+                            .push(String::from_utf8_lossy(&head).into_owned());
+                        if c.write_all(reply.as_bytes()).await.is_err() {
+                            return;
+                        }
+                        if reply.contains(" 200 ") {
+                            if let Ok(mut up) = tokio::net::TcpStream::connect(target).await {
+                                let _ = tokio::io::copy_bidirectional(&mut c, &mut up).await;
+                            }
+                        }
+                    });
+                }
+            });
+            Tunnel {
+                addr,
+                heads,
+                _task: task,
+            }
+        }
+
+        fn heads(&self) -> Vec<String> {
+            self.heads.lock().unwrap().clone()
+        }
+    }
+
+    #[tokio::test]
+    async fn http_daemon_is_forwarded_through_http_proxy() {
+        let proxy = FakeDaemon::start_on(Listen::Tcp, version_handler).await;
+        let c = proxied(
+            "tcp://daemon.invalid:2375",
+            &[(
+                "HTTP_PROXY",
+                &format!("http://u:pw@127.0.0.1:{}", port(&proxy)),
+            )],
+        );
+        assert_eq!(c.api_version().await.unwrap(), "1.44");
+        c.inspect_image("busybox").await.unwrap();
+        let paths: Vec<String> = proxy
+            .requests()
+            .iter()
+            .map(|r| r["path"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(
+            paths,
+            [
+                "http://daemon.invalid:2375/version",
+                "http://daemon.invalid:2375/v1.44/images/busybox/json"
+            ]
+        );
+        assert_eq!(proxy.header_values("host"), ["daemon.invalid:2375"; 2]);
+        assert_eq!(
+            proxy.header_values("proxy-authorization"),
+            ["Basic dTpwdw=="; 2]
+        );
+        assert!(proxy.header_values("authorization").is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_tls_proxy_carries_a_forwarded_request() {
+        let ca = ca();
+        crate::tls::trust_for_tests(ca.der.clone());
+        let server = leaf(&ca, &["127.0.0.1"]);
+        let proxy = FakeDaemon::start_on(listener(&server, None), version_handler).await;
+        let c = proxied(
+            "tcp://daemon.invalid:2375/pre",
+            &[("HTTP_PROXY", &format!("https://127.0.0.1:{}", port(&proxy)))],
+        );
+        assert_eq!(c.api_version().await.unwrap(), "1.44");
+        assert_eq!(
+            proxy.requests()[0]["path"],
+            "http://daemon.invalid:2375/pre/version"
+        );
+    }
+
+    #[tokio::test]
+    async fn https_daemon_is_tunnelled_with_connect() {
+        let ca = ca();
+        let server = leaf(&ca, &["localhost"]);
+        let client_leaf = leaf(&ca, &["client"]);
+        let dir = tempfile::tempdir().unwrap();
+        cert_dir(dir.path(), &ca.pem, &client_leaf);
+        let fake = FakeDaemon::start_on(listener(&server, Some(&ca)), version_handler).await;
+        let tunnel = Tunnel::start(
+            fake.addr().unwrap(),
+            "HTTP/1.1 200 Connection established\r\n\r\n",
+        )
+        .await;
+        let c = proxied(
+            &format!("tcp://localhost:{}", port(&fake)),
+            &[
+                ("HTTPS_PROXY", &format!("http://u:pw@{}", tunnel.addr)),
+                ("DOCKER_TLS_VERIFY", "1"),
+                ("DOCKER_CERT_PATH", dir.path().to_str().unwrap()),
+            ],
+        );
+        assert_eq!(c.api_version().await.unwrap(), "1.44");
+        let heads = tunnel.heads();
+        assert_eq!(heads.len(), 1, "{heads:?}");
+        let p = port(&fake);
+        assert!(
+            heads[0].starts_with(&format!("CONNECT localhost:{p} HTTP/1.1\r\n")),
+            "{}",
+            heads[0]
+        );
+        assert!(heads[0].contains(&format!("Host: localhost:{p}\r\n")));
+        assert!(heads[0].contains("Proxy-Authorization: Basic dTpwdw==\r\n"));
+        // The daemon saw the request itself, origin-form, no proxy header.
+        assert_eq!(fake.requests()[0]["path"], "/version");
+        assert!(fake.header_values("proxy-authorization").is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_refused_connect_is_a_protocol_error() {
+        let tunnel = Tunnel::start(
+            "127.0.0.1:1".parse().unwrap(),
+            "HTTP/1.1 403 Forbidden\r\n\r\n",
+        )
+        .await;
+        let c = proxied(
+            "https://daemon.invalid:2376",
+            &[("HTTPS_PROXY", &format!("http://u:secret@{}", tunnel.addr))],
+        );
+        match c.api_version().await {
+            Err(DockerError::Protocol(m)) => {
+                assert!(m.contains("Tunnel connection failed: 403 Forbidden"), "{m}");
+                assert!(!m.contains("secret"), "{m}");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(tunnel.heads().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_proxy_that_never_answers_connect_hits_the_timeout() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let p = listener.local_addr().unwrap().port();
+        // Accepts and holds the connection open without a byte.
+        let _hold = tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((c, _)) = listener.accept().await {
+                held.push(c);
+            }
+        });
+        let vars = EnvSource::fixed(&[]).vars();
+        let host = DockerHost::from_env(Some("tcp://daemon.invalid:2375"), &vars).unwrap();
+        let c = DockerClient::with_env(
+            host,
+            Duration::from_millis(300),
+            EnvSource::fixed(&[("HTTP_PROXY", &format!("http://127.0.0.1:{p}"))]),
+        );
+        let started = std::time::Instant::now();
+        let r = c.api_version().await;
+        assert!(
+            matches!(&r, Err(DockerError::Protocol(m)) if m.contains("timed out")),
+            "{r:?}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    #[tokio::test]
+    async fn no_proxy_goes_direct() {
+        let fake = FakeDaemon::start_on(Listen::Tcp, version_handler).await;
+        let c = proxied(
+            &fake.docker_host(),
+            &[
+                ("HTTP_PROXY", &format!("http://127.0.0.1:{}", closed_port())),
+                ("NO_PROXY", "127.0.0.1"),
+            ],
+        );
+        assert_eq!(c.api_version().await.unwrap(), "1.44");
+        assert_eq!(fake.requests()[0]["path"], "/version");
+    }
+
+    #[tokio::test]
+    async fn unix_ignores_proxy_env() {
+        let fake = FakeDaemon::start(version_handler).await;
+        let c = proxied(
+            &format!("unix://{}", fake.socket().display()),
+            &[("HTTP_PROXY", &format!("http://127.0.0.1:{}", closed_port()))],
+        );
+        assert_eq!(c.api_version().await.unwrap(), "1.44");
+    }
+
+    #[tokio::test]
+    async fn a_proxy_that_is_down_is_a_connect_error_naming_the_proxy() {
+        #[cfg(target_os = "linux")]
+        let (_held, p) = held_closed_port();
+        #[cfg(not(target_os = "linux"))]
+        let p = closed_port();
+        let c = proxied(
+            "tcp://daemon.invalid:2375",
+            &[("HTTP_PROXY", &format!("http://127.0.0.1:{p}"))],
+        );
+        match c.api_version().await {
+            Err(DockerError::ProxyConnect(e, address)) => {
+                assert_eq!(e.kind(), io::ErrorKind::ConnectionRefused);
+                assert_eq!(address, format!("127.0.0.1:{p}"));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unusable_proxy_url_is_a_protocol_error_without_the_url() {
+        let c = proxied(
+            "tcp://daemon.invalid:2375",
+            &[("HTTP_PROXY", "socks5://u:secret@127.0.0.1:1")],
+        );
+        match c.api_version().await {
+            Err(DockerError::Protocol(m)) => {
+                assert_eq!(m, "Missing dependencies for SOCKS support.")
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn https_without_tls_env_sends_no_client_cert() {
+        let ca = ca();
+        crate::tls::trust_for_tests(ca.der.clone());
+        let server = leaf(&ca, &["localhost"]);
+        let needs_cert = FakeDaemon::start_on(listener(&server, Some(&ca)), version_handler).await;
+        let c = client(&format!("https://localhost:{}", port(&needs_cert)), &[]);
+        assert!(matches!(
+            c.api_version().await,
+            Err(DockerError::Protocol(_))
+        ));
+        let open = FakeDaemon::start_on(listener(&server, None), version_handler).await;
+        let c = client(&format!("https://localhost:{}", port(&open)), &[]);
+        assert_eq!(c.api_version().await.unwrap(), "1.44");
     }
 }

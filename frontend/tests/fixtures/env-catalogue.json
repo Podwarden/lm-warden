@@ -567,13 +567,6 @@
     "secret": false
   },
   {
-    "name": "VW_ENGINE_SPAWN",
-    "group": "install",
-    "editable": false,
-    "managed_by": null,
-    "secret": false
-  },
-  {
     "name": "LM_ENGINE_IMAGE",
     "group": "install",
     "editable": false,

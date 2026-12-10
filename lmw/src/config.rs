@@ -36,8 +36,8 @@ pub enum Profile {
     Apple,
 }
 
-/// `VW_GPU_PROBE`, read as `app/system/gpu_nvml.py` reads it: stripped, lower-cased, blank
-/// meaning `auto`. `Invalid` keeps the normalised value for the one warning it causes.
+/// `VW_GPU_PROBE`, read as the deleted `app/system/gpu_nvml.py` read it: stripped,
+/// lower-cased, blank meaning `auto`. `Invalid` keeps the normalised value for the one warning it causes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProbeMode {
     Auto,

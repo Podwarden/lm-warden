@@ -583,7 +583,7 @@ def _get_ring(request: Request) -> LiveRing:
 
 async def _loaded_models(
     db_path,
-) -> list[tuple[str, str, int | None, str | None]]:
+) -> list[tuple[str, str, int | None, str | None, str | None]]:
     """``(model_id, served_model_name, max_model_len, backend)`` for EVERY
     loaded model, ordered by served name. Empty list when nothing is loaded.
 
@@ -602,13 +602,14 @@ async def _loaded_models(
     """
     async with open_db(db_path) as db:
         cur = await db.execute(
-            "SELECT m.id, m.served_model_name, m.max_model_len, m.backend "
+            "SELECT m.id, m.served_model_name, m.max_model_len, m.backend, "
+            "m.engine_module_version "
             "FROM models m JOIN model_runtime r ON r.model_id = m.id "
             "WHERE m.status = 'loaded' "
             "ORDER BY m.served_model_name ASC"
         )
         rows = await cur.fetchall()
-    return [(r[0], r[1], r[2], r[3]) for r in rows]
+    return [(r[0], r[1], r[2], r[3], r[4]) for r in rows]
 
 
 # --------------------------------------------------------------------------- #
@@ -667,7 +668,7 @@ async def stream_live(
     interval = _interval_seconds()
 
     async def _one_block(
-        row: tuple[str, str, int | None, str | None],
+        row: tuple[str, str, int | None, str | None, str | None],
         prev: RateState | None,
         first: bool = False,
     ) -> tuple[dict, RateState | None]:
@@ -678,13 +679,15 @@ async def stream_live(
         state, so rate accounting for THAT model resumes cleanly once its
         engine is back without disturbing any other model's.
         """
-        model_id, model_name, max_model_len, backend_name = row
+        model_id, model_name, max_model_len, backend_name, pin = row
         # The row's OWN backend decides both the metrics path and the metric
         # dialect. An UnknownBackendError here would be a row asking for a
         # backend this build lacks -- which the load path already refuses, so it
         # cannot happen for a *loaded* model; the SSE loop's own try/except
         # would surface it as a scrape_error rather than killing the stream.
-        backend = registry.get(backend_name)
+        # The pinned engine module version's metrics path and dialect (a module's
+        # capabilities are per version).
+        backend = registry.get(backend_name, pin)
         port = supervisor.get_port(model_id)
         if port is None:
             return (

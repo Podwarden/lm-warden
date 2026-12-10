@@ -77,17 +77,9 @@ from app.runtime.kv_store import (
     kv_launch_kwargs,
     without_kv,
 )
-from app.runtime.lmw_supervisor import LmwSupervisor, LoadOutcome, behind_lmw
-from app.runtime.load_progress.follow import LogFollower
+from app.runtime.lmw_supervisor import LmwPortAllocator, LmwSupervisor, LoadOutcome
 from app.runtime.load_progress.parse import Step
-from app.runtime.load_progress.policy import StallPolicy, Verdict
-from app.runtime.load_progress.registry import LoadProgressRegistry
-from app.runtime.load_progress.snapshot import build_snapshot
-from app.runtime.load_progress.tracker import LoadTracker, VitalsSample
-from app.runtime.load_progress.vitals import default_compute_apps, sample_vitals
-from app.runtime.load_progress.watcher import watch_load
-from app.runtime.port_alloc import PortAllocator
-from app.runtime.supervisor import Supervisor, UnloadRefused, wait_for_health
+from app.runtime.supervisor import UnloadRefused
 from app.runtime.variants import ModelVariantRepo, Variant, mark_recorded
 from app.runtime.warmup_probe import warmup_probe
 from app.system import lmw_internal
@@ -735,7 +727,7 @@ async def fit_preview(
     # has no operator-set utilisation flag, so its declared value wins;
     # otherwise the operator's `gpu_memory_utilization` is a real engine cap
     # and is honoured. `registry.get` raises UnknownBackendError rather than
-    # falling back, which is the same contract Supervisor.load relies on.
+    # falling back, which is the same contract LmwSupervisor.load relies on.
     try:
         caps = registry.get(body.backend).capabilities
     except Exception:
@@ -932,14 +924,14 @@ async def create_model(body: ModelCreate, request: Request, _user: str = Depends
         #
         # #215 — a pin that arrives ONLY from the template, on a driver that
         # cannot swap the engine image (the in-container subprocess driver,
-        # what production runs), would persist a row that Supervisor.load then
+        # what production runs), would persist a row that LmwSupervisor.load then
         # refuses with EnginePinUnsupported: a model created from such a
         # template could never load. Drop the template's engine axis in that
         # case. A pin the body itself states is the operator's explicit call:
         # it keeps today's behaviour, and the load-time refusal still reports
         # it instead of silently discarding it (the #177 guard). The
         # capability is read from the RUNNING driver, not the settings string,
-        # with the same defensive default Supervisor.load uses: unknown/test
+        # with the same defensive default LmwSupervisor.load uses: unknown/test
         # stand-in drivers are treated as capable.
         body_states_engine_axis = bool(
             body.engine_channel or body.engine_vllm_version or body.engine_image
@@ -1026,6 +1018,7 @@ async def create_model(body: ModelCreate, request: Request, _user: str = Depends
                 # again.
                 "backend": backend,
                 "engine_settings": body.engine_settings,
+                "engine_module_version": body.engine_module_version,
                 # Sub-project C (migration 0028). llama.cpp only; templates have
                 # no field for either, so both are straight body pass-throughs.
                 "mmproj_filename": body.mmproj_filename,
@@ -1072,7 +1065,7 @@ def _load_progress_layout(dp_size: int, tp: int | None) -> str | None:
 
     ``"N replicas × TPm"`` when dp_size > 1, ``"TPm"`` for a single engine with
     tp > 1, else ``None``.  ``tp`` comes from the model row's
-    ``tensor_parallel_size`` (the tracker knows dp_size but not TP).
+    ``tensor_parallel_size`` (lmw's tracker knows dp_size but not TP).
     """
     if dp_size > 1 and tp is not None and tp > 0:
         return f"{dp_size} replicas × TP{tp}"
@@ -1087,17 +1080,13 @@ def _read_usual_sync(
     """Read usual load times from the DB using a short-lived read-only sync
     connection.
 
-    Called from ``_run_load`` via :func:`asyncio.to_thread` so the blocking
-    sqlite3 read runs off the event loop. The connection is opened read-only
-    (``mode=ro``) with a 5 s ``busy_timeout`` (bounded — usual times are a
-    nicety, not a reason to delay a load). Any failure returns ``(None, {})``;
-    the caller's ``to_thread`` wrapper also catches so a locked or missing DB
-    never fails the load.
+    Called from ``_lmw_runner_meta`` via :func:`asyncio.to_thread` so the
+    blocking sqlite3 read runs off the event loop. The connection is opened
+    read-only (``mode=ro``) with a 5 s ``busy_timeout`` (bounded — usual times
+    are a nicety, not a reason to delay a load). Any failure returns
+    ``(None, {})``; the caller's ``to_thread`` wrapper also catches so a locked
+    or missing DB never fails the load.
 
-    The sync connection is used rather than :func:`open_db` (aiosqlite) because
-    aiosqlite spawns its own thread and the ``TestClient`` harness runs a
-    single event loop that can deadlock when an aiosqlite connection is opened
-    inside a background ``_run_load`` task before ``wait_for_health`` returns.
     A plain ``sqlite3`` read in WAL mode is lock-free for readers and does not
     need a thread of its own; ``to_thread`` keeps it off the loop anyway.
     """
@@ -1142,82 +1131,6 @@ def _read_usual_sync(
     return usual_total, usual_steps
 
 
-async def _fill_usual(
-    tracker: LoadTracker,
-    db_path: Any,
-    model_id: str,
-    fingerprint: str,
-    still_current: Callable[[], bool],
-) -> None:
-    """Read usual load times off the event loop and set them on ``tracker``.
-
-    Runs as a background task beside the watcher; the load path never awaits
-    it. A failed read leaves the tracker's usual values as None (no usual bars,
-    no ready-by time) and never reaches the load. If a newer load has
-    superseded this one by the time the read lands, the values are dropped.
-    """
-    try:
-        total, steps = await asyncio.to_thread(_read_usual_sync, db_path, model_id, fingerprint)
-    except Exception:  # noqa: BLE001 — usual times are a nicety, never fatal
-        logger.warning("load-history usual lookup failed for %s", model_id, exc_info=True)
-        return
-    if not still_current():
-        return
-    tracker.usual_total_s = total
-    tracker.usual = steps
-
-
-def _usual_for(tracker: LoadTracker) -> dict[Step, float] | None:
-    """Return the tracker's per-step usual durations, or None when empty.
-
-    Filled from ``LoadHistoryRepo.usual`` at load start and passed into the
-    tracker's ``usual``; the route reads it back here so the snapshot's
-    per-step ``usual_s`` reaches the API.
-    """
-    usual = getattr(tracker, "usual", None)
-    return usual if usual else None
-
-
-async def _snapshot_for(
-    request: Request,
-    model_id: str,
-    tracker: LoadTracker,
-    verdict: Verdict | None,
-) -> LoadProgressOut:
-    """Build a :class:`LoadProgressOut` for one tracker, deriving the layout's
-    TP size from the model row when the tracker cannot."""
-    now = time.monotonic()
-    now_wall = datetime.now(UTC)
-    # usual_total_s: from the history lookup at load start (stored on the
-    # tracker). None when no history exists yet.
-    usual_total_s = getattr(tracker, "usual_total_s", None)
-    usual_steps = _usual_for(tracker)
-    await _gpu_mem_total_once(request, model_id, tracker)
-    snap = build_snapshot(tracker, verdict, now, usual_total_s, usual_steps, now_wall)
-    # The tracker knows dp_size but not TP; derive TP from the model row.
-    tp = await _tensor_parallel_for(request, model_id)
-    snap["layout"] = _load_progress_layout(tracker.dp_size, tp)
-    return LoadProgressOut(**snap)
-
-
-async def _gpu_mem_total_once(request: Request, model_id: str, tracker: LoadTracker) -> None:
-    """Fill ``tracker.gpu_mem_total_mib`` on the first snapshot, then never again.
-
-    The total is the summed ``memory_total_mib`` over the model's
-    ``gpu_indices``. It is only a sum when EVERY index is present in the probe
-    snapshot: a partial miss leaves it None rather than a short total. A failed
-    probe also leaves it None and sets ``gpu_mem_probed``, so a failure is not
-    retried on every poll. The flag is set before the first await, so two
-    polls racing on a new tracker probe once.
-    """
-    if tracker.gpu_mem_probed:
-        return
-    tracker.gpu_mem_probed = True
-    found, total = await _gpu_mem_total(request, model_id)
-    if found:
-        tracker.gpu_mem_total_mib = total
-
-
 async def _gpu_mem_total(request: Request, model_id: str) -> tuple[bool, int | None]:
     """The summed ``memory_total_mib`` over the model's ``gpu_indices`` from the
     GPU probe cache: ``(True, total)`` when every index is in the probe (a zero
@@ -1242,10 +1155,9 @@ async def _gpu_mem_total(request: Request, model_id: str) -> tuple[bool, int | N
         return False, None
 
 
-# Behind lmw (MR4b-2) the progress registry lives in lmw: the routes read its
-# raw snapshots and add what the Python routes add on top of
-# ``build_snapshot``: ``layout`` from the model row, and the GPU capacity, probed
-# once per load (model id, generation) as ``_gpu_mem_total_once`` does.
+# The progress registry lives in lmw (MR4b-2): the routes read its raw
+# snapshots and add ``layout`` from the model row, and the GPU capacity, probed
+# once per load (model id, generation).
 
 
 def _lmw_gpu_totals(request: Request) -> dict[tuple[str, Any], int | None]:
@@ -1310,26 +1222,15 @@ async def list_load_progress(
     Empty list when nothing is loading.  The layout's TP size is derived per
     model from its row; a deleted-mid-load model degrades to ``layout=None``.
     """
-    if behind_lmw(getattr(request.app.state, "supervisor", None)):
-        try:
-            raws = await lmw_internal.load_progress_all()
-        except lmw_internal.Unavailable:
-            return []  # as with no load in flight
-        lmw_out: list[LoadProgressOut] = []
-        for raw in raws:
-            one = await _lmw_snapshot_out(request, raw)
-            if one is not None:
-                lmw_out.append(one)
-        return lmw_out
-    reg: LoadProgressRegistry = request.app.state.load_progress
-    active = reg.active()
+    try:
+        raws = await lmw_internal.load_progress_all()
+    except lmw_internal.Unavailable:
+        return []  # as with no load in flight
     out: list[LoadProgressOut] = []
-    for model_id in active:
-        tracker = reg.get(model_id)
-        if tracker is None:
-            continue
-        verdict = reg.verdict(model_id)
-        out.append(await _snapshot_for(request, model_id, tracker, verdict))
+    for raw in raws:
+        one = await _lmw_snapshot_out(request, raw)
+        if one is not None:
+            out.append(one)
     return out
 
 
@@ -1340,24 +1241,16 @@ async def get_load_progress(
     """One model's load progress, for the model detail page's loading screen.
 
     404 when no active load exists for ``model_id`` (the load has finished, was
-    never started, or was superseded).  The snapshot is built by
-    :func:`build_snapshot` and is total — it never raises mid-load.
+    never started, or was superseded), and when lmw cannot answer.
     """
-    if behind_lmw(getattr(request.app.state, "supervisor", None)):
-        try:
-            raw = await lmw_internal.load_progress(model_id)
-        except lmw_internal.Unavailable:
-            raw = None  # as with no load in flight
-        one = await _lmw_snapshot_out(request, raw) if raw is not None else None
-        if one is None:
-            raise HTTPException(404, "no active load")
-        return one
-    reg: LoadProgressRegistry = request.app.state.load_progress
-    tracker = reg.get(model_id)
-    if tracker is None:
+    try:
+        raw = await lmw_internal.load_progress(model_id)
+    except lmw_internal.Unavailable:
+        raw = None  # as with no load in flight
+    one = await _lmw_snapshot_out(request, raw) if raw is not None else None
+    if one is None:
         raise HTTPException(404, "no active load")
-    verdict = reg.verdict(model_id)
-    return await _snapshot_for(request, model_id, tracker, verdict)
+    return one
 
 
 @router.get("/{model_id}", response_model=ModelOut)
@@ -1563,7 +1456,7 @@ class EffectiveArgvResponse(BaseModel):
 
 
 # Placeholder port used purely so the backend produces a stable argv for
-# display. The real port comes from PortAllocator at load time; surfacing
+# display. The real port comes from the port pool at load time; surfacing
 # 10000 here is a tell to the operator that the argv is for preview only.
 _EFFECTIVE_ARGV_PREVIEW_PORT = 10000
 
@@ -1580,7 +1473,7 @@ async def get_effective_argv(
     against the persisted row exactly as the supervisor would at load time,
     so the returned argv includes argv[0] and its subcommand, using a
     fixed placeholder port (the real port comes from the supervisor's
-    PortAllocator at load time and would jitter on every refresh).
+    port pool at load time and would jitter on every refresh).
     Includes ``extra_args``, parallelism flag, GGUF quant tag, tokenizer
     override, etc. — i.e. every transformation that turns the curated
     columns + opaque ``extra_args`` list into a final argv.
@@ -1601,17 +1494,20 @@ async def get_effective_argv(
     # preview that omitted this would render --host 127.0.0.1 on a docker
     # deployment and disagree with what actually launches. Display-only.
     try:
-        backend = registry.get(getattr(row, "backend", None))
+        backend = registry.for_model(row)
     except registry.UnknownBackendError:
         why = registry.missing_engine_reason(getattr(row, "backend", None))
         status = 503 if registry.modules_unavailable() else 422
         raise HTTPException(status, why or "engine not installed") from None
+    unpinnable = registry.version_refusal(getattr(row, "backend", None), registry.pin_of(row))
+    if unpinnable is not None:
+        raise HTTPException(422, unpinnable)
     driver_name = getattr(settings, "engine_driver", "local")
     # The preview shows the argv this row would ACTUALLY launch with, which for
     # llama.cpp includes the resolved -m path. If the file is not pulled yet,
     # say so rather than 500-ing: the preview is a diagnostic and an operator
     # will reach for it precisely when a row will not load.
-    # Same capability gate as Supervisor.load, and for the same reason: a vLLM
+    # Same capability gate as LmwSupervisor.load, and for the same reason: a vLLM
     # preview must not scan the model cache. This route is a read-only
     # diagnostic, so it would be an especially poor place to acquire a
     # filesystem failure mode.
@@ -1931,8 +1827,8 @@ def _engine_failure_suffix(settings: Settings, model_id: str, backend_name: str 
 
 
 def _fatal_load_suffix(settings: Settings, model_id: str, backend_name: str | None) -> str:
-    """What a FATAL give-up (the watcher saw the engine's own fatal-load line,
-    ``Verdict.fatal``) appends after its base ``last_error``: ``"\\n<diagnosis>"``
+    """What a FATAL give-up (lmw's runner saw the engine's own fatal-load line,
+    ``LoadOutcome.fatal``) appends after its base ``last_error``: ``"\\n<diagnosis>"``
     when the row's grammar recognises the log, then ``"\\n--- engine log tail
     ---\\n<tail>"`` (same 1500-char bound as #274) whenever there is a tail.
     Unlike ``_engine_failure_suffix`` the tail is kept even when a diagnosis
@@ -1958,14 +1854,12 @@ def _tracker_backend(model: object) -> str:
 
 async def start_engine(
     settings: Settings,
-    sup: Supervisor,
-    port_alloc: PortAllocator,
+    sup: LmwSupervisor,
+    port_alloc: LmwPortAllocator,
     model: ModelRow,
     port: int,
     overrides: dict[str, Any] | None = None,
     on_spawn: Callable[[int], None] | None = None,
-    load_progress: LoadProgressRegistry | None = None,
-    on_loaded: Callable[[LoadTracker], Awaitable[None]] | None = None,
 ) -> None:
     """Spawn an engine and drive it to `loaded`: health wait, warmup, status.
 
@@ -1979,27 +1873,18 @@ async def start_engine(
     a callback so it can learn which generation its restart owns and detect when
     a newer load has since superseded it (#278).
 
-    ``load_progress`` (optional): the in-memory load-progress registry.  When
-    passed, the stall-based watcher runs alongside the health wait and replaces
-    the old wall-clock load deadline.  A give-up kills the engine and releases
-    the GPUs (see ``on_give_up`` below).  When ``None`` (legacy callers, tests)
-    the watcher is skipped and the health wait uses the policy's absolute cap
-    as its timeout — no stall detection, no give-up kill.
-
-    ``on_loaded`` (optional): called after the load succeeds with the tracker
-    that recorded the step durations.  Task 7 will record load history there;
-    until then it defaults to a no-op.
+    lmw runs the load after the spawn (health wait, log watcher, vitals, stall
+    policy and give-up decision; see ``_start_engine_lmw``). Python keeps
+    everything before the spawn, the warm-up probe and every database write.
     """
     model_id = model.id
     load_overrides = overrides
 
-    # --- Load history: compute fingerprint + start the usual-times read -----
+    # --- Load history: compute the fingerprint -------------------------------
     # The fingerprint covers backend, engine image/pin (or baked engine
     # version), repo, revision, filename, dtype, extra_args, GPU/parallel
-    # layout, context, and VLLM_ env vars. The usual-times read runs off the
-    # event loop via to_thread; the task is started here and awaited inside
-    # _run_load AFTER the watcher is scheduled, so the to_thread yield does
-    # not change the timing between watcher creation and the warmup probe.
+    # layout, context, and VLLM_ env vars. The usual times for it are read in
+    # ``_lmw_runner_meta`` and sent with the load.
     from app.runtime.supervisor import _resolve_engine_image  # noqa: PLC0415
     from app.runtime.variants import baked_engine_version  # noqa: PLC0415
 
@@ -2007,6 +1892,9 @@ async def start_engine(
     _baked_ver = None
     if _engine_image is None:
         _baked_ver = baked_engine_version(getattr(model, "backend", None))
+        if registry.pin_of(model):
+            # The pinned module version is the engine version.
+            _baked_ver = registry.for_model(model).version_string()
     _fingerprint = load_fingerprint(model, _engine_image, baked_engine_version=_baked_ver)
 
     async def on_exit(rc: int) -> None:
@@ -2045,421 +1933,33 @@ async def start_engine(
         # The supervisor returned the port before calling on_exit (verified finding #3); releasing
         # it again here could free a port a newer engine already holds.
 
-    async def _run_load():
-        # #278 — the generation this attempt started from, read before the spawn.
-        # If a newer load bumps the generation (or takes over the running handle)
-        # while this spawn is in flight, this attempt is superseded and must not
-        # write 'failed' over the newer load's row.
-        generation_at_start = sup.get_generation(model_id)
-        try:
-            await sup.load(model, port=port, on_exit=on_exit, overrides=load_overrides)
-        except Exception as e:
-            superseded = sup.get_generation(model_id) != generation_at_start or sup.is_running(
-                model_id
-            )
-            if superseded:
-                # A newer load owns model_id now (it bumped the generation or
-                # registered a running handle while we were spawning). Writing
-                # 'failed' here would clobber its row with this superseded
-                # attempt's stale result, so drop the write. The newer load owns
-                # the port; nothing to release.
-                logger.warning(
-                    "load of %s failed (%s) but a newer load already owns the model; "
-                    "not writing 'failed' over its row",
-                    model_id,
-                    e,
-                )
-            else:
-                async with open_db(settings.db_path) as db:
-                    await ModelRepo(db).update_status(model_id, "failed", last_error=str(e))
-                port_alloc.release(port)
-            return
-        # #275 root cause — this attempt's generation, read right after
-        # sup.load() returns (nothing else can bump it before the next line
-        # runs). Re-checked against get_generation() before every terminal
-        # status write below: a mismatch means a newer load has since started
-        # for model_id, and writing 'failed'/'loaded' here would clobber its
-        # row with this superseded attempt's stale result.
-        generation = sup.get_generation(model_id)
-        if on_spawn is not None:
-            on_spawn(generation)
-        # Record the variant this engine was launched as (0036), so the token
-        # page can name it. Bookkeeping: a failure here must not fail a load
-        # that succeeded; the proxy then records it on the first request.
-        get_variant = getattr(sup, "get_variant", None)
-        variant = get_variant(model_id) if get_variant is not None else None
-        if isinstance(variant, Variant):
-            try:
-                async with open_db(settings.db_path) as db:
-                    await ModelVariantRepo(db).ensure(variant)
-                mark_recorded(settings.db_path, variant.id)
-            except Exception:  # noqa: BLE001
-                logger.warning("could not record the variant of %s", model_id, exc_info=True)
-        # The driver owns where the engine actually listens — loopback for
-        # the in-container subprocess, the engine container's DNS name for
-        # the docker driver. ``get_host`` returns None only if the engine
-        # vanished between spawn and here; loopback is the safe fallback.
-        host = sup.get_host(model_id) or "127.0.0.1"
-
-        # --- Model load-progress watcher (2026-10-18) -----------------------
-        # Replaces the old wall-clock load deadline (load_timeout_s × 3) with
-        # a progress-aware stall policy: the watcher feeds engine log lines
-        # and vital signs into a LoadTracker every 5 s, the StallPolicy
-        # decides progressing/stalled/give_up, and on give-up the engine is
-        # killed and the GPUs released (today it leaves them held).
-        #
-        # ``stop`` is set by ``on_give_up`` so ``wait_for_health`` returns
-        # promptly instead of running out the policy's max_s deadline.
-        # ``stop`` is also set when the engine dies (``alive`` returning
-        # False already does that via wait_for_health's own loop).
-        stop_event = asyncio.Event()
-        policy = StallPolicy.from_settings(settings)
-        backend_name = getattr(model, "backend", None)
-        try:
-            backend = registry.get(backend_name)
-            health_path = backend.capabilities.health_path
-        except Exception:  # noqa: BLE001 — registry failure is non-fatal here
-            logger.debug("could not resolve backend health path for %s; /health", model_id)
-            health_path = "/health"
-
-        log_path = settings.logs_dir / f"{model_id}.log"
-        follower = LogFollower(log_path)
-
-        tracker = LoadTracker(
-            model_id=model_id,
-            generation=generation,
-            backend=_tracker_backend(model),
-            started_at=time.monotonic(),
-            started_wall=datetime.now(UTC),
-        )
-        # The docker driver (it exposes ``stats``) never attributes GPU
-        # memory; the local driver does once the engine's processes hold it.
-        tracker.gpu_mem_supported = getattr(sup.driver, "stats", None) is None
-
-        # ``still_current`` is the generation guard the watcher uses to stop
-        # when a newer load supersedes this one.  Reading it live (not a
-        # snapshot) is the point: the watcher must notice a supersession
-        # that lands while it is running.
-        def still_current() -> bool:
-            return sup.get_generation(model_id) == generation
-
-        async def _sample_vitals() -> VitalsSample:
-            return await sample_vitals(
-                pid=sup.get_pid(model_id),
-                handle=sup.get_handle(model_id),
-                driver=sup.driver,
-                compute_apps=default_compute_apps,
-            )
-
-        # The give-up handler.  HAZARD: ``sup.unload(force=True)`` cancels
-        # this load runner task (``self._load_runners``), and the watcher
-        # runs as part of this same runner.  Awaiting ``unload`` from
-        # inside the runner would cancel the very task executing it and
-        # abort the teardown at its next await.  The required order:
-        #   (1) re-check the generation (the watcher already did, but the
-        #       unload task below races us);
-        #   (2) write ``failed`` with the stall reason (only if still
-        #       current);
-        #   (3) set the stop event so ``wait_for_health`` returns;
-        #   (4) schedule ``unload`` as a SEPARATE task so the runner's own
-        #       cancellation cannot abort it — keep a reference so it is
-        #       not garbage-collected and log its exception;
-        #   (5) return.
-        # See ``test_give_up_unload_survives_runner_cancellation``.
-        _give_up_unload_tasks: set[asyncio.Task[None]] = set()
-
-        async def on_give_up(verdict: Verdict) -> None:
-            if sup.get_generation(model_id) != generation:
-                return
-            # Like the health-timeout path: surface WHY the engine stalled by
-            # reading the engine-log tail (recognised failure pattern, else a
-            # bounded raw slice) BEFORE the DB write, so one last_error read is
-            # self-diagnosing. _diagnose_or swallows diagnostics exceptions, so
-            # this never masks the give-up itself.
-            last_error = f"{verdict.reason} — gave up; engine stopped and GPUs released"
-            if verdict.fatal:
-                # MLX fail-fast: the engine logged its own fatal load line and
-                # will never serve. Diagnosis AND the bounded tail, so the
-                # operator sees the engine's words, not only our reading of them.
-                last_error += _fatal_load_suffix(
-                    settings, model_id, getattr(model, "backend", None)
-                )
-            else:
-                last_error += _engine_failure_suffix(
-                    settings, model_id, getattr(model, "backend", None)
-                )
-            async with open_db(settings.db_path) as db:
-                await ModelRepo(db).update_status(
-                    model_id,
-                    "failed",
-                    last_error=last_error,
-                )
-            stop_event.set()
-            # Schedule the unload as a SEPARATE task so the runner's own
-            # cancellation (which ``unload`` does to ``self._load_runners``)
-            # cannot abort the teardown.  Keep a strong reference so the GC
-            # does not drop it mid-flight, and log any exception.
-            unload_task = asyncio.create_task(sup.unload(model_id, force=True))
-            _give_up_unload_tasks.add(unload_task)
-
-            def _drop_when_done(t: asyncio.Task[None]) -> None:
-                _give_up_unload_tasks.discard(t)
-                if t.cancelled():
-                    return
-                exc = t.exception()
-                if exc is not None:
-                    logger.error(
-                        "give-up unload failed for %s: %s",
-                        model_id,
-                        exc,
-                        exc_info=exc,
-                    )
-
-            unload_task.add_done_callback(_drop_when_done)
-
-        # Run the watcher alongside the health wait.  The watcher is a
-        # background task; the health wait is what the runner awaits.  When
-        # the watcher returns (done, superseded, or gave up), the stop
-        # event is set (for give-up) or the tracker is done (for success),
-        # and the health wait returns.
-        watcher_task: asyncio.Task[None] | None = None
-        usual_task: asyncio.Task[None] | None = None
-        try:
-            if load_progress is not None:
-                load_progress.start(tracker)
-            registry_for_watcher = load_progress or LoadProgressRegistry()
-            watcher_task = asyncio.create_task(
-                watch_load(
-                    tracker=tracker,
-                    follower=follower,
-                    sample=_sample_vitals,
-                    policy=policy,
-                    still_current=still_current,
-                    on_give_up=on_give_up,
-                    registry=registry_for_watcher,
-                    interval_s=5.0,
-                )
-            )
-            # Usual times are filled in the background and never awaited on the
-            # load path: the read runs off the loop, and the load proceeds with
-            # usual=None until (and unless) it lands.
-            usual_task = asyncio.create_task(
-                _fill_usual(tracker, settings.db_path, model_id, _fingerprint, still_current)
-            )
-
-            ok = await wait_for_health(
-                port=port,
-                host=host,
-                timeout_s=policy.max_s,
-                alive=lambda: sup.is_running(model_id),
-                stop=stop_event,
-                path=health_path,
-            )
-            # The watcher is done one way or another — cancel it if it has not
-            # already returned (e.g. the health wait returned True before the
-            # watcher noticed the tracker was done).  Swallow the cancellation
-            # so it never surfaces as a task exception.
-
-            if sup.get_generation(model_id) != generation:
-                # #275 root cause — this load was force-unloaded out from under
-                # us (Supervisor.unload cancels this task, but a cancellation
-                # already in flight when wait_for_health returned can still land
-                # here first). A newer load may already own model_id; writing
-                # ANY terminal status below would clobber its row with this
-                # superseded attempt's stale result. Nothing to release: unload()
-                # already tore down the engine and the port for this generation.
-                return
-            if stop_event.is_set() and not ok:
-                # The give-up handler already wrote ``failed`` and scheduled the
-                # unload.  The health wait returned ``False`` because ``stop``
-                # was set — NOT because of a genuine health timeout.  Do NOT
-                # write again: that would clobber the stall reason with the
-                # health-timeout message.  The unload task is already tearing
-                # down the engine; nothing else to do here.
-                return
-            if not ok:
-                # #282 — ``alive=False`` is also how wait_for_health now reports
-                # a process that straight-up died (fails fast, does not wait out
-                # the deadline). That is on_exit's story to tell: it already has
-                # (or is about to, from the SAME exit event) write a diagnosed
-                # crash message and the prior_status the restart sweep keys on.
-                # Writing the generic timeout message here as well would race
-                # on_exit's write and can clobber a correct diagnosis with a
-                # useless one, or vice versa, for no benefit — nothing below is
-                # specific to a genuine timeout once the process is confirmed gone.
-                if not sup.is_running(model_id):
-                    return
-                # Subprocess is left running; operator must force-unload to
-                # release GPUs. This is intentional (spec §"Load-route changes")
-                # — auto-SIGTERM here was the original race trigger.
-                # If the engine log reveals WHY it never came up (KV overflow, OOM,
-                # trust_remote_code), surface that instead of the bare timeout.
-                generic = "health timeout; subprocess still holding GPUs — force-unload to release"
-                diagnosed = _diagnose_or(
-                    settings,
-                    model_id,
-                    generic,
-                    backend_name=getattr(model, "backend", None),
-                )
-                if diagnosed == generic:
-                    # #274 — no known failure pattern in the log: the engine may
-                    # be hung mid-load rather than crashed, and the bare generic
-                    # string told the operator nothing. Append a bounded slice of
-                    # the raw tail so the stall is self-diagnosing from
-                    # last_error alone. A pattern-matched diagnosis (and the
-                    # warmup-probe path) stays exactly as before.
-                    tail = _bounded_log_tail(_read_engine_log_tail(settings, model_id))
-                    last_error = (
-                        f"{generic}\n"
-                        f"--- engine log tail (no recognised failure pattern) ---\n"
-                        f"{tail}"
-                        if tail
-                        else generic
-                    )
-                else:
-                    last_error = (
-                        f"{diagnosed} (subprocess still holding GPUs — force-unload to release)"
-                    )
-                async with open_db(settings.db_path) as db:
-                    await ModelRepo(db).update_status(
-                        model_id,
-                        "failed",
-                        last_error=last_error,
-                    )
-                return
-            # --- warmup ---------------------------------------------------------
-            tracker.mark_warmup_started(time.monotonic())
-            await sup.mark_warming(model_id)
-            probe_result = await warmup_probe(
-                port=port,
-                host=host,
-                model_id=sup.get_engine_model_id(model_id) or model.served_model_name,
-                timeout_s=settings.warmup_probe_timeout_s,
-            )
-            if stop_event.is_set():
-                # The stall watcher gave up during warm-up: the give-up path already wrote
-                # ``failed`` and scheduled the unload. Do not overwrite that result.
-                return
-            if sup.get_generation(model_id) != generation:
-                # #275 — superseded while warming up; see the check above
-                # wait_for_health for why neither the failure nor the success
-                # write below may run for a generation that is no longer current.
-                return
-            if not probe_result.ok:
-                # The probe failed — but the engine log may explain it crashed
-                # mid-warmup (e.g. a deferred KV-cache allocation OOM). Prefer the
-                # log diagnosis; fall back to the probe detail.
-                generic = (
-                    f"{probe_result.detail}; subprocess still holding "
-                    f"GPUs — force-unload to release"
-                )
-                diagnosed = _diagnose_or(
-                    settings,
-                    model_id,
-                    generic,
-                    backend_name=getattr(model, "backend", None),
-                )
-                last_error = (
-                    generic
-                    if diagnosed == generic
-                    else f"{diagnosed} (subprocess still holding GPUs — force-unload to release)"
-                )
-                async with open_db(settings.db_path) as db:
-                    await ModelRepo(db).update_status(
-                        model_id,
-                        "failed",
-                        last_error=last_error,
-                    )
-                return
-            await sup.mark_ready(model_id)
-            done_at = time.monotonic()
-            tracker.mark_done(done_at)
-            # #29 — persist health_ok=True now that the warmup probe has
-            # actually served a request. Stats/status badges and any future
-            # telemetry need to distinguish 'process up but never proved
-            # serving' from 'process up and served at least one request'.
-            # Both the upsert (creates the row with pid/port/started_at) and
-            # the update_health (writes the health columns) MUST happen in
-            # this success branch; the legacy code wrote only the upsert and
-            # left health_ok stuck at its default 0.
-            now_iso = datetime.now(UTC).isoformat()
-            async with open_db(settings.db_path) as db:
-                await ModelRepo(db).update_status(model_id, "loaded")
-                await RuntimeRepo(db).upsert(
-                    model_id,
-                    pid=sup.get_pid(model_id),
-                    port=port,
-                    started_at=now_iso,
-                )
-                await RuntimeRepo(db).update_health(model_id, True, now_iso)
-            # Record load history so the next load of the same model + config
-            # can show "usual" bars and a ready-by time. The total is the
-            # wall-clock from load start to mark_done. Recording never fails
-            # the load: LoadHistoryRepo.record is defensive, and this whole
-            # block is wrapped in the try/except below.
-            try:
-                total_s = done_at - tracker.started_at
-                async with open_db(settings.db_path) as hist_db:
-                    await LoadHistoryRepo(hist_db).record(
-                        model_id,
-                        _fingerprint,
-                        total_s,
-                        tracker.step_durations(),
-                    )
-            except Exception:  # noqa: BLE001 — history must never fail a load
-                logger.warning("load-history record failed for %s", model_id, exc_info=True)
-            if on_loaded is not None:
-                try:
-                    await on_loaded(tracker)
-                except Exception:  # noqa: BLE001 — a history-record failure must not fail the load
-                    logger.warning("on_loaded hook failed for %s", model_id, exc_info=True)
-        finally:
-            if usual_task is not None and not usual_task.done():
-                usual_task.cancel()
-            if watcher_task is not None and not watcher_task.done():
-                watcher_task.cancel()
-            # Deterministic close of the follower's file handle so it is
-            # released immediately when the watcher task is cancelled, rather
-            # than waiting for GC.  Safe to call twice (the watcher may have
-            # already closed it on a clean exit).
-            follower.close()
-            if load_progress is not None:
-                load_progress.finish(model_id, generation)
-
-    if behind_lmw(sup):
-        # MR4b-2 — lmw runs the load after the spawn (health wait, watcher,
-        # give-up decision); the Python branch above is the rollback
-        # (VW_ENGINE_SPAWN=python).
-        await _start_engine_lmw(
-            settings,
-            sup,
-            port_alloc,
-            model,
-            port,
-            load_overrides,
-            on_spawn=on_spawn,
-            on_exit=on_exit,
-            fingerprint=_fingerprint,
-        )
-        return
-    await _run_load()
+    await _start_engine_lmw(
+        settings,
+        sup,
+        port_alloc,
+        model,
+        port,
+        load_overrides,
+        on_spawn=on_spawn,
+        on_exit=on_exit,
+        fingerprint=_fingerprint,
+    )
 
 
 # ---------------------------------------------------------------------------
-# start_engine behind lmw (MR4b-2)
+# The load runner (MR4b-2)
 # ---------------------------------------------------------------------------
 #
-# Behind lmw the load runner lives in lmw (lmw/src/engine/load/runner.rs): the
-# health wait, the log watcher, the vitals, the stall policy and the give-up
-# decision run there from the spawn on, and lmw keeps the progress the two
-# progress routes and the 503 estimate read. Python keeps everything before the
-# spawn, the warm-up probe and every database write: it long-polls lmw's
-# outcome and writes exactly what the Python branch of ``start_engine`` writes
-# for the same event, in the same order, with the same texts.
+# The load runner lives in lmw (lmw/src/engine/load/runner.rs): the health
+# wait, the log watcher, the vitals, the stall policy and the give-up decision
+# run there from the spawn on, and lmw keeps the progress the two progress
+# routes and the 503 estimate read. Python keeps everything before the spawn,
+# the warm-up probe and every database write: it long-polls lmw's outcome and
+# writes the same texts, in the same order, the removed Python runner wrote for
+# the same event.
 
 # ``last_error`` when lmw's runner ended without an outcome while the engine
-# still runs (no Python text covers it: the Python runner cannot die apart
-# from its own task).
+# still runs.
 _LMW_STOPPED_WATCHING = (
     "lmw stopped watching the load; engine still running — force-unload to release"
 )
@@ -2493,15 +1993,14 @@ async def _drain_lmw_background() -> None:
 
 
 async def _lmw_runner_meta(settings: Settings, model: ModelRow, fingerprint: str) -> dict[str, Any]:
-    """The load's ``meta.runner``: what the Python runner reads at the spawn,
-    read here and sent with the load (Settings stays the one reader)."""
+    """The load's ``meta.runner``: what lmw's runner needs from the warden's
+    side, read here and sent with the load (Settings stays the one reader)."""
     model_id = model.id
     try:
-        health_path = registry.get(getattr(model, "backend", None)).capabilities.health_path
+        health_path = registry.for_model(model).capabilities.health_path
     except Exception:  # noqa: BLE001 — registry failure is non-fatal here
         logger.debug("could not resolve backend health path for %s; /health", model_id)
         health_path = "/health"
-    policy = StallPolicy.from_settings(settings)
     # The usual times, read before the load with today's query (a nicety: a
     # failure loads with none, as a failed background read does today).
     try:
@@ -2514,7 +2013,11 @@ async def _lmw_runner_meta(settings: Settings, model: ModelRow, fingerprint: str
     return {
         "health_path": health_path,
         "backend": _tracker_backend(model),
-        "policy": {"warn_s": policy.warn_s, "give_up_s": policy.give_up_s, "max_s": policy.max_s},
+        "policy": {
+            "warn_s": settings.load_stall_warn_s,
+            "give_up_s": settings.load_stall_timeout_s,
+            "max_s": settings.load_max_s,
+        },
         "usual_total_s": usual_total,
         "usual_steps": {step.value: float(v) for step, v in usual_steps.items()},
         "log_path": str(settings.logs_dir / f"{model_id}.log"),
@@ -2527,12 +2030,13 @@ async def _lmw_give_up(
 ) -> None:
     """``on_give_up`` for a ``gave_up`` outcome: the generation re-check, the
     ``failed`` write with today's text, then the force-unload as a SEPARATE task
-    (it cancels this load's runner task; see the Python branch's HAZARD note)."""
+    (it cancels this load's runner task, so an awaited unload would cancel
+    this very handler before it returns)."""
     model_id = model.id
     if sup.get_generation(model_id) != generation:
         return
-    # Never raises, as today's watcher contained its on_give_up: a failure here
-    # must not escape the load runner (watchdog._restart would see it).
+    # Never raises: a failure here must not escape the load runner
+    # (watchdog._restart would see it).
     try:
         last_error = f"{outcome.reason} — gave up; engine stopped and GPUs released"
         if outcome.fatal:
@@ -2548,14 +2052,14 @@ async def _lmw_give_up(
                 last_error=last_error,
             )
         _lmw_detach(sup.unload(model_id, force=True), "give-up unload", model_id)
-    except Exception:  # noqa: BLE001 — contained like the watcher's on_give_up
+    except Exception:  # noqa: BLE001 — contained: must not escape the load runner
         logger.error("load-progress give-up handling failed for %s", model_id, exc_info=True)
 
 
 async def _start_engine_lmw(
     settings: Settings,
     sup: LmwSupervisor,
-    port_alloc: PortAllocator,
+    port_alloc: LmwPortAllocator,
     model: ModelRow,
     port: int,
     load_overrides: dict[str, Any] | None,
@@ -2564,13 +2068,14 @@ async def _start_engine_lmw(
     on_exit: Callable[[int], Awaitable[None]],
     fingerprint: str,
 ) -> None:
-    """``start_engine``'s ``_run_load`` behind lmw; see the section note.
-
-    ``on_loaded`` is not called here: lmw keeps the tracker (no caller passes
-    one). Load history is recorded from lmw's ``ready`` answer."""
+    """``start_engine``'s load runner; see the section note. Load history is
+    recorded from lmw's ``ready`` answer (lmw keeps the tracker)."""
     model_id = model.id
     runner = await _lmw_runner_meta(settings, model, fingerprint)
-    # #278 — as the Python branch.
+    # #278 — the generation this attempt started from, read before the spawn.
+    # If a newer load bumps the generation (or takes over the running handle)
+    # while this spawn is in flight, this attempt is superseded and must not
+    # write 'failed' over the newer load's row.
     generation_at_start = sup.get_generation(model_id)
     try:
         await sup.load(model, port=port, on_exit=on_exit, overrides=load_overrides, runner=runner)
@@ -2631,7 +2136,7 @@ async def _start_engine_lmw(
             await _lmw_give_up(settings, sup, model, generation, outcome)
             return
         if sup.get_generation(model_id) != generation:
-            return  # #275 — superseded; see the Python branch
+            return  # #275 — superseded: a newer load owns the row
         if outcome.kind == "health_timeout":
             if not sup.is_running(model_id):
                 return  # #282 — on_exit's story to tell
@@ -2719,7 +2224,9 @@ async def _start_engine_lmw(
                 )
             return
         times = await sup.mark_ready_times(model_id)
-        # #29 — as the Python branch.
+        # #29 — persist health_ok=True now that the warmup probe has actually
+        # served a request: 'process up but never proved serving' differs from
+        # 'process up and served at least one request'.
         now_iso = datetime.now(UTC).isoformat()
         async with open_db(settings.db_path) as db:
             await ModelRepo(db).update_status(model_id, "loaded")
@@ -2751,8 +2258,7 @@ async def _start_engine_lmw(
         except Exception:  # noqa: BLE001 — history must never fail a load
             logger.warning("load-history record failed for %s", model_id, exc_info=True)
     finally:
-        # Python's ``finally`` finishes its registry entry; behind lmw, the
-        # runner of this generation is stopped and its progress dropped (a no-op
+        # The runner of this generation is stopped in lmw and its progress dropped (a no-op
         # after ``ready``, a give-up or a removal). Detached, so a cancelled
         # runner (an unload, a shutdown) still sends it before the cancellation
         # propagates, and nothing here awaits it.
@@ -2778,9 +2284,14 @@ async def load_model(model_id: str, request: Request, _user: str = Depends(requi
             refuse_session_only(request, message=TRUST_REMOTE_CODE_LOAD_MESSAGE)
         if model.status not in ("pulled", "failed"):
             raise HTTPException(409, f"cannot load from status '{model.status}'")
-        # Before the GPU checks and the claim: an engine module that is not installed
-        # (or has only prereleases), or that this driver cannot run, cannot be loaded.
-        why = registry.load_refusal(model.backend, getattr(settings, "engine_driver", "local"))
+        # Before the GPU checks and the claim: an engine module that is not installed, a pinned
+        # module version that is not (or no pin while the module has only prereleases), or a
+        # module this driver cannot run, cannot be loaded.
+        why = registry.load_refusal(
+            model.backend,
+            getattr(settings, "engine_driver", "local"),
+            registry.pin_of(model),
+        )
         if why is not None:
             raise HTTPException(503 if why == registry.MODULES_UNAVAILABLE_REASON else 422, why)
         allowed = (await SetupRepo(db).get()).draft.get("allowed_gpu_indices", [])
@@ -2902,7 +2413,6 @@ async def load_model(model_id: str, request: Request, _user: str = Depends(requi
                 model,
                 port,
                 load_overrides,
-                load_progress=request.app.state.load_progress,
             ),
         )
     except BaseException:
@@ -2912,8 +2422,8 @@ async def load_model(model_id: str, request: Request, _user: str = Depends(requi
         sup.release_claim(model_id, "load")
         raise
     # #275 root cause — so a force-unload can cancel this task directly
-    # instead of leaving it to run out its own wait_for_health timeout
-    # against an engine the unload already tore down.
+    # instead of leaving it waiting on lmw's outcome for an engine the unload
+    # already tore down.
     sup.register_load_runner(model_id, load_task)
     # #278 slice 1 — from here the claim is owned by the runner's lifecycle:
     # it settles the moment the runner does, success, health-timeout failure

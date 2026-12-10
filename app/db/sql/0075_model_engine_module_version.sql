@@ -1,0 +1,12 @@
+-- 0075_model_engine_module_version.sql
+--
+-- models.engine_module_version  the engine module version this model is pinned to (SemVer, for
+--                               example "0.5.0" or "0.6.0-nightly.20261207"). NULL = unpinned:
+--                               the module's newest release. Only a model whose backend is an
+--                               installed template engine module may carry one, and the writer
+--                               refuses a version that is not installed. A prerelease (a nightly)
+--                               is only ever used through this pin.
+--
+-- Existing rows keep NULL and nothing changes for them.
+-- Rollback: ALTER TABLE models DROP COLUMN engine_module_version.
+ALTER TABLE models ADD COLUMN engine_module_version TEXT;
