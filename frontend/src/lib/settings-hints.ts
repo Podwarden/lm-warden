@@ -65,7 +65,7 @@ export const RUNTIME_HINTS: Record<string, FieldHint> = {
   sse_ticket_ttl_seconds: {
     label: 'Live-update tickets last',
     hint: 'How long a live-update connection may wait before it starts. Open streams are not cut off.',
-    restart: 'none',
+    restart: 'warden-restart',
     unit: 'seconds',
   },
   vllm_version: {
@@ -438,7 +438,7 @@ export const MODEL_HINTS: Record<string, FieldHint> = {
   },
   extra_env: {
     label: 'Extra env',
-    hint: 'Free-form env vars passed to the engine subprocess. The allowlist is PER-BACKEND and narrowing: vLLM accepts `VLLM_`, `TRITON_`, `NCCL_`, `PYTORCH_`, `TORCH_`, `OMP_`; llama.cpp accepts `GGML_` only, because every llama.cpp flag has an `LLAMA_ARG_*` env twin and allowing that prefix would let a model row re-bind the unauthenticated engine API. `GET /api/system/backends` reports the exact list per backend.',
+    hint: 'Free-form env vars passed to the engine subprocess. The allowlist is PER-BACKEND and narrowing: vLLM accepts `VLLM_`, `TRITON_`, `NCCL_`, `PYTORCH_`, `TORCH_`, `OMP_`; llama.cpp accepts `GGML_` only, because every llama.cpp flag has an `LLAMA_ARG_*` env twin and allowing that prefix would let a model row re-bind the unauthenticated engine API. Names that point the engine at a plugin, path, directory or config file (ending `_PLUGIN`, `_PATH`, `_DIR`, `_FILE`, `_HOME`, `_ROOT`, or containing `CONFIG`) and `VLLM_SERVER_DEV_MODE`, `VLLM_ALLOW_RUNTIME_LORA_UPDATING`, `VLLM_PLUGINS`, `VLLM_ALLOW_INSECURE_SERIALIZATION` are refused on every backend. `GET /api/system/backends` reports the exact list per backend.',
     short: 'KEY=value per line. Prefixes: vLLM `VLLM_ NCCL_ TORCH_ …`; llama.cpp `GGML_` only.',
     restart: 'model-reload',
   },

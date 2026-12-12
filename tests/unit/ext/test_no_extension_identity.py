@@ -60,6 +60,9 @@ EXPECTED_ADDED = {
     # Environment settings (Settings > Environment, connector tuning).
     ("GET", "/api/settings/env"),
     ("PATCH", "/api/settings/env"),
+    # The public compliance statement (#376).
+    ("GET", "/api/compliance/public"),
+    ("HEAD", "/api/compliance/public"),
 }
 
 NONDETERMINISTIC_HEADERS = {"date", "set-cookie", "x-request-id", "content-length"}

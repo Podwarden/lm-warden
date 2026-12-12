@@ -1,0 +1,14 @@
+data: {"id":"chatcmpl-fake-lens-tools","object":"chat.completion.chunk","created":1700000000,"model":"contract-v1","choices":[{"index":0,"delta":{"role":"assistant","content":""},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fake-lens-tools","object":"chat.completion.chunk","created":1700000000,"model":"contract-v1","choices":[{"index":0,"delta":{"content":"Now Bergen."},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fake-lens-tools","object":"chat.completion.chunk","created":1700000000,"model":"contract-v1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_fake_bergen","type":"function","function":{"name":"get_weather","arguments":""}}]},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fake-lens-tools","object":"chat.completion.chunk","created":1700000000,"model":"contract-v1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"city\": "}}]},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fake-lens-tools","object":"chat.completion.chunk","created":1700000000,"model":"contract-v1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"Bergen\"}"}}]},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fake-lens-tools","object":"chat.completion.chunk","created":1700000000,"model":"contract-v1","choices":[{"index":0,"delta":{"content":""},"logprobs":null,"finish_reason":"tool_calls","stop_reason":null}]}
+
+data: [DONE]
+

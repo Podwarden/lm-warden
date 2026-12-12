@@ -198,3 +198,12 @@ def test_detail_publishes_a_bare_bundled_engine_pin():
         body = fn(row)
         assert body["engine"] is None
         assert body["engine_vllm_version"] == "0.34.1rc1.dev248-g8c102bebd"
+
+
+def test_token_counting_is_runtime_state_passed_in_not_a_row_field():
+    """#369: ``token_counting`` is null unless the route passes the cache's status."""
+    assert model_detail(_row())["token_counting"] is None
+    status = {"mode": "estimate", "reason": "no tokenizer", "source": None}
+    row = _row()
+    assert model_detail(row, token_counting=status)["token_counting"] == status
+    assert model_summary(row, token_counting=status) == model_detail(row, token_counting=status)

@@ -65,9 +65,11 @@ from app.models.sharding import shard_glob_for
 from app.models.stack_classifier import classify
 from app.models.suggest import suggest_config
 from app.models.writer import apply_model_change, refuse_session_to_set
-from app.runtime.backends import registry
+from app.proxy.tokenizers import CountingStatus
+from app.runtime.backends import prompt_logging, registry
 from app.runtime.backends.paths import ModelFileNotFound, resolve_model_paths
 from app.runtime.backends.registry import DEFAULT_BACKEND
+from app.runtime.backends.vllm.env import extra_env_refusal
 from app.runtime.backends.vllm.images import UnsupportedChannelError, resolve_image
 from app.runtime.engine.run_marker import tail_since_last_run
 from app.runtime.kv_store import (
@@ -1035,6 +1037,14 @@ async def create_model(body: ModelCreate, request: Request, _user: str = Depends
     return {"id": model_id, "served_model_name": body.served_model_name, "status": "registered"}
 
 
+def _token_counting(request: Request, model_id: str) -> dict[str, str | None] | None:
+    """#369: the proxy's counting status for a model, or ``None`` when not measured yet."""
+    cache = getattr(request.app.state, "tokenizers", None)
+    status = cache.status(model_id) if cache is not None else None
+    # isinstance: a test double standing in for the cache has no status to report.
+    return status.as_dict() if isinstance(status, CountingStatus) else None
+
+
 @router.get("", response_model=ModelList)
 async def list_models(request: Request, _user: str = Depends(require_jwt)):
     settings = request.app.state.settings
@@ -1045,7 +1055,11 @@ async def list_models(request: Request, _user: str = Depends(require_jwt)):
     # `backend`, `mmproj_filename` and `n_gpu_layers` correctly while both
     # responses dropped all three -- surfacing to the operator as
     # "Engine: vllm" on a model that was running llama-server.
-    return {"models": [model_summary(r, settings.hf_cache_dir) for r in rows]}
+    return {
+        "models": [
+            model_summary(r, settings.hf_cache_dir, _token_counting(request, r.id)) for r in rows
+        ]
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -1260,7 +1274,7 @@ async def get_model(model_id: str, request: Request, _user: str = Depends(requir
         row = await ModelRepo(db).get(model_id)
     if not row:
         raise HTTPException(404, "not found")
-    return model_detail(row, settings.hf_cache_dir)
+    return model_detail(row, settings.hf_cache_dir, _token_counting(request, row.id))
 
 
 @router.post("/{model_id}/try-stack", status_code=201)
@@ -1539,6 +1553,8 @@ async def get_effective_argv(
             )
         )
     except registry.ModulePlanRefused as exc:  # lmw refused it: the row's settings
+        raise HTTPException(422, str(exc)) from None
+    except prompt_logging.PromptLoggingRefused as exc:  # memory-only: as the load refuses it
         raise HTTPException(422, str(exc)) from None
     except RuntimeError as exc:  # a module's plan: lmw unreachable
         raise HTTPException(503, str(exc)) from None
@@ -2294,6 +2310,18 @@ async def load_model(model_id: str, request: Request, _user: str = Depends(requi
         )
         if why is not None:
             raise HTTPException(503 if why == registry.MODULES_UNAVAILABLE_REASON else 422, why)
+        # A row stored before an extra_env key was refused keeps it until it is removed:
+        # refuse the load here, before the GPU checks and the claim, naming the key.
+        env_refused = extra_env_refusal(model.extra_env or {})
+        if env_refused is not None:
+            raise HTTPException(422, env_refused)
+        # Under memory-only, the same for a setting that makes the engine log prompt text,
+        # and for a custom vLLM image whose version (so whose quiet flag) is not known.
+        logging_refused = await prompt_logging.load_refusal_async(
+            model, getattr(settings, "engine_driver", "local")
+        )
+        if logging_refused is not None:
+            raise HTTPException(422, logging_refused)
         allowed = (await SetupRepo(db).get()).draft.get("allowed_gpu_indices", [])
         if not set(model.gpu_indices).issubset(set(allowed)):
             raise HTTPException(
@@ -2491,12 +2519,13 @@ async def unload_model(
     prior_status = model.status
     async with open_db(settings.db_path) as db:
         await ModelRepo(db).update_status(model_id, "unloading")
-    # S7 (#124) — flush the proxy's per-repo tokenizer cache so a long-lived
-    # warden that loads-and-unloads a rotating set of models doesn't
-    # accumulate one cached tokenizer per ever-seen repo (code-review
-    # finding #5). ``evict`` is a no-op if the repo was never tokenized.
+    # S7 (#124) — flush the proxy's tokenizer cache so a long-lived warden
+    # that loads-and-unloads a rotating set of models doesn't accumulate one
+    # cached tokenizer per ever-seen repo (code-review finding #5). #369: the
+    # evict also forgets the model's counting mode and remembered failures, so
+    # a reload with a fixed --tokenizer / tokenizer_repo counts from it at once.
+    # ``evict`` is a no-op for a model that was never counted.
     tok_cache = getattr(request.app.state, "tokenizers", None)
-    hf_repo = model.hf_repo
 
     async def runner() -> None:
         try:
@@ -2519,8 +2548,8 @@ async def unload_model(
         async with open_db(settings.db_path) as db:
             await RuntimeRepo(db).clear(model_id)
             await ModelRepo(db).update_status(model_id, "pulled")
-        if tok_cache is not None and hf_repo:
-            await tok_cache.evict(hf_repo)
+        if tok_cache is not None:
+            await tok_cache.evict(model_id)
         # #279: drop this model's pooled upstream clients (the engine is gone).
         # Wired here, not in the supervisor, to keep the supervisor free of
         # proxy imports; engine crashes are covered by the generation change.

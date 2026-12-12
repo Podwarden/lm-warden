@@ -1,0 +1,22 @@
+{
+ "key": {},
+ "lens": false,
+ "server": "main",
+ "steps": [
+  {
+   "body": {
+    "messages": [
+     {
+      "content": "case chat_reset_before_head: reset twice",
+      "role": "user"
+     }
+    ],
+    "model": "contract-v1"
+   },
+   "headers": {},
+   "method": "POST",
+   "path": "/v1/chat/completions",
+   "stream_read": "all"
+  }
+ ]
+}

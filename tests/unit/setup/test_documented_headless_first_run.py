@@ -17,8 +17,9 @@ The claims under test:
   1. Six calls, in this order, with these bodies.
   2. /api/setup/* needs NO CSRF token (a cookie-less request skips the CSRF
      check, and /api/setup is token-exempt), which is what makes an
-     unattended first run possible at all -- but every POST needs the
-     install's one-time setup code in `X-Setup-Code`, and is refused without.
+     unattended first run possible at all -- but every call but GET /state
+     needs the install's one-time setup code in `X-Setup-Code`, and is
+     refused without.
   3. GET /api/setup/state reports the current step, so a partly-finished
      wizard can be resumed rather than restarted.
   4. Posting out of order returns 400 "not at <x> step (current: <y>)".
@@ -48,7 +49,7 @@ def two_gpus(monkeypatch):
             GpuInfo(1, "Quadro RTX 5000", 15360, 0, 0),
         ]
 
-    monkeypatch.setattr(gpu_mod, "query_gpus", fake_query)
+    monkeypatch.setattr(gpu_mod, "detect_gpus", fake_query)
 
 
 def test_documented_setup_sequence_completes_without_csrf(tmp_data_dir, client, two_gpus):
@@ -78,8 +79,10 @@ def test_documented_setup_sequence_completes_without_csrf(tmp_data_dir, client, 
     assert r.status_code == 200, r.text
     assert r.json() == {"step": "gpus"}
 
-    # 3. GET /api/setup/gpus -- the indices the next call chooses from.
-    r = client.get("/api/setup/gpus")
+    # 3. GET /api/setup/gpus -- the indices the next call chooses from. It
+    # needs the code too: before setup, anyone on the network can reach it.
+    assert client.get("/api/setup/gpus").status_code == 403
+    r = client.get("/api/setup/gpus", headers=S)
     assert r.status_code == 200, r.text
     assert [g["index"] for g in r.json()] == [0, 1]
     assert r.json()[0]["name"] == "NVIDIA RTX A4000"
@@ -151,11 +154,18 @@ def test_documented_password_rules(tmp_data_dir, client, two_gpus, password, det
 
 def test_gpus_endpoint_is_hidden_once_setup_is_done(tmp_data_dir, client, two_gpus):
     """Documented so a reader who re-runs the script understands the 404."""
-    from tests.conftest import seed_admin_user
-
     client.get("/healthz")
-    seed_admin_user(tmp_data_dir / "vllm-warden.db")
+    S = setup_code_header(client)
+    client.post("/api/setup/welcome", headers=S)
+    client.post("/api/setup/gpus", json={"allowed_gpu_indices": [0]}, headers=S)
+    client.post("/api/setup/hf_token", json={"hf_token": None}, headers=S)
+    r = client.post(
+        "/api/setup/admin", json={"username": "admin", "password": "s3cret-passphrase"}, headers=S
+    )
+    assert r.json() == {"step": "done"}
+    # The code died with the wizard: the 404 answers with it or without it.
     assert client.get("/api/setup/gpus").status_code == 404
+    assert client.get("/api/setup/gpus", headers=S).status_code == 404
 
 
 def test_documented_csrf_key_is_csrf_not_csrf_token(tmp_data_dir, client):

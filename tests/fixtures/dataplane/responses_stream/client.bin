@@ -1,0 +1,51 @@
+event: response.created
+data: {"type": "response.created", "sequence_number": 0, "response": {"id": "resp_<id:1>", "object": "response", "created_at": "<time>", "status": "in_progress", "model": "contract-v1", "output": [], "usage": null, "incomplete_details": null, "error": null, "parallel_tool_calls": true, "tool_choice": "auto", "store": false, "instructions": null, "metadata": {}}}
+
+event: response.in_progress
+data: {"type": "response.in_progress", "sequence_number": 1, "response": {"id": "resp_<id:1>", "object": "response", "created_at": "<time>", "status": "in_progress", "model": "contract-v1", "output": [], "usage": null, "incomplete_details": null, "error": null, "parallel_tool_calls": true, "tool_choice": "auto", "store": false, "instructions": null, "metadata": {}}}
+
+event: response.output_item.added
+data: {"type": "response.output_item.added", "sequence_number": 2, "output_index": 0, "item": {"id": "rs_<id:2>", "type": "reasoning", "summary": [], "encrypted_content": null}}
+
+event: response.reasoning_summary_part.added
+data: {"type": "response.reasoning_summary_part.added", "sequence_number": 3, "item_id": "rs_<id:2>", "output_index": 0, "summary_index": 0, "part": {"type": "summary_text", "text": ""}}
+
+event: response.reasoning_summary_text.delta
+data: {"type": "response.reasoning_summary_text.delta", "sequence_number": 4, "item_id": "rs_<id:2>", "output_index": 0, "summary_index": 0, "delta": "A greeting"}
+
+event: response.reasoning_summary_text.delta
+data: {"type": "response.reasoning_summary_text.delta", "sequence_number": 5, "item_id": "rs_<id:2>", "output_index": 0, "summary_index": 0, "delta": " is wanted."}
+
+event: response.reasoning_summary_text.done
+data: {"type": "response.reasoning_summary_text.done", "sequence_number": 6, "item_id": "rs_<id:2>", "output_index": 0, "summary_index": 0, "text": "A greeting is wanted."}
+
+event: response.reasoning_summary_part.done
+data: {"type": "response.reasoning_summary_part.done", "sequence_number": 7, "item_id": "rs_<id:2>", "output_index": 0, "summary_index": 0, "part": {"type": "summary_text", "text": "A greeting is wanted."}}
+
+event: response.output_item.done
+data: {"type": "response.output_item.done", "sequence_number": 8, "output_index": 0, "item": {"id": "rs_<id:2>", "type": "reasoning", "summary": [{"type": "summary_text", "text": "A greeting is wanted."}], "encrypted_content": null}}
+
+event: response.output_item.added
+data: {"type": "response.output_item.added", "sequence_number": 9, "output_index": 1, "item": {"id": "msg_<id:3>", "type": "message", "role": "assistant", "status": "in_progress", "content": []}}
+
+event: response.content_part.added
+data: {"type": "response.content_part.added", "sequence_number": 10, "item_id": "msg_<id:3>", "output_index": 1, "content_index": 0, "part": {"type": "output_text", "text": "", "annotations": []}}
+
+event: response.output_text.delta
+data: {"type": "response.output_text.delta", "sequence_number": 11, "item_id": "msg_<id:3>", "output_index": 1, "content_index": 0, "delta": "Hello", "logprobs": []}
+
+event: response.output_text.delta
+data: {"type": "response.output_text.delta", "sequence_number": 12, "item_id": "msg_<id:3>", "output_index": 1, "content_index": 0, "delta": " there.", "logprobs": []}
+
+event: response.output_text.done
+data: {"type": "response.output_text.done", "sequence_number": 13, "item_id": "msg_<id:3>", "output_index": 1, "content_index": 0, "text": "Hello there.", "logprobs": []}
+
+event: response.content_part.done
+data: {"type": "response.content_part.done", "sequence_number": 14, "item_id": "msg_<id:3>", "output_index": 1, "content_index": 0, "part": {"type": "output_text", "text": "Hello there.", "annotations": []}}
+
+event: response.output_item.done
+data: {"type": "response.output_item.done", "sequence_number": 15, "output_index": 1, "item": {"id": "msg_<id:3>", "type": "message", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": "Hello there.", "annotations": []}]}}
+
+event: response.completed
+data: {"type": "response.completed", "sequence_number": 16, "response": {"id": "resp_<id:1>", "object": "response", "created_at": "<time>", "status": "completed", "model": "contract-v1", "output": [{"id": "rs_<id:2>", "type": "reasoning", "summary": [{"type": "summary_text", "text": "A greeting is wanted."}], "encrypted_content": null}, {"id": "msg_<id:3>", "type": "message", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": "Hello there.", "annotations": []}]}], "usage": {"input_tokens": 10, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 8, "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": 18}, "incomplete_details": null, "error": null, "parallel_tool_calls": true, "tool_choice": "auto", "store": false, "instructions": null, "metadata": {}}}
+

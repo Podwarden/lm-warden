@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import useSWR from 'swr';
 import { Button } from '@/components/ui/button';
-import { setupPost } from '../setup-code';
+import { setupGet, setupPost } from '../setup-code';
 
 interface GpuInfo {
   index: number;
@@ -13,15 +13,23 @@ interface GpuInfo {
   utilization_pct: number;
 }
 
+// A failed load carries the server's reason: a 503 means GPU detection did not
+// answer yet, which is not "no GPUs" (#371). The list needs the setup code
+// (setupGet sends it; a refusal for it brings back the code form).
 const fetcher = (url: string) =>
-  fetch(url, { credentials: 'include' }).then((r) => {
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  setupGet(url).then(async (r) => {
+    if (!r.ok) {
+      const body = await r.json().catch(() => ({}));
+      throw new Error(typeof body?.detail === 'string' ? body.detail : `HTTP ${r.status}`);
+    }
     return r.json() as Promise<GpuInfo[]>;
   });
 
 export default function GpusPage() {
   const router = useRouter();
-  const { data, error: loadError, isLoading } = useSWR<GpuInfo[]>('/api/setup/gpus', fetcher);
+  const { data, error: loadError, isLoading, mutate } = useSWR<GpuInfo[]>('/api/setup/gpus', fetcher, {
+    shouldRetryOnError: false,
+  });
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -58,10 +66,30 @@ export default function GpusPage() {
   }
 
   if (isLoading) return <p className="text-sm text-slate-400">Detecting GPUs…</p>;
-  if (loadError) return <p className="text-red-500 text-sm">Failed to load GPU list.</p>;
+  if (loadError)
+    return (
+      <section className="space-y-4">
+        <h1 className="text-2xl font-semibold">Select GPUs</h1>
+        <p className="text-red-500 text-sm">Failed to load GPU list.</p>
+        <p className="text-sm text-slate-400">{loadError.message}</p>
+        <Button onClick={() => void mutate()}>Try again</Button>
+      </section>
+    );
   const gpus = data ?? [];
+  // A host with no GPU can still finish setup (#371): cloud routers and
+  // connectors need none. Continue posts the empty list, which the server
+  // accepts only when it detects no GPU either.
   if (gpus.length === 0)
-    return <p className="text-red-500 text-sm">No GPUs detected by nvidia-smi.</p>;
+    return (
+      <section className="space-y-4">
+        <h1 className="text-2xl font-semibold">Select GPUs</h1>
+        <p className="text-sm text-slate-400">
+          No GPUs found. You can still use LM Warden with cloud routers and connectors; local engines need a GPU.
+        </p>
+        {error && <p className="text-red-500 text-sm">{error}</p>}
+        <Button onClick={submit} disabled={busy}>Continue</Button>
+      </section>
+    );
 
   return (
     <section className="space-y-4">

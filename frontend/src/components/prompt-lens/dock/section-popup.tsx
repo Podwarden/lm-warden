@@ -42,7 +42,7 @@ import { mapParts } from "@/lib/prompt-lens/kvsig";
 import { prettyJson, type PrettyJson } from "@/lib/prompt-lens/pretty-json";
 import { copyText, findHits, findHitsFrom, MAX_HITS, resultHead, splitBlocks } from "@/lib/prompt-lens/search";
 import type { RequestView, Section, ToolCallView } from "@/lib/prompt-lens/store";
-import { fetchSection, fetchStatus, type FetchKind, type LensScope } from "@/lib/prompt-lens/stream";
+import { fetchDetail, fetchSection, fetchStatus, type FetchKind, type LensScope } from "@/lib/prompt-lens/stream";
 import { LiveNumber } from "@/components/ui/live-number";
 import { cn } from "@/lib/utils";
 import { LIVE_CHARS_CH, LIVE_TOK_CH, SECTION_BIG_TOK } from "./section-box";
@@ -127,7 +127,7 @@ interface Whole {
   older: Record<string, unknown> | null;
 }
 
-type Load = { state: "loading" } | { state: "ok" } | { state: "error"; status: number };
+type Load = { state: "loading" } | { state: "ok" } | { state: "error"; status: number; detail: string | null };
 
 function toCalls(raw: SectionResponse["calls"]): ServerCall[] | null {
   if (!Array.isArray(raw)) return null;
@@ -499,8 +499,14 @@ function SearchText({
 // ---------------------------------------------------------------------------
 // Messages
 
-function errorText(status: number, hasCopy: boolean): string {
+/** A 403 is final: the server will not show this text to this viewer (an
+ *  edition that keeps Prompt Lens text for the key's holder only). */
+const REFUSED = 403;
+
+function errorText(status: number, hasCopy: boolean, detail: string | null = null): string {
   switch (status) {
+    case REFUSED:
+      return detail ? `${detail}.` : "This section is not shown to you on this server.";
     case 404:
       return `This request left server memory.${hasCopy ? " Showing what this page still holds." : " The section is not available."}`;
     case 429:
@@ -547,7 +553,7 @@ export function SectionPopup({ scope, kind, request, onClose, phone = false }: S
         setLoad({ state: "ok" });
       },
       (e) => {
-        if (alive) setLoad({ state: "error", status: fetchStatus(e) });
+        if (alive) setLoad({ state: "error", status: fetchStatus(e), detail: fetchDetail(e) });
       },
     ).finally(() => {
       if (alive) inFlight.current = false;
@@ -630,8 +636,9 @@ export function SectionPopup({ scope, kind, request, onClose, phone = false }: S
             return next;
           });
         },
-        () => {
-          if (alive) retry();
+        (e) => {
+          // A refusal is final: no backoff resume.
+          if (alive && fetchStatus(e) !== REFUSED) retry();
         },
       )
       .finally(() => {
@@ -964,10 +971,10 @@ export function SectionPopup({ scope, kind, request, onClose, phone = false }: S
   let status: React.ReactNode = null;
   if (load.state === "loading" && !whole) status = "Loading the whole section from server memory…";
   else if (load.state === "error") {
-    const retry = load.status !== 404 && load.status !== 409 && load.status !== 401;
+    const retry = load.status !== 404 && load.status !== 409 && load.status !== 401 && load.status !== REFUSED;
     status = (
       <>
-        {errorText(load.status, hasCopy)}
+        {errorText(load.status, hasCopy, load.detail)}
         {retry && (
           <button type="button" className={cn(btn, "ml-2")} onClick={() => setAttempt((a) => a + 1)}>
             Retry

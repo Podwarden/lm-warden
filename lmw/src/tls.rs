@@ -1,4 +1,4 @@
-//! The shared TLS client: rustls with the ring provider, system roots plus webpki-roots.
+//! The shared TLS client: rustls with the aws-lc-rs provider, system roots plus webpki-roots.
 //!
 //! Used by the load health GET when the proxy is `https://` (`engine/health.rs`), by the Docker
 //! engine client over a TCP+TLS `DOCKER_HOST` and by its `https://` proxy leg.
@@ -14,7 +14,7 @@
 //!   the stand-in for certifi and is always added.
 //!
 //! The provider is passed explicitly (`builder_with_provider`), never the process default,
-//! so another crate enabling aws-lc cannot change it or panic the builder. The root store is
+//! so another crate enabling a different provider cannot change it or panic the builder. The root store is
 //! built once per process (loading a macOS keychain per GET could eat the health check's 2 s
 //! bound); a CA added to the system store while lmw runs needs a restart. On macOS the
 //! keychain roots are trusted in addition to webpki-roots, which the app's Python (certifi
@@ -38,12 +38,10 @@ use std::sync::Mutex;
 #[cfg(feature = "test-support")]
 static TEST_ROOTS: Mutex<Vec<CertificateDer<'static>>> = Mutex::new(Vec::new());
 
-/// The ring crypto provider, as a fresh `Arc` over rustls's own constructor.
-// rustls 0.23.48 deprecates `ring::default_provider` only because ring has no post-quantum
-// key exchange; that is the provider decided on (no aws-lc), so the lint is allowed here.
-#[allow(deprecated)]
+/// The aws-lc-rs crypto provider, as a fresh `Arc` over rustls's own constructor. It offers
+/// the post-quantum hybrid key exchange X25519MLKEM768 alongside the classical groups.
 pub fn provider() -> Arc<CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
 }
 
 /// The system roots (load errors ignored, as OpenSSL ignores a missing default path;
@@ -71,14 +69,14 @@ pub fn default_roots() -> RootCertStore {
 fn build_client_config() -> Arc<ClientConfig> {
     let mut config = ClientConfig::builder_with_provider(provider())
         .with_safe_default_protocol_versions()
-        .expect("ring supports the safe default protocol versions")
+        .expect("aws-lc-rs supports the safe default protocol versions")
         .with_root_certificates(default_roots())
         .with_no_client_auth();
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
     Arc::new(config)
 }
 
-/// The default client configuration: ring, TLS 1.2 and 1.3, `default_roots()`, no client
+/// The default client configuration: aws-lc-rs, TLS 1.2 and 1.3, `default_roots()`, no client
 /// certificate, ALPN `http/1.1`. Cached; rebuilt per call while `trust_for_tests` roots exist.
 pub fn default_client_config() -> Arc<ClientConfig> {
     #[cfg(feature = "test-support")]

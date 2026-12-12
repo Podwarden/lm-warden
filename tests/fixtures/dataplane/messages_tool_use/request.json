@@ -1,0 +1,74 @@
+{
+ "key": {},
+ "lens": false,
+ "server": "main",
+ "steps": [
+  {
+   "body": {
+    "max_tokens": 128,
+    "messages": [
+     {
+      "content": "case messages_tool_use: weather in Oslo, Bergen and Tromso",
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "text": "Checking Oslo.",
+        "type": "text"
+       },
+       {
+        "id": "toolu_client_oslo",
+        "input": {
+         "city": "Oslo"
+        },
+        "name": "get_weather",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "content": "sunny",
+        "tool_use_id": "toolu_client_oslo",
+        "type": "tool_result"
+       },
+       {
+        "text": "Now the other two.",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "contract-v1",
+    "tool_choice": {
+     "type": "any"
+    },
+    "tools": [
+     {
+      "description": "The weather in a city.",
+      "input_schema": {
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      },
+      "name": "get_weather"
+     }
+    ]
+   },
+   "headers": {},
+   "method": "POST",
+   "path": "/v1/messages",
+   "stream_read": "all"
+  }
+ ]
+}

@@ -16,6 +16,7 @@ billing is worse than loudly approximate billing.
 from __future__ import annotations
 
 import logging
+from types import SimpleNamespace
 
 import pytest
 
@@ -31,35 +32,40 @@ class _Boom:
 
 def _break_tokenizer(monkeypatch):
     monkeypatch.setattr(
-        "app.proxy.tokenizers.AutoTokenizer",
+        "transformers.AutoTokenizer",
         type("T", (), {"from_pretrained": staticmethod(_Boom)}),
     )
+
+
+def _row(hf_repo: str, tokenizer_repo: str | None = None, mid: str = "m1") -> SimpleNamespace:
+    return SimpleNamespace(id=mid, hf_repo=hf_repo, tokenizer_repo=tokenizer_repo)
 
 
 async def test_falls_back_to_an_estimate_when_the_tokenizer_will_not_load(monkeypatch):
     _break_tokenizer(monkeypatch)
     cache = TokenizerCache()
-    n = await cache.count("org/gguf-only", "hello world")
+    n = await cache.count(_row("org/gguf-only"), "hello world")
     assert n > 0
 
 
 async def test_the_estimate_is_proportional_to_length(monkeypatch):
     _break_tokenizer(monkeypatch)
     cache = TokenizerCache()
-    short = await cache.count("org/gguf-only", "x" * 40)
-    long = await cache.count("org/gguf-only", "x" * 400)
+    short = await cache.count(_row("org/gguf-only"), "x" * 40)
+    long = await cache.count(_row("org/gguf-only"), "x" * 400)
     assert long > short
 
 
-async def test_the_fallback_is_logged_once_per_repo(monkeypatch, caplog):
+async def test_the_fallback_is_logged_once_per_model(monkeypatch, caplog):
     """Once, not per request: a hot path that logs every call turns a
     degradation into a second incident."""
     _break_tokenizer(monkeypatch)
     cache = TokenizerCache()
     with caplog.at_level(logging.WARNING):
         for _ in range(5):
-            await cache.count("org/gguf-only", "hi")
+            await cache.count(_row("org/gguf-only"), "hi")
     assert sum("estimat" in r.message.lower() for r in caplog.records) == 1
+    assert cache.status("m1").mode == "estimate"
 
 
 async def test_the_estimating_set_names_the_model_repo_not_the_tried_repo(monkeypatch):
@@ -68,11 +74,11 @@ async def test_the_estimating_set_names_the_model_repo_not_the_tried_repo(monkey
     they may not have set."""
     _break_tokenizer(monkeypatch)
     cache = TokenizerCache()
-    await cache.count("org/gguf-only", "hi", fallback_repo="org/also-broken")
+    await cache.count(_row("org/gguf-only", tokenizer_repo="org/also-broken"), "hi")
     assert cache.estimating() == frozenset({"org/gguf-only"})
 
 
-async def test_fallback_repo_is_preferred_over_the_gguf_repo(monkeypatch):
+async def test_tokenizer_repo_is_preferred_over_the_gguf_repo(monkeypatch):
     """tokenizer_repo is the CORRECT answer, not a fallback-of-a-fallback: when
     it is set we must never even try the GGUF-only repo, because that attempt is
     a guaranteed miss and, on a cold cache, a network round trip."""
@@ -86,16 +92,16 @@ async def test_fallback_repo_is_preferred_over_the_gguf_repo(monkeypatch):
                 raise OSError("no tokenizer here")
             return type("t", (), {"encode": staticmethod(lambda s: [0] * len(s.split()))})()
 
-    monkeypatch.setattr("app.proxy.tokenizers.AutoTokenizer", _Tok)
+    monkeypatch.setattr("transformers.AutoTokenizer", _Tok)
     cache = TokenizerCache()
-    n = await cache.count("org/gguf-only", "a b c", fallback_repo="org/safetensors")
+    n = await cache.count(_row("org/gguf-only", tokenizer_repo="org/safetensors"), "a b c")
     assert seen == ["org/safetensors"]
     assert n == 3
 
 
 async def test_empty_text_is_still_zero_without_loading_anything(monkeypatch):
     _break_tokenizer(monkeypatch)
-    assert await TokenizerCache().count("org/x", "") == 0
+    assert await TokenizerCache().count(_row("org/x"), "") == 0
 
 
 async def test_evict_clears_the_fallback_marker(monkeypatch):
@@ -103,9 +109,10 @@ async def test_evict_clears_the_fallback_marker(monkeypatch):
     estimating until the process restarts."""
     _break_tokenizer(monkeypatch)
     cache = TokenizerCache()
-    await cache.count("org/gguf-only", "hi")
-    await cache.evict("org/gguf-only")
+    await cache.count(_row("org/gguf-only"), "hi")
+    await cache.evict("m1")
     assert "org/gguf-only" not in cache.estimating()
+    assert cache.status("m1") is None
 
 
 async def test_a_working_tokenizer_never_enters_the_estimating_set(monkeypatch):
@@ -114,7 +121,7 @@ async def test_a_working_tokenizer_never_enters_the_estimating_set(monkeypatch):
         def from_pretrained(repo, **k):
             return type("t", (), {"encode": staticmethod(lambda s: [0] * len(s.split()))})()
 
-    monkeypatch.setattr("app.proxy.tokenizers.AutoTokenizer", _Tok)
+    monkeypatch.setattr("transformers.AutoTokenizer", _Tok)
     cache = TokenizerCache()
-    assert await cache.count("org/fine", "a b") == 2
+    assert await cache.count(_row("org/fine"), "a b") == 2
     assert cache.estimating() == frozenset()

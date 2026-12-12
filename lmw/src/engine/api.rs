@@ -22,7 +22,9 @@
 //! route cannot strand a child.
 //!
 //! Errors: an unknown run is `404 {"detail":"unknown engine run"}`; a body or query that
-//! does not parse, an unknown `driver` or an empty `argv`, `422 {"detail": "<what>"}`; a
+//! does not parse, an unknown `driver` or an empty `argv`, `422 {"detail": "<what>"}`; under a
+//! memory-only Lens policy, an argv or env that would make the engine log prompt text, the same
+//! `422` with the refusal (`engine::prompt_logging`); a
 //! spawn whose exec (or log) fails `409 {"detail":"spawn failed","errno","strerror","filename"}`,
 //! the fields of the `OSError` Python raises from it (`filename`: `argv[0]` for the exec,
 //! else the log path that failed: the directory when it could not be made, else the log
@@ -202,6 +204,7 @@ pub(crate) fn spawn_error(e: SpawnError) -> Response {
         SpawnError::Docker(e) => spawn_failed_text(e.to_string()),
         // No one reads it: the caller is gone.
         SpawnError::Abandoned => detail(StatusCode::SERVICE_UNAVAILABLE, "the caller went away"),
+        SpawnError::PromptLogging(text) => unprocessable(text),
     }
 }
 
@@ -330,5 +333,41 @@ async fn terminate_route(engines: &EngineTable, run_id: &str, body: &[u8]) -> Re
         None => unknown_run(),
         Some(Ok(rc)) => json_response(StatusCode::OK, &json!({"returncode": rc})),
         Some(Err(_)) => detail(StatusCode::INTERNAL_SERVER_ERROR, "engine did not exit"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn spawn_route_answers_422() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("ran");
+        let body = serde_json::json!({
+            "model_id": "m",
+            "argv": ["sh", "-c", format!("touch '{}'", marker.display()), "--enable-log-req"],
+            "env": {},
+            "log_dir": dir.path(),
+            "log_max_bytes": 0,
+        })
+        .to_string();
+        let table = EngineTable::with_prompt_logging_refused();
+        let resp = spawn_route(&table, body.as_bytes()).await;
+        assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({"detail": crate::engine::prompt_logging::refusal(
+                &["--enable-log-req".to_string()],
+                &[],
+            )
+            .unwrap()})
+        );
+        assert!(!marker.exists());
+        assert_eq!(table.running(), 0);
     }
 }

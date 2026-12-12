@@ -318,6 +318,9 @@ async def get_backends(request: Request, _user: str = Depends(require_jwt)) -> d
                 # prerelease: a model on it must then pin one.
                 "module_versions": registry.module_versions(name),
                 "has_release": registry.is_builtin(name) or registry.module_for(name) is not None,
+                # lmw's trust verdict for the module an unpinned model would use:
+                # {state: bundled|signed|unsigned, key_id, key_name}; null for a built-in.
+                "module_trust": registry.module_trust(name),
             }
         )
 
@@ -326,8 +329,10 @@ async def get_backends(request: Request, _user: str = Depends(require_jwt)) -> d
         "driver": "docker" if supports_image else "subprocess",
         "engine_version": _VLLM_VERSION,
         "backends": backends,
-        # Engine manifests lmw refused to load: {dir, id, code, reason} each.
+        # Engine manifests lmw refused to load: {dir, id, version, code, reason} each.
         "invalid_modules": registry.invalid_modules(),
         # VW_MODULES_ALLOW_UNSIGNED as lmw reported it: unsigned modules are loaded.
         "modules_allow_unsigned": registry.modules_allow_unsigned(),
+        # The serial of the revocation list lmw applies; null when lmw was not read.
+        "modules_revocation_serial": registry.modules_revocation_serial(),
     }

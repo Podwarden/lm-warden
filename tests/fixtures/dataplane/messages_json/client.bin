@@ -1,0 +1,1 @@
+{"id":"msg_<id:1>","type":"message","role":"assistant","model":"contract-v1","content":[{"type":"text","text":"Hi there."}],"stop_reason":"stop_sequence","stop_sequence":"END","usage":{"input_tokens":8,"output_tokens":3,"cache_creation_input_tokens":0,"cache_read_input_tokens":4}}

@@ -106,9 +106,7 @@ def _seed_loaded(db_path):
 
 def _make_fake_tokenizer(token_count_for):
     cache = MagicMock()
-    cache.count = AsyncMock(
-        side_effect=lambda repo, text, *, fallback_repo=None: token_count_for(text)
-    )
+    cache.count = AsyncMock(side_effect=lambda model, text, *, live=False: token_count_for(text))
     return cache
 
 

@@ -552,8 +552,15 @@ export async function authFetch(input: RequestInfo | URL, init: RequestInit = {}
 export async function authFetchJSON<T = unknown>(input: RequestInfo | URL): Promise<T> {
   const r = await authFetch(input);
   if (!r.ok) {
-    const err = new Error(`HTTP ${r.status}`) as Error & { status?: number };
+    const err = new Error(`HTTP ${r.status}`) as Error & { status?: number; detail?: string };
     err.status = r.status;
+    // The server's own reason, when it sent one (`{"detail": "..."}`).
+    try {
+      const detail = ((await r.json()) as { detail?: unknown } | null)?.detail;
+      if (typeof detail === 'string') err.detail = detail;
+    } catch {
+      // not JSON: the status alone
+    }
     throw err;
   }
   return (await r.json()) as T;

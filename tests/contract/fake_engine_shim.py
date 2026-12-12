@@ -11,7 +11,9 @@ load, read at every start:
 * ``ignore_term``: the engine ignores SIGTERM;
 * ``spawn_worker``: the engine starts a worker in its process group;
 * ``env_dump``: a path; the engine writes its environment and open fds there at start;
+* ``identity``: what the engine's ``GET /_fake/identity`` answers (a per-server token);
 * ``exit_code``: the code ``mode=exit`` exits with (``VW_FAKE_EXIT_CODE``);
+* ``tokenize``: the engine answers ``POST /tokenize`` (``VW_FAKE_TOKENIZE``); off, it 404s;
 * ``start_delay_s``: the engine sleeps this long before it listens (slow to come up);
 * ``log_lines``: ``[[at_s, line], ...]``: each line is written to the engine's stdout (the
   engine log) ``at_s`` seconds after the start, in order, whatever else the engine is
@@ -65,8 +67,12 @@ if knobs.get("spawn_worker"):
     args.append("--spawn-worker")
 if knobs.get("env_dump"):
     args += ["--env-dump", knobs["env_dump"]]
+if knobs.get("identity"):
+    args += ["--identity", knobs["identity"]]
 if "exit_code" in knobs:
     os.environ["VW_FAKE_EXIT_CODE"] = str(knobs["exit_code"])
+if "tokenize" in knobs:
+    os.environ["VW_FAKE_TOKENIZE"] = "1" if knobs["tokenize"] else "0"
 started = time.monotonic()
 if knobs.get("orphan_worker"):
     import subprocess

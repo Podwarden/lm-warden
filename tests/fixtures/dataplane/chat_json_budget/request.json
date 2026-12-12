@@ -1,0 +1,25 @@
+{
+ "key": {
+  "reasoning_budget": 4,
+  "reasoning_budget_mode": "stop"
+ },
+ "lens": false,
+ "server": "main",
+ "steps": [
+  {
+   "body": {
+    "messages": [
+     {
+      "content": "case chat_json_budget: think briefly",
+      "role": "user"
+     }
+    ],
+    "model": "contract-v1"
+   },
+   "headers": {},
+   "method": "POST",
+   "path": "/v1/chat/completions",
+   "stream_read": "all"
+  }
+ ]
+}

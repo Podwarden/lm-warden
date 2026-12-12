@@ -1,0 +1,22 @@
+{
+ "key": {},
+ "lens": false,
+ "server": "main",
+ "steps": [
+  {
+   "body": {
+    "input": "case responses_stream: say hello",
+    "model": "contract-v1",
+    "reasoning": {
+     "effort": "low"
+    },
+    "store": false,
+    "stream": true
+   },
+   "headers": {},
+   "method": "POST",
+   "path": "/v1/responses",
+   "stream_read": "all"
+  }
+ ]
+}

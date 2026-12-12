@@ -46,6 +46,10 @@ class TicketStore:
         self._deny: dict[str, float] = {}
         self._lock = threading.Lock()
 
+    @property
+    def ttl_seconds(self) -> int:
+        return self._ttl
+
     def _sign(self, payload: bytes) -> str:
         sig = hmac.new(self._secret, payload, hashlib.sha256).digest()
         return base64.urlsafe_b64encode(sig).decode().rstrip("=")

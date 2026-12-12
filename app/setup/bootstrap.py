@@ -14,10 +14,11 @@ ways, and neither is open to a stranger:
   to be removed. The admin they made stays *temporary* (a log warning at every
   boot, ``temporary_admin`` on its sign-in answer) until a person sets a new
   password on it.
-* **Wizard, behind a one-time setup code.** Every ``POST /api/setup/*`` needs
-  ``X-Setup-Code``. The code is ``LM_SETUP_CODE`` when set (install.sh and the
-  Hub generate one), else one generated here, kept in ``<data dir>/setup-code``
-  (0600, so it survives a restart) and printed in the log at boot. It dies
+* **Wizard, behind a one-time setup code.** Every ``/api/setup/*`` route but
+  ``GET /api/setup/state`` (the page's probe) needs ``X-Setup-Code``. The code
+  is ``LM_SETUP_CODE`` when set (install.sh and the Hub generate one), else one
+  generated here, kept in ``<data dir>/setup-code`` (0600, so it survives a
+  restart) and printed in the log at boot. It dies
   with the wizard: the file is removed when the admin is created.
 
 The macOS app is the one exception: a server it launched (``VW_SHELL_TOKEN``
@@ -57,6 +58,11 @@ logger = logging.getLogger(__name__)
 USERNAME_ENV = "LM_BOOTSTRAP_ADMIN_USERNAME"
 PASSWORD_ENV = "LM_BOOTSTRAP_ADMIN_PASSWORD"
 SETUP_CODE_ENV = "LM_SETUP_CODE"
+#: Where the person finds an LM_SETUP_CODE, for the setup page (#370): "env"
+#: (install.sh prints it, .env, the Hub's settings; the default) or
+#: "os-console" (LM Warden OS shows it on the box's console screen).
+SETUP_CODE_WHERE_ENV = "LM_SETUP_CODE_WHERE"
+_WHERE_VALUES = frozenset({"env", "os-console"})
 SETUP_CODE_HEADER = "X-Setup-Code"
 SETUP_CODE_FILE = "setup-code"
 #: Settings key naming the admin that still holds the configured password.
@@ -76,7 +82,7 @@ class SetupLock:
     exists), so the setup routes' own step checks refuse everything."""
 
     code: str | None
-    source: str | None  # "env" | "file" | None
+    source: str | None  # "env" | "os-console" | "file" | None
 
 
 def bootstrap_admin_from_env(env: Mapping[str, str]) -> tuple[str, str] | None:
@@ -112,6 +118,26 @@ def setup_code_from_env(env: Mapping[str, str]) -> str | None:
             "(install.sh generates one: openssl rand -hex 16)."
         )
     return raw
+
+
+def setup_code_where(env: Mapping[str, str]) -> str:
+    """Where an LM_SETUP_CODE is shown, from LM_SETUP_CODE_WHERE. Unset is
+    "env"; a value LM Warden does not know is logged and treated as "env"."""
+    raw = env.get(SETUP_CODE_WHERE_ENV, "").strip()
+    where = raw.lower()
+    if not where:
+        return "env"
+    if where not in _WHERE_VALUES:
+        logger.warning(
+            "%s=%r is not one LM Warden knows (%s); the setup page says the code is where "
+            "%s was set.",
+            SETUP_CODE_WHERE_ENV,
+            raw,
+            ", ".join(sorted(_WHERE_VALUES)),
+            SETUP_CODE_ENV,
+        )
+        return "env"
+    return where
 
 
 def _normalize(code: str) -> str:
@@ -172,10 +198,13 @@ async def _detected_gpu_indices() -> list[int]:
     from app.system import gpu as gpu_mod
 
     try:
-        return sorted(g.index for g in await gpu_mod.query_gpus())
+        return sorted(g.index for g in await gpu_mod.detect_gpus())
     except Exception:  # noqa: BLE001 -- no GPU tool is "no GPUs", not a failed boot
         logger.warning(
-            "bootstrap admin: could not list GPUs; allow them in Settings", exc_info=True
+            "bootstrap admin: could not list GPUs, so no GPU is allowed for local engines. "
+            "The GPU allow-list cannot be changed after setup; to allow GPUs, run the "
+            "setup wizard on a fresh data directory once GPU detection answers",
+            exc_info=True,
         )
         return []
 
@@ -252,7 +281,15 @@ async def prepare_first_run(db_path: Path, data_dir: Path, env: Mapping[str, str
         logger.warning(
             "First-run setup is locked: the setup wizard asks for the code in %s.", SETUP_CODE_ENV
         )
-        return SetupLock(code=env_code, source="env")
+        return SetupLock(code=env_code, source=setup_code_where(env))
+
+    if env.get(SETUP_CODE_WHERE_ENV, "").strip():
+        logger.warning(
+            "%s is set but %s is not, so it is ignored: the code is generated and shown "
+            "in this log.",
+            SETUP_CODE_WHERE_ENV,
+            SETUP_CODE_ENV,
+        )
 
     path = code_path(data_dir)
     code, in_file = _read_or_create_code_file(path)
@@ -324,8 +361,9 @@ def code_required(request: Request) -> bool:
 
 
 async def require_setup_code(request: Request) -> None:
-    """Dependency on every POST /api/setup/*. Reads the header from the
-    request (not a declared parameter), so the OpenAPI contract is unchanged."""
+    """Dependency on every /api/setup/* route but GET /state. Reads the header
+    from the request (not a declared parameter), so the OpenAPI contract is
+    unchanged."""
     lock = _lock(request)
     if lock.code is None or code_exempt(request):
         return

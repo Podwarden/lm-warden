@@ -1,0 +1,39 @@
+[
+ {
+  "headers": [
+   [
+    "content-security-policy",
+    "default-src 'none'; frame-ancestors 'none'; sandbox"
+   ],
+   [
+    "content-type",
+    "application/json"
+   ],
+   [
+    "permissions-policy",
+    "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=(), browsing-topics=()"
+   ],
+   [
+    "referrer-policy",
+    "strict-origin-when-cross-origin"
+   ],
+   [
+    "x-content-type-options",
+    "nosniff"
+   ],
+   [
+    "x-frame-options",
+    "DENY"
+   ],
+   [
+    "x-lmw-prompt-shaping",
+    "none"
+   ],
+   [
+    "x-lmw-request-id",
+    "<req:1>"
+   ]
+  ],
+  "status": 500
+ }
+]

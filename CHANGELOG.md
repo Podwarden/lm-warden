@@ -7,6 +7,138 @@ date-versioned: `vYYYY.MM.DD.N`, where `N` counts the releases made that day.
 
 ## [Unreleased]
 
+## [v2026.12.12.1] — 2026-12-12
+
+### Fixed
+
+- **A bundled vLLM engine whose name is not a version loads again under memory-only.** Under
+  the memory-only Prompt Lens policy the vLLM argv keeps request logging off, and the flag for
+  that was chosen from the version the bundled pin's name parses as. A pin such as `qwen4`
+  names no version, so the model was refused at load. When the pin names no version and the
+  bundled install is run by the local driver, the choice now comes from the install's own CLI:
+  `<engines root>/<pin>/bin/vllm serve --help` (then `--help=all`) is run once, off the event loop and for at most 120 s, and its answer is kept for the process,
+  per binary and its modification time. `--enable-log-requests` listed: nothing is added
+  (logging is off by default); only `--disable-log-requests`: that flag is added; neither, a
+  failure or a timeout: the load is refused, saying the app could not determine whether the
+  engine logs requests and why. A failure is tried again at the next load. The docker driver,
+  engine channels and custom images keep the version rule, and under `stored` nothing is run
+  and the argv is unchanged.
+
+## [v2026.12.11.1] — 2026-12-11
+
+### Added
+
+- **A public, read-only compliance page at `<web base>/compliance` (#376).** It redirects to
+  the web UI page `/ui/compliance/`, which opens without signing in and shows the LM Warden OS
+  compliance summary (`LM_COMPLIANCE_SUMMARY_PATH`, default
+  `/usr/share/doc/lm-warden-os/compliance/public/summary.json`), followed on Enterprise builds
+  by LM Warden's own public statements. The data comes from the new public
+  `GET /api/compliance/public`: `200` with something to show, `404` when no statement is
+  published, `503` when a file is there but cannot be read. LM Warden OS shows its compliance
+  QR code once this answers `200`. See "Public compliance statement" in `documents/API.md`.
+
+- **Each model reports how its tokens are counted.** `GET /api/models` and
+  `GET /api/models/{id}` carry `token_counting` (`mode`, `reason`, `source`), and the model page
+  shows it: `tokenizer` (the engine's own tokenizer, read locally), `engine` (the engine's
+  `/tokenize`) or `estimate` (about 4 characters per token, in the warning style), with the
+  reason. A model that keeps failing to count (20 texts in a row) reports `estimate` until its
+  next successful count (#369).
+
+- **Engine modules can be signed, and a signed revocation list can withdraw a module version.** A module in the data folder carries `engine.sig`, an Ed25519 signature over its `engine.toml`, and a `[payload]` table that names its files (`kind = "folder"` with a `tree_digest`, or `kind = "image"` with an `image_digest` that matches the `@sha256:...` the image reference ends with). `revoked.toml` with `revoked.sig` lists versions that must not be listed or loaded; the list with the higher serial applies, and the entries of the list shipped in the image always apply on top of it; a new list must repeat every earlier entry. New refusal codes in `invalid_modules`: `bad_signature`, `unknown_key`, `payload_mismatch`, `revoked`. `GET /api/system/backends` adds `module_trust` (`state` bundled, signed or unsigned, with `key_id` and `key_name`) to each engine and `modules_revocation_serial`. The `lmw-module` tool (`digest`, `sign`, `sign-revocations`, `verify`, `verify-revocations`) makes and checks them. The web UI shows a banner while unsigned engine modules are allowed (`VW_MODULES_ALLOW_UNSIGNED=1`). See "Engine modules" in the operating guide.
+
+- **The setup page says where the setup code is (#370).** On LM Warden OS, which sets
+  `LM_SETUP_CODE` and the new `LM_SETUP_CODE_WHERE=os-console`, `GET /api/setup/state` answers
+  `code_source: "os-console"` and the page says "It is shown on this box's console screen (the
+  attached monitor, or its remote console)." For a code LM Warden generated (`code_source: "file"`)
+  it now names `Setup code:` in the log, `docker logs <container>` / `docker compose logs api`, and
+  `<data dir>/setup-code` (Docker: `/data/setup-code`). An `LM_SETUP_CODE_WHERE` value LM Warden
+  does not know is logged as a warning and treated as `env`; set without `LM_SETUP_CODE`, it is
+  ignored with a warning. The macOS app is unchanged: its own window needs no code, and a LAN peer
+  of a Mac that shares its server does.
+
+- `lmw --lens-policy` prints the Prompt Lens policy lmw gives the app (`stored`: text is
+  stored and an admin sees it); the app refuses to start if `LMW_LENS_POLICY` holds a value it
+  does not understand.
+
+### Changed
+
+- **Upgrade note (web UI image):** `frontend/Dockerfile`, the separate Next.js server image of
+  the web UI, was removed in v2026.12.07.1 (not noted then). The root `Dockerfile` is the only UI
+  build: it builds the UI as a static export that lmw serves
+  (`docker buildx build --target webui-export`). A pipeline that built `frontend/Dockerfile` (for
+  example a separate UI-image step such as LM Warden OS's `build-ui.sh`) must build from the root
+  `Dockerfile` instead.
+
+### Fixed
+
+- **Web fonts are served with their registered types.** The web UI served `.woff` files as
+  `application/font-woff`, the name from before RFC 8081. lmw (and the app's own `/ui` mount, on
+  macOS) now serve `.woff` as `font/woff` and `.woff2` as `font/woff2`.
+
+- **A host with no GPU can finish the setup wizard (#371).** The GPU step showed only "No GPUs
+  detected by nvidia-smi." with no way forward, and `POST /api/setup/gpus` refused the empty list,
+  so a CPU-only box (for example LM Warden OS on a VM) stopped before the admin step. With no GPU
+  detected, the step now says "No GPUs found. You can still use LM Warden with cloud routers and
+  connectors; local engines need a GPU." and offers **Continue**, and the API accepts an empty
+  `allowed_gpu_indices`. Where GPUs are detected, at least one must still be chosen. When GPU
+  detection does not answer yet, the step and both `/api/setup/gpus` calls answer 503 ("GPU detection
+  is not available yet; try again in a moment.") and the page offers **Try again**, so a GPU host
+  is never set up as one with no GPU.
+
+- **Cookie requests work behind a TLS edge that LM Warden does not trust for `X-Forwarded-Proto`
+  (#372).** Behind such a proxy (LM Warden OS's own Caddy, a load balancer, Cloudflare), the setup
+  wizard and every cookie-authenticated POST failed with "origin mismatch": the browser sent
+  `Origin: https://H` and LM Warden, seeing plain http, derived `http://H`. Where LM Warden derives
+  the origin from the request (no `VW_FRONTEND_ORIGIN`, or `VW_TRUST_PROXY_ORIGIN`), an https Origin
+  now matches the derived http origin of the same host and port (no port means 443; `Host: H:8080`
+  is another port). It is an upgrade only: an http Origin against a derived https origin, another
+  host and `Origin: null` stay refused, and a configured `VW_FRONTEND_ORIGIN` is matched exactly as
+  before.
+
+- **Token counts use the tokenizer the engine runs with.** Usage accounting counted with the
+  model's `hf_repo` tokenizer, or a character estimate, even when the engine was launched with
+  another tokenizer. It now counts with the engine's own source: `--tokenizer` and
+  `--tokenizer-revision` in `extra_args`, else `tokenizer_repo`, else `hf_repo` at its pinned
+  commit, read from `VW_HF_CACHE_DIR` (its root or `hub/`). A `--tokenizer` path must be inside
+  that cache. When the warden cannot read that tokenizer (a GGUF repo, a path only the engine
+  sees), the engine's own `/tokenize` counts, which is still exact, and the estimate is used
+  only when the engine cannot answer either (#369).
+- **Upgrade note (privacy):** the API no longer downloads tokenizers from the Hugging Face Hub.
+  Token counting reads only the local model cache, or asks the engine, so no Hub request is made
+  to count tokens. A tokenizer that only reached the cache through that download is now counted
+  by the engine. A model counted as an estimate before may now report `tokenizer` or `engine`,
+  so per-token usage figures change from this release on.
+
+- **The sign-in lifetimes saved in Settings take effect.** "Stay signed in for"
+  (`session_access_ttl_minutes`), "Ask to sign in again after" (`session_refresh_ttl_days`) and
+  "Live-update tickets last" (`sse_ticket_ttl_seconds`) were stored and shown, and the page said a
+  restart applies them, but sign-in kept the built-in 15 minutes, 7 days and 60 seconds. They now
+  apply when LM Warden starts. The live-update ticket lifetime is now marked as needing a restart,
+  like the other two. Upgrade note: if you changed these before, your values start applying at the
+  first start of this release (for example, a shorter "Stay signed in for" signs people out sooner).
+
+### Security
+
+- **The setup wizard's GPU list needs the setup code.** Before setup, `GET /api/setup/gpus`
+  answered anyone who could reach the box, with no setup code, so a stranger on the network could
+  read its GPU inventory. It now needs `X-Setup-Code` like every setup `POST`; the wizard sends it.
+  The macOS app's own window still needs no code; a LAN peer does. `GET /api/setup/state` stays
+  open, as the setup page needs it to know whether to ask for the code; it answers only the step
+  and whether a code is needed and where to find it. **Scripts that drive `/api/setup/*`:** send
+  the header on the GPU list too (see API.md, "First run without a browser").
+
+- **Engine modules in the data folder need a trusted signature and a matching payload.** A module's folder or image digest is checked against its `[payload]`, and a revoked version is refused. The folder is checked at start, at each rescan and again at each load, so an engine changed after start is refused (`payload_mismatch`) when a model next loads it. Anyone who can write the data folder can still race the short window between that check and the engine's start; the root-owned module stores planned for a later release close it. A module whose `engine.sig` is present but wrong is refused even with `VW_MODULES_ALLOW_UNSIGNED=1`. Modules shipped in the image are not signature-checked but are checked against the revocation list and their payload.
+
+- **Docker engine driver: engine containers are tightened.** Each engine container drops every Linux capability and runs with `no-new-privileges`. Its port is published on the host's `127.0.0.1` only; the warden reaches the engine by its container name on `VW_ENGINE_NETWORK`, so loading and serving do not change. The engine gets its own IPC namespace (`VLLM_ENGINE_IPC_MODE` now defaults to `private` instead of `host`), with the same enlarged `/dev/shm` as before (`VLLM_ENGINE_SHM_SIZE`, default `16g`), which a tensor-parallel engine's workers share inside the container.
+
+- **`extra_env` refuses more keys.** A key must be a plain environment variable name (letters, digits and underscores, not starting with a digit), and a value may not contain a NUL character. A key that names a plugin, a path, a directory or a configuration file (a name ending in `_PLUGIN`, `_PATH`, `_DIR`, `_FILE`, `_HOME` or `_ROOT`, or containing `CONFIG`, in any case) and `VLLM_SERVER_DEV_MODE`, `VLLM_ALLOW_RUNTIME_LORA_UPDATING`, `VLLM_PLUGINS` and `VLLM_ALLOW_INSECURE_SERIALIZATION` are refused, even under an allowed prefix such as `NCCL_` or `TRITON_`. Registering or editing a model, or saving a template, with one of them is a 422 naming the key. Ordinary tuning keys (`NCCL_DEBUG`, `VLLM_LOGGING_LEVEL`, `PYTORCH_CUDA_ALLOC_CONF`, ...) are unchanged.
+
+- **Upgrade note (docker engine driver):** an engine's port is no longer reachable from other machines, only from the host itself; reach models through LM Warden's own API. Engines now run in a private IPC namespace; if a setup relied on sharing the host's, set `VLLM_ENGINE_IPC_MODE=host` to restore the old behaviour.
+
+- **Upgrade note (`extra_env`):** a model saved earlier with one of the newly refused keys (for example `NCCL_NET_PLUGIN`, `TRITON_CACHE_DIR`, `NCCL_DEBUG_FILE`, `TORCH_HOME`, `TRITON_HOME`, `VLLM_CACHE_ROOT`, `VLLM_CONFIGURE_LOGGING`, `VLLM_PLUGINS` or `VLLM_ALLOW_INSECURE_SERIALIZATION`, any key ending in `_PLUGIN`, `_PATH`, `_DIR`, `_FILE`, `_HOME` or `_ROOT`, or a key that is not a plain environment variable name) is refused at load (422, before any GPU is claimed) with a message naming the key, and so are edits to it, until the key is removed. Remove it by saving the model's `extra_env` without the key (`PATCH /api/models/{model_id}/settings` with the new `extra_env`, or the model's settings page). A key that pointed the engine's compile caches elsewhere, such as `TRITON_CACHE_DIR` or `VLLM_CACHE_ROOT`, is not needed: LM Warden already keeps those caches in the model cache.
+
+- **Upgrade note:** release builds do not trust any signing key yet, so a data-folder module that carries `engine.sig` is refused as `unknown_key`, even with `VW_MODULES_ALLOW_UNSIGNED=1`; remove its `engine.sig` (and use the switch) for development. An unsigned module that declares `[payload]` is now checked against it, so a stale `tree_digest` refuses the module as `payload_mismatch`; `lmw-module digest <dir>` prints the current one. An unsigned module without the switch was already refused as `unsigned`, and still is.
+
 ## [v2026.12.09.1] — 2026-12-09
 
 ### Added
@@ -39,6 +171,12 @@ date-versioned: `vYYYY.MM.DD.N`, where `N` counts the releases made that day.
   library's message.
 
 ### Security
+
+- **Docs: the Chat page keeps its conversations, and the documents now say so.** OPERATING.md
+  said no prompt or completion text is stored anywhere. That is true of API requests, but the
+  web UI's Chat page stores every chat (text, reasoning and tool calls in the database, images
+  under `/data/chat2/`) until its owner deletes it; images expire after 90 days. "Where request
+  content can end up" and SECURITY.md now say this and how to avoid it.
 
 - **Dependencies with fixable Critical advisories are upgraded.** A vulnerability scan flagged three of LM Warden's dependencies with Critical advisories that have fixed releases: the web console's Next.js goes from 15.5.9 to 15.5.29 (with `eslint-config-next` and `@next/bundle-analyzer` to match), Pillow (image uploads in Chat, and the Pillow the bundled vLLM engine runs with) from 12.3.0 to 13.0.0, and PyJWT (console sign-in sessions) from 2.9.0 to 2.15.1. The macOS bundle's lock is updated to the same versions. The Docker image also patches what the vLLM base image ships: certifi goes to 2026.11.20 and uv to 0.13.13 in the system Python, and Ubuntu's `python3-jwt` package (PyJWT 2.7.0, unused: LM Warden imports its own PyJWT) is removed, together with the packages that depend on it (`python3-oauthlib`, `python3-lazr.restfulclient`, `python3-launchpadlib`, `python3-software-properties`, `software-properties-common`). The image no longer has `add-apt-repository`. Existing installs: nothing to do. Sign-in sessions issued before the upgrade stay valid. If you set `VW_JWT_SECRET` yourself to a value shorter than 32 bytes, PyJWT now logs an `InsecureKeyLengthWarning`; it still works, but use a longer secret (the generated one is 64 random bytes). uvloop (the event loop the server runs on) is now pinned at 0.23.0: 0.24.0 leaves a stray pipe open in every process the server starts (the KV store daemon, the model downloader).
 

@@ -115,6 +115,28 @@ def test_ui_apple_icon_is_served_as_png(tmp_path):
     assert again.status_code == 304
 
 
+def test_ui_web_fonts_carry_their_registered_types(tmp_path, monkeypatch):
+    # Python's mimetypes reads the host's table: an older /etc/mime.types says
+    # application/font-woff, and some hosts know neither extension. The UI
+    # serves the registered types (RFC 8081) whatever the host says.
+    import mimetypes
+
+    mimetypes.guess_type("x.html")  # the table loaded, so the patch below is the one read
+    table = mimetypes._db.types_map[True]  # type: ignore[attr-defined]
+    monkeypatch.setitem(table, ".woff", "application/font-woff")
+    monkeypatch.delitem(table, ".woff2", raising=False)
+    assert mimetypes.guess_type("a.woff")[0] == "application/font-woff"
+    export = _make_export(tmp_path)
+    (export / "_next" / "static" / "a.woff").write_bytes(b"wOFF")
+    (export / "_next" / "static" / "b.woff2").write_bytes(b"wOF2")
+    app = _app_with_webui(export)
+    with TestClient(app) as client:
+        woff = client.get("/ui/_next/static/a.woff")
+        woff2 = client.get("/ui/_next/static/b.woff2")
+    assert (woff.status_code, woff.headers["content-type"]) == (200, "font/woff")
+    assert (woff2.status_code, woff2.headers["content-type"]) == (200, "font/woff2")
+
+
 def test_ui_export_404_page_keeps_its_404_status(tmp_path):
     # The real export carries a 404.html (frontend/src/app/not-found.tsx),
     # which StaticFiles(html=True) serves for a missing path. The mount's

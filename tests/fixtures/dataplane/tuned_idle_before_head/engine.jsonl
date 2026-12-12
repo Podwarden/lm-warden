@@ -1,0 +1,2 @@
+# The engine accepts the request and never sends a head (VW_UPSTREAM_IDLE_S=5).
+{"stall": true}

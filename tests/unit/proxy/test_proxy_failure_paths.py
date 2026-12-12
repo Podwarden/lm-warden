@@ -107,11 +107,9 @@ def _read_counters(db_path: Path) -> list[dict]:
 
 
 def _make_fake_tokenizer(token_count_for):
-    """A TokenizerCache double whose .count(repo, text) uses the dict lookup."""
+    """A TokenizerCache double whose .count(model, text) uses the dict lookup."""
     cache = MagicMock()
-    cache.count = AsyncMock(
-        side_effect=lambda repo, text, *, fallback_repo=None: token_count_for(text)
-    )
+    cache.count = AsyncMock(side_effect=lambda model, text, *, live=False: token_count_for(text))
     return cache
 
 

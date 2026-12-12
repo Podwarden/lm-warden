@@ -40,6 +40,7 @@ use super::docker::run::{self as docker_run, container_name, DockerSpawn};
 use super::docker::{DockerClient, DockerError, DockerHost};
 use super::load::proxy::EnvSource;
 use super::log::{log_path, new_run_id, open_for_run, OpenError};
+use super::prompt_logging;
 use super::say;
 
 /// The search path for a slash-less `argv[0]` when the engine env has no `PATH`
@@ -233,6 +234,9 @@ pub enum SpawnError {
     Docker(DockerError),
     /// The caller went away before the docker run was added: its container was removed.
     Abandoned,
+    /// Under a memory-only Lens policy, the argv or env would make the engine log prompt
+    /// text ([`super::prompt_logging::refusal`]'s text). Nothing was started.
+    PromptLogging(String),
 }
 
 impl fmt::Display for SpawnError {
@@ -246,6 +250,7 @@ impl fmt::Display for SpawnError {
             SpawnError::DockerConnect(e, address) => write!(f, "{e}: '{address}'"),
             SpawnError::Docker(e) => write!(f, "{e}"),
             SpawnError::Abandoned => write!(f, "the caller went away"),
+            SpawnError::PromptLogging(text) => write!(f, "{text}"),
         }
     }
 }
@@ -488,6 +493,9 @@ pub struct EngineTable {
     spawn_done: Arc<Notify>,
     /// Woken when the table closes ([`closed`](Self::closed)).
     closed: Arc<Notify>,
+    /// Under a memory-only Lens policy: refuse a spawn whose argv or env would make the
+    /// engine log prompt text ([`super::prompt_logging`]).
+    refuse_prompt_logging: bool,
 }
 
 /// One docker spawn in flight; dropping it (whatever way the spawn ends) counts it out.
@@ -555,6 +563,16 @@ impl EngineTable {
         Self::default()
     }
 
+    /// A table for a memory-only Lens policy: every spawn, local or docker, whose argv or
+    /// env would make the engine log prompt text is refused
+    /// ([`SpawnError::PromptLogging`]) before anything is started.
+    pub fn with_prompt_logging_refused() -> Self {
+        EngineTable {
+            refuse_prompt_logging: true,
+            ..Self::default()
+        }
+    }
+
     /// A table whose docker runs use `settings` instead of `lmw`'s environment.
     pub fn with_docker(settings: DockerSettings) -> Self {
         EngineTable {
@@ -566,6 +584,7 @@ impl EngineTable {
             }),
             spawn_done: Arc::default(),
             closed: Arc::default(),
+            refuse_prompt_logging: false,
         }
     }
 
@@ -620,6 +639,12 @@ impl EngineTable {
     ) -> Result<DockerSpawned, SpawnError> {
         if req.argv.is_empty() {
             return Err(SpawnError::EmptyArgv);
+        }
+        // On the split argv: the driver shell-splits argv[0] into the entrypoint.
+        if self.refuse_prompt_logging {
+            if let Some(why) = prompt_logging::refusal_for_docker(&req.argv, &req.env.0) {
+                return Err(SpawnError::PromptLogging(why));
+            }
         }
         let _in_flight = {
             let mut g = lock(&self.inner);
@@ -861,6 +886,11 @@ impl EngineTable {
         if req.argv.is_empty() {
             return Err(SpawnError::EmptyArgv);
         }
+        if self.refuse_prompt_logging {
+            if let Some(why) = prompt_logging::refusal_for_map(&req.argv, &req.env) {
+                return Err(SpawnError::PromptLogging(why));
+            }
+        }
         if lock(&self.inner).closing {
             return Err(SpawnError::Closing);
         }
@@ -961,7 +991,7 @@ impl EngineTable {
             let rc = match child.wait().await {
                 Ok(status) => returncode(status),
                 Err(e) => {
-                    eprintln!("lmw: could not wait for engine pid {pid}: {e}");
+                    crate::eprint_line(&format!("could not wait for engine pid {pid}: {e}"));
                     -1
                 }
             };
@@ -1402,5 +1432,102 @@ mod tests {
     fn returncode_is_code_else_minus_signal() {
         assert_eq!(returncode(ExitStatus::from_raw(3 << 8)), 3);
         assert_eq!(returncode(ExitStatus::from_raw(9)), -9);
+    }
+
+    fn touch_request(dir: &Path, marker: &Path) -> SpawnRequest {
+        SpawnRequest {
+            model_id: "m".into(),
+            argv: vec![
+                "sh".into(),
+                "-c".into(),
+                format!("touch '{}'", marker.display()),
+                "--log-prompts-dir".into(),
+                "/tmp/p".into(),
+            ],
+            env: BTreeMap::new(),
+            log_dir: dir.to_path_buf(),
+            log_max_bytes: 0,
+        }
+    }
+
+    #[tokio::test]
+    async fn refused_table_will_not_spawn() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("ran");
+        let t = EngineTable::with_prompt_logging_refused();
+        let got = t.spawn(touch_request(dir.path(), &marker)).await;
+        match got {
+            Err(SpawnError::PromptLogging(text)) => assert!(
+                text.starts_with("--log-prompts-dir is not allowed in this edition"),
+                "{text}"
+            ),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(t.running(), 0);
+        assert!(!marker.exists(), "the refused engine ran");
+        // The env is checked too (the local spawn's map).
+        let mut req = touch_request(dir.path(), &marker);
+        req.argv.truncate(3);
+        req.env.insert("VLLM_LOGGING_LEVEL".into(), "DEBUG".into());
+        assert!(matches!(
+            t.spawn(req).await,
+            Err(SpawnError::PromptLogging(_))
+        ));
+        assert!(!marker.exists(), "the refused engine ran");
+
+        // Today's table spawns the same request.
+        let t = EngineTable::new();
+        let s = t.spawn(touch_request(dir.path(), &marker)).await.unwrap();
+        assert_eq!(
+            t.wait(&s.run_id, Duration::from_secs(30)).await,
+            Some(WaitOutcome::Exited(0))
+        );
+        assert!(marker.exists());
+    }
+
+    #[tokio::test]
+    async fn refused_table_will_not_run_a_container() {
+        let dir = tempfile::tempdir().unwrap();
+        let t = EngineTable::with_prompt_logging_refused();
+        let req = |argv: Vec<String>, env: Vec<(String, String)>| DockerSpawn {
+            model_id: "m".into(),
+            argv,
+            env: docker_run::OrderedEnv(env),
+            port: 1,
+            image: "img".into(),
+            gpu_indices: vec![],
+            backend: None,
+            log_dir: dir.path().to_path_buf(),
+            shm_size: "1g".into(),
+            ipc_mode: "host".into(),
+            network: "bridge".into(),
+        };
+        let cases = [
+            (
+                req(
+                    vec!["vllm".into(), "serve".into(), "m".into()],
+                    vec![("VLLM_DEBUG_LOG_API_SERVER_RESPONSE".into(), "true".into())],
+                ),
+                "VLLM_DEBUG_LOG_API_SERVER_RESPONSE is not allowed",
+            ),
+            // argv[0] is shell-split into the entrypoint: the check looks inside it.
+            (
+                req(
+                    vec!["vllm serve --enable-log-requests".into(), "m".into()],
+                    vec![],
+                ),
+                "--enable-log-requests is not allowed",
+            ),
+        ];
+        // Refused before the daemon is asked anything (there is none here).
+        for (req, start) in cases {
+            match t.spawn_docker(req).await {
+                Err(SpawnError::PromptLogging(text)) => {
+                    assert!(text.starts_with(start), "{text}")
+                }
+                Err(other) => panic!("{other:?}"),
+                Ok(_) => panic!("spawned"),
+            }
+        }
     }
 }

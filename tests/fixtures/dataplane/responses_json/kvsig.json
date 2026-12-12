@@ -1,0 +1,45 @@
+{
+ "network_key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+ "steps": [
+  {
+   "columns": {
+    "kvsig_compaction_request": 0,
+    "kvsig_conv": "02339abd64fff4078806f6c094091a0423",
+    "kvsig_divergence_cause": null,
+    "kvsig_divergence_cause_own": null,
+    "kvsig_edge": "new",
+    "kvsig_head": "02754be6f95bb57b58e0ed81acd59ba8b5",
+    "kvsig_node": "022f6a1ba02f3092e43a34a996a821115a",
+    "kvsig_parent_node": null,
+    "kvsig_parent_req": null,
+    "kvsig_reply_msg": "027e230a677b2428658c43bffd79362928",
+    "kvsig_sess_ref": "<sessref:1>",
+    "kvsig_session": "f:<session:1>",
+    "kvsig_shape": "{\"brk\":null,\"chars\":47,\"dw\":{\"boil\":0,\"dup\":0,\"reason\":0},\"last_user\":38,\"msgs\":{\"assistant\":0,\"tool\":0,\"user\":1},\"sys\":9,\"tools\":0,\"tools_chars\":0}",
+    "kvsig_toolset": null
+   },
+   "engine_bodies": [
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 64,
+     "messages": [
+      {
+       "content": "Be brief.",
+       "role": "system"
+      },
+      {
+       "content": "case responses_json: capital of Norway",
+       "role": "user"
+      }
+     ],
+     "model": "contract-v1",
+     "priority": -5,
+     "temperature": 0.3
+    }
+   ],
+   "step": 1
+  }
+ ]
+}

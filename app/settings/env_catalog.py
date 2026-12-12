@@ -598,6 +598,12 @@ _CONTAINER = [
     ),
     _locked("VW_JWT_SECRET", GROUP_INSTALL, _LOCK_SECRET, "API-token signing secret.", secret=True),
     _locked("LM_SETUP_CODE", GROUP_INSTALL, _LOCK_SECRET, "One-time setup code.", secret=True),
+    _locked(
+        "LM_SETUP_CODE_WHERE",
+        GROUP_INSTALL,
+        _LOCK_INSTALL,
+        "Where the setup page says the setup code is: env, or os-console (the box's console).",
+    ),
     _locked("LM_BOOTSTRAP_ADMIN_USERNAME", GROUP_INSTALL, _LOCK_SECRET, "Unattended first admin."),
     _locked(
         "LM_BOOTSTRAP_ADMIN_PASSWORD",
@@ -643,6 +649,13 @@ _CONTAINER = [
         _LOCK_INSTALL,
         "Never contact huggingface.co (read by libraries when they load).",
         default="0",
+    ),
+    _locked(
+        "LM_COMPLIANCE_SUMMARY_PATH",
+        GROUP_INSTALL,
+        _LOCK_INSTALL,
+        "The LM Warden OS public compliance summary (summary.json) shown at /compliance.",
+        default="/usr/share/doc/lm-warden-os/compliance/public/summary.json",
     ),
     _locked("VERSION", GROUP_INSTALL, _LOCK_INSTALL, "Image tag of the api and ui."),
     _locked("WARDEN_PORT", GROUP_INSTALL, _LOCK_INSTALL, "Published port.", default="8080"),

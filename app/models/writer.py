@@ -397,6 +397,9 @@ async def _check_model_change(
             {**base, **coerced},
             context={
                 "extra_args_written": "extra_args" in coerced,
+                # Under memory-only extra_env is checked for prompt logging only when
+                # written, so a stored row stays editable.
+                "extra_env_written": "extra_env" in coerced,
                 # The model-id flag is per backend: a backend-only change must
                 # re-check the stored extra_args against the NEW engine.
                 "backend_written": "backend" in coerced,

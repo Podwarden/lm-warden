@@ -116,6 +116,8 @@ _INVALID_MODULES: list[dict[str, Any]] = []
 _MODULES_UNAVAILABLE = False
 #: lmw's ``allow_unsigned`` (``VW_MODULES_ALLOW_UNSIGNED``); False when not read.
 _MODULES_ALLOW_UNSIGNED = False
+#: The serial of the revocation list lmw applies; ``None`` when not read.
+_REVOCATION_SERIAL: int | None = None
 #: The pause before the one retry of the startup read.
 REFRESH_RETRY_S = 1.0
 
@@ -166,14 +168,44 @@ def version_refusal(name: str | None, version: str | None) -> str | None:
     if version:
         if version in _MODULE_VERSIONS[name]:
             return None
+        refused = _refused_code(name, version)
+        if refused is not None:
+            return f"engine module '{name}' version '{version}' is refused by lmw ({refused})"
         return f"engine module '{name}' version '{version}' is not installed"
     if name in _RELEASED:
         return None
     return f"engine module '{name}' has no released version; " f"pin one with engine_module_version"
 
 
+def _refused_code(name: str, version: str) -> str | None:
+    """The code lmw refused module ``name`` at ``version`` with, or ``None`` when lmw did not
+    list that exact version as invalid."""
+    for i in _INVALID_MODULES:
+        if i.get("id") == name and i.get("version") == version:
+            code = i.get("code")
+            return code if isinstance(code, str) and code else "refused"
+    return None
+
+
+def module_trust(name: str | None, version: str | None = None) -> dict[str, Any] | None:
+    """lmw's trust verdict for the module ``name`` at ``version`` (``None``: the version an
+    unpinned model uses): ``{state: bundled|signed|unsigned, key_id, key_name}``. ``None``
+    for a built-in, a module that is not installed, or an lmw that does not report trust."""
+    module = module_for(name, version)
+    if module is None or module.trust is None:
+        return None
+    return dict(module.trust)
+
+
+def modules_revocation_serial() -> int | None:
+    """The serial of the revocation list lmw applies; ``None`` when lmw was not read."""
+    return _REVOCATION_SERIAL
+
+
 def invalid_modules() -> list[dict[str, Any]]:
-    """The manifests lmw refused, each ``{dir, id, code, reason}``."""
+    """The manifests lmw refused, each ``{dir, id, version, code, reason}``, passed through as lmw
+    sent them (codes include ``bad_signature``, ``unknown_key``, ``payload_mismatch``,
+    ``revoked``; a revocation-list problem has ``id: null``)."""
     return list(_INVALID_MODULES)
 
 
@@ -298,6 +330,7 @@ def _pick_modules(listing: dict[str, Any]) -> _Picked:
                 {
                     "dir": "",
                     "id": mid,
+                    "version": version,
                     "code": "parse_error",
                     "reason": f"the module listing entry could not be read: {e!r}",
                 }
@@ -351,7 +384,7 @@ def refresh_modules() -> None:
     fails the template modules are left absent (fail closed), the built-ins carry on, and
     ``modules_unavailable()`` says so (module rows read "engine modules unavailable")."""
     global _MODULES, _MODULE_VERSIONS, _RELEASED
-    global _INVALID_MODULES, _MODULES_UNAVAILABLE, _MODULES_ALLOW_UNSIGNED
+    global _INVALID_MODULES, _MODULES_UNAVAILABLE, _MODULES_ALLOW_UNSIGNED, _REVOCATION_SERIAL
     from app.system import lmw_internal
 
     if not lmw_internal.enabled():
@@ -369,6 +402,7 @@ def refresh_modules() -> None:
     if body is None or picked is None:
         _MODULES, _MODULE_VERSIONS, _RELEASED, _INVALID_MODULES = {}, {}, frozenset(), []
         _MODULES_UNAVAILABLE, _MODULES_ALLOW_UNSIGNED = True, False
+        _REVOCATION_SERIAL = None
         return
     _MODULES, _MODULE_VERSIONS, _RELEASED = picked.default, picked.versions, picked.released
     _INVALID_MODULES = [
@@ -376,6 +410,11 @@ def refresh_modules() -> None:
     ] + picked.malformed
     _MODULES_UNAVAILABLE = False
     _MODULES_ALLOW_UNSIGNED = body.get("allow_unsigned") is True
+    revocation = body.get("revocation")
+    serial = revocation.get("serial") if isinstance(revocation, dict) else None
+    _REVOCATION_SERIAL = (
+        serial if isinstance(serial, int) and not isinstance(serial, bool) else None
+    )
 
 
 def validate_engine_settings(

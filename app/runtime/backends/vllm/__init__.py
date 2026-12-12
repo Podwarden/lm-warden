@@ -53,6 +53,7 @@ CAPABILITIES = BackendCapabilities(
     max_gpus=None,
     openai_paths=frozenset({"/v1/chat/completions", "/v1/completions", "/v1/models"}),
     health_path="/health",
+    tokenize_dialect="vllm",
     metrics_path="/metrics",
     # vLLM's V1 scheduler runs in priority mode (#173 part B); the proxy maps
     # vllm_priority = -warden_priority. A backend without a priority scheduler

@@ -22,6 +22,11 @@ what it was before the parameter existed -- scripts use it that way -- apart
 from the leading ``: connected`` comment (#251), which every SSE parser skips,
 and the ``ring`` (G7) and ``lagged`` frames: ``data:`` frames of two new
 ``type`` values, which a script that reads request events by ``type`` skips.
+
+Under the memory-only Lens policy (``LMW_LENS_POLICY=holder-memory:<seconds>``,
+app/lens/text_policy.py) the admin sees no request text: the stream and a kept capture's
+events go through ``text_free``, and the section and media reads answer 403. Under
+``stored`` every route is as before.
 """
 
 import base64
@@ -36,9 +41,11 @@ from pydantic import BaseModel
 
 from app.auth.deps import require_jwt
 from app.db.database import open_db
+from app.lens.text_policy import ADMIN_MEMORY_NOTE, ADMIN_TEXT_REFUSED, policy_of
 from app.models.routes_logs import require_sse_ticket
 from app.proxy import prompt_lens_kept, prompt_lens_switch
 from app.proxy.prompt_lens import MAX_TOKEN_IDS, parse_token_ids
+from app.proxy.prompt_lens_scope import text_free
 from app.proxy.prompt_lens_sections import SectionKind, SectionView
 from app.proxy.prompt_lens_stream import admin_view, prompt_lens_sse
 
@@ -73,6 +80,13 @@ DISABLED = "Prompt Lens is disabled (Settings, or VW_PROMPT_LENS_ENABLED)"
 _MEDIA_ID_RE = re.compile(r"^[0-9a-f]{16}\Z")
 
 
+def _memory_only(request: Request) -> bool:
+    """Under the memory-only Lens policy (app/lens/text_policy.py) the admin sees no request
+    text: the section and media reads answer 403, the stream and a kept capture's events are
+    ``text_free``."""
+    return policy_of(request.app).memory_only
+
+
 @router.get("/media/{media_id}")
 async def prompt_lens_media(media_id: str, request: Request, user: str = Depends(require_jwt)):
     """Serve one stored Prompt Lens image (spec 2026-08-03, §5). Plain authed
@@ -81,6 +95,8 @@ async def prompt_lens_media(media_id: str, request: Request, user: str = Depends
     store = getattr(request.app.state, "prompt_lens_media", None)
     if store is None or not prompt_lens_switch.enabled(request.app):
         raise HTTPException(409, DISABLED)
+    if _memory_only(request):
+        raise HTTPException(403, ADMIN_TEXT_REFUSED)
     if not _MEDIA_ID_RE.match(media_id):
         raise HTTPException(404, "unknown media id")
     item = store.get(media_id)
@@ -146,7 +162,10 @@ async def prompt_lens_section(
 ) -> dict[str, Any]:
     """One whole section of any key's request (G9): the dock's pop-up. 404 when
     neither memory nor the kept captures have it. While Prompt Lens is off only
-    kept captures (on disk) are served: an admin can still read them."""
+    kept captures (on disk) are served: an admin can still read them. Under memory-only:
+    403, whatever the switch, kept captures from before included."""
+    if _memory_only(request):
+        raise HTTPException(403, ADMIN_TEXT_REFUSED)
     settings = request.app.state.settings
     sections = getattr(request.app.state, "prompt_lens_sections", None)
     view = None
@@ -239,7 +258,8 @@ async def prompt_lens_kept_capture(
     user: str = Depends(require_jwt),
 ) -> dict[str, Any]:
     """One kept capture of any key, as the admin sees it (also while Prompt Lens
-    is off). 404 unknown."""
+    is off). 404 unknown. Under memory-only (a capture kept before it) the events are
+    ``text_free``; ``sections`` are sizes either way."""
     async with open_db(request.app.state.settings.db_path) as db:
         found = await prompt_lens_kept.get_events(db, req_id, token_id=None)
     if found is None:
@@ -249,7 +269,11 @@ async def prompt_lens_kept_capture(
         "req_id": req_id,
         "token_id": tid,
         "kept": True,
-        "events": prompt_lens_kept.admin_events(events),
+        "events": (
+            [text_free(e) for e in prompt_lens_kept.admin_events(events)]
+            if _memory_only(request)
+            else prompt_lens_kept.admin_events(events)
+        ),
         "sections": summary.get("sections") or {},
     }
 
@@ -278,14 +302,19 @@ class PromptLensStatus(BaseModel):
     env_value: bool | None = None
     #: The newest save of the switch (prompt_lens_switch_audit), or None.
     last_change: PromptLensChange | None = None
+    #: Under memory-only, the Settings page's note (``ADMIN_MEMORY_NOTE``). Absent
+    #: otherwise: the route leaves unset fields out, and sets every other one.
+    memory_note: str | None = None
 
 
-@router.get("/status", response_model=PromptLensStatus)
+@router.get("/status", response_model=PromptLensStatus, response_model_exclude_unset=True)
 async def prompt_lens_status(request: Request, user: str = Depends(require_jwt)) -> dict[str, Any]:
     """Whether Prompt Lens is on. The token page asks before it renders the dock
     at all (spec 2026-09-18 §3.5). A plain authed fetch, like ``/media``: no
     SSE ticket, and nothing is subscribed."""
     out = prompt_lens_switch.status(request.app)
+    if _memory_only(request):
+        out["memory_note"] = ADMIN_MEMORY_NOTE
     async with open_db(request.app.state.settings.db_path) as db:
         out["last_change"] = await prompt_lens_switch.last_change(db)
     return out
@@ -323,7 +352,7 @@ async def prompt_lens_stream(
         hub,
         user=user,
         wanted=wanted,
-        transform=admin_view,
+        transform=(lambda e: text_free(admin_view(e))) if _memory_only(request) else admin_view,
         ring_meta=True,
         recheck=None,
     )

@@ -839,7 +839,7 @@ def test_cold_tokenizer_load_does_not_burn_the_header_timeout(tmp_data_dir, clie
 
     cold = {"first": True}
 
-    async def slow_count(repo, text, *, fallback_repo=None):
+    async def slow_count(model, text, *, live=False):
         if cold.pop("first", False):  # only the first call loads the tokenizer
             await asyncio.sleep(1.6)
         return len(text)

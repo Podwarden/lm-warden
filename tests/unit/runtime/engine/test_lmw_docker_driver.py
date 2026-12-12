@@ -114,7 +114,8 @@ def test_spawn_body_is_the_docker_spec(behind, tmp_path):
         "backend": "vllm",
         "log_dir": str(tmp_path / "logs"),
         "shm_size": "16g",
-        "ipc_mode": "host",
+        # The engine gets its own IPC namespace; /dev/shm is sized by shm_size.
+        "ipc_mode": "private",
         "network": "vllm-warden_default",
     }
     assert list(body["env"]) == list(spec.env)
@@ -137,7 +138,7 @@ def test_spawn_sends_the_pinned_image_and_the_env_knobs(behind, monkeypatch, tmp
 def test_knobs_are_read_when_the_driver_is_built(monkeypatch, tmp_path):
     for key in KNOBS:
         monkeypatch.delenv(key, raising=False)
-    assert lmw_driver.read_engine_knobs() == ("16g", "host", "vllm-warden_default")
+    assert lmw_driver.read_engine_knobs() == ("16g", "private", "vllm-warden_default")
     monkeypatch.setenv("VLLM_ENGINE_SHM_SIZE", "1g")
     monkeypatch.setenv("VLLM_ENGINE_IPC_MODE", "")
     monkeypatch.setenv("VW_ENGINE_NETWORK", "n")
@@ -151,6 +152,13 @@ def test_knobs_are_read_when_the_driver_is_built(monkeypatch, tmp_path):
     ) == tuple(lmw_driver._IMPORT_KNOBS)
 
 
+def test_ipc_mode_host_can_be_restored(behind, monkeypatch, tmp_path):
+    """An operator who needs the host IPC namespace back sets it explicitly."""
+    monkeypatch.setenv("VLLM_ENGINE_IPC_MODE", "host")
+    body = LmwDockerDriver(image=IMAGE, log_dir=str(tmp_path)).spawn_body(_spec())
+    assert body["ipc_mode"] == "host"
+
+
 def test_spawn_body_matches_the_goldens(behind, monkeypatch, tmp_path):
     """For every golden case, the body is the one lmw/tests/docker_golden.rs
     replays (``spawn_request``): the spec, the image or ``DRIVER_IMAGE``, and the
@@ -159,7 +167,7 @@ def test_spawn_body_matches_the_goldens(behind, monkeypatch, tmp_path):
     assert cases
     defaults = {
         "VLLM_ENGINE_SHM_SIZE": "16g",
-        "VLLM_ENGINE_IPC_MODE": "host",
+        "VLLM_ENGINE_IPC_MODE": "private",
         "VW_ENGINE_NETWORK": "vllm-warden_default",
     }
     for path in cases:

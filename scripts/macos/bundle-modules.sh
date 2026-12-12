@@ -8,6 +8,8 @@
 # ServerLaunchSpec hands lmw as VW_MODULES_BUNDLED_DIR. `make macos-bundle-python` names
 # llamacpp and mlx: the engines the app ships. vLLM is not one of them.
 #
+# Also copies modules/bundled/revoked.toml (the revocation list) next to them.
+#
 # Like bundle-webui.sh it runs before sign-bundle.sh, whose bundle signature seals Resources/.
 #
 # Exit codes: 0 ok, 1 a module is missing or unsafe, 2 usage.
@@ -44,3 +46,10 @@ for name in "$@"; do
     [ -f "$dest/$name/engine.toml" ] || { echo "bundle-modules.sh: copy of '$name' failed" >&2; exit 1; }
     echo "bundle-modules.sh: $name <- ${src#"$repo"/}"
 done
+
+# The revocation list sits beside the module dirs, not inside one.
+list="$repo/modules/bundled/revoked.toml"
+[ -f "$list" ] && [ ! -L "$list" ] || { echo "bundle-modules.sh: no regular file $list" >&2; exit 1; }
+cp "$list" "$dest/revoked.toml"
+xattr -c "$dest/revoked.toml" 2>/dev/null || true
+echo "bundle-modules.sh: revoked.toml <- ${list#"$repo"/}"

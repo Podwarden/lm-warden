@@ -1,0 +1,37 @@
+{
+ "network_key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+ "steps": [
+  {
+   "columns": {
+    "kvsig_compaction_request": 0,
+    "kvsig_conv": "02ab575e045168d43993f3c87b714db1ca",
+    "kvsig_divergence_cause": null,
+    "kvsig_divergence_cause_own": null,
+    "kvsig_edge": "new",
+    "kvsig_head": "026f6ee278952c6ff37f3e119d378e6aa1",
+    "kvsig_node": "02b40df3a7f35e9a01212d4eeb95a4da5e",
+    "kvsig_parent_node": null,
+    "kvsig_parent_req": null,
+    "kvsig_reply_msg": "02895e1a907117c1c5b31ad0497ee954dd",
+    "kvsig_sess_ref": "<sessref:1>",
+    "kvsig_session": "f:<session:1>",
+    "kvsig_shape": "{\"brk\":null,\"chars\":39,\"dw\":{\"boil\":0,\"dup\":0,\"reason\":0},\"last_user\":39,\"msgs\":{\"assistant\":0,\"tool\":0,\"user\":1},\"sys\":0,\"tools\":0,\"tools_chars\":0}",
+    "kvsig_toolset": null
+   },
+   "engine_bodies": [
+    {
+     "messages": [
+      {
+       "content": "case chat_stream_keepalive: wait for it",
+       "role": "user"
+      }
+     ],
+     "model": "contract-v1",
+     "priority": -5,
+     "stream": true
+    }
+   ],
+   "step": 1
+  }
+ ]
+}

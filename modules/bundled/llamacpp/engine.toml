@@ -37,6 +37,7 @@ kv_block_size_in_metrics = false
 honours_cache_salt = false
 health_means_ready = true
 telemetry = "engine_prometheus"
+tokenize_dialect = "llamacpp"
 
 [launch]
 behaviour = "llamacpp_launch"

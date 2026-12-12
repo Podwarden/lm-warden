@@ -138,6 +138,9 @@ def test_stop_delay_holds_the_answer():
         t0 = time.monotonic()
         c.stop(timeout=1)
         assert time.monotonic() - t0 >= 0.3
+        # The fake records the answer after writing it, so the client can see
+        # the 204 before the handler thread has stored it.
+        assert f.wait_until(lambda fk: fk.all_answered)
         stop = f.requests[-1]
         assert stop["response"] == {"status": 204, "body": None, "delay_s": 0.3}
 

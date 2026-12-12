@@ -11,10 +11,23 @@ from __future__ import annotations
 import json
 import os
 import re
+from pathlib import Path
 from typing import Any
 
 from app.models.model_id_flags import model_id_flag_in, model_id_refusal
 from app.proxy.remote_media import allowed_domains
+from app.runtime.backends.prompt_logging import (
+    VLLM_LOGGING_UNPROBED,
+    VLLM_VERSION_REQUIRED,
+    VLLM_VERSION_REQUIRED_DOCKER,
+    VLLM_VERSION_UNKNOWN,
+    PromptLoggingRefused,
+    builder_check,
+    memory_only,
+    vllm_quiet_args,
+)
+from app.runtime.backends.vllm import engine_probe
+from app.runtime.backends.vllm.engines import bundled_engine_bin, bundled_pin
 from app.runtime.kv_store import check_kv_driver, kv_enabled
 
 # vLLM 0.20.0 requires GGUF models to be addressed as ``repo_id:quant_type``
@@ -45,8 +58,92 @@ def _known_vllm_version(model: Any) -> tuple[int, ...] | None:
         from app.runtime.variants import baked_engine_version
 
         raw = baked_engine_version("vllm")
-    m = re.match(r"v?(\d+)\.(\d+)(?:\.(\d+))?", str(raw or ""))
+    return _parse_vllm_version(raw)
+
+
+_VLLM_VERSION_RE = re.compile(r"v?(\d+)\.(\d+)(?:\.(\d+))?")
+
+
+def _parse_vllm_version(raw: Any) -> tuple[int, ...] | None:
+    m = _VLLM_VERSION_RE.match(str(raw or ""))
     return tuple(int(g or 0) for g in m.groups()) if m else None
+
+
+def image_tag_vllm_version(image: str | None) -> tuple[int, ...] | None:
+    """The vLLM version an image reference's tag names (``vllm/vllm-openai:v0.32.0``), else
+    None: no tag, a digest only, or a tag that does not start with a version (``latest``).
+    A ``@sha256:...`` digest is dropped; the tag is what follows the last ``:`` after the
+    last ``/`` (so a registry port is not read as a tag)."""
+    ref = str(image or "").split("@", 1)[0]
+    name = ref.rsplit("/", 1)[-1]
+    if ":" not in name:
+        return None
+    return _parse_vllm_version(name.rsplit(":", 1)[1])
+
+
+def vllm_version_for_logging(model: Any, driver: str) -> tuple[int, ...] | None:
+    """The vLLM version that will really run this row under the engine ``driver``
+    (``settings.engine_driver``), when it is known; it picks the flag that keeps request
+    logging off under memory-only.
+
+    - A pin with an engine channel or image (not a bare bundled pin): that version.
+    - A custom ``engine_image`` with no pin: None (unknown).
+    - The docker driver otherwise runs ``VLLM_ENGINE_IMAGE`` (a bare bundled pin does not
+      change the image there, see ``vllm.plan``): the version its tag names, else None.
+    - Otherwise the local driver's engine: the bundled pin, or the vLLM baked into this image.
+
+    ``--enable-prompt-tokens-details`` keeps reading ``_known_vllm_version``, so the argv
+    under ``stored`` is unchanged under every driver.
+    """
+    raw = getattr(model, "engine_vllm_version", None)
+    if raw and bundled_pin(model) is None:
+        return _parse_vllm_version(raw)
+    if getattr(model, "engine_image", None):
+        return None
+    if driver == "docker":
+        return image_tag_vllm_version(os.environ.get("VLLM_ENGINE_IMAGE"))
+    return _known_vllm_version(model)
+
+
+def vllm_version_refusal(model: Any, driver: str) -> str:
+    """Why ``vllm_version_for_logging`` knows no version, naming what is missing."""
+    raw = getattr(model, "engine_vllm_version", None)
+    pinned = bool(raw) and bundled_pin(model) is None
+    if getattr(model, "engine_image", None) and not pinned:
+        return VLLM_VERSION_REQUIRED
+    if driver == "docker" and not pinned:
+        return VLLM_VERSION_REQUIRED_DOCKER
+    return VLLM_VERSION_UNKNOWN
+
+
+def _probed_bundled_bin(model: Any, driver: str) -> Path | None:
+    """The bundled install's binary this row runs under ``driver``, else None: exactly when
+    ``VllmBackend.plan`` launches it (a bundled pin, the local driver, the binary present)."""
+    pin = bundled_pin(model)
+    if pin is None or driver != "local":
+        return None
+    return bundled_engine_bin(pin)
+
+
+def vllm_logging_quiet_args(model: Any, driver: str) -> list[str]:
+    """Under memory-only: the flags that keep this row's engine from logging requests.
+
+    The version that will run decides (``vllm_version_for_logging``). When it is not known
+    and the row runs a bundled install under the local driver (a pin like ``qwen4`` names no
+    version), the install is asked instead (``engine_probe``: its own ``serve --help``).
+    Raises ``PromptLoggingRefused`` when neither answers. Not called under ``stored``, so no
+    probe runs there.
+    """
+    running = vllm_version_for_logging(model, driver)
+    if running is None:
+        bin_path = _probed_bundled_bin(model, driver)
+        if bin_path is not None:
+            flag = engine_probe.logging_flag(bin_path)
+            if flag.quiet_args is None:
+                raise PromptLoggingRefused(VLLM_LOGGING_UNPROBED.format(cause=flag.cause))
+            return list(flag.quiet_args)
+    why = vllm_version_refusal(model, driver) if running is None else ""
+    return vllm_quiet_args(running, why)
 
 
 def engine_bind_host(driver: str) -> str:
@@ -152,6 +249,14 @@ def build_vllm_args(
     _flag = model_id_flag_in("vllm", list(getattr(model, "extra_args", []) or []))
     if _flag is not None:
         raise ValueError(model_id_refusal("vllm", _flag))
+    # Under memory-only no prompt text reaches the engine log: a setting that turns request
+    # logging on is refused, and the flag that keeps it off depends on the version, so an
+    # unknown version is refused too. Nothing changes under stored.
+    builder_check(model, "vllm")
+    known = _known_vllm_version(model)
+    quiet: list[str] = []
+    if memory_only():
+        quiet = vllm_logging_quiet_args(model, driver)
 
     tp = ov.get("tensor_parallel_size", model.tensor_parallel_size)
     gpu_mem = ov.get("gpu_memory_utilization", model.gpu_memory_utilization)
@@ -293,11 +398,11 @@ def build_vllm_args(
     # usage chunk, so finished requests record a MEASURED prefix-cache hit. A
     # user who passes the flag (or its --no- form) in extra_args keeps control.
     # Skipped on a version known to predate the flag; unknown versions get it.
-    known = _known_vllm_version(model)
     if (known is None or known >= _PROMPT_DETAILS_MIN_VERSION) and not any(
         str(a).split("=", 1)[0] in (_PROMPT_DETAILS_FLAG, "--no-enable-prompt-tokens-details")
         for a in extra_args
     ):
         args.append(_PROMPT_DETAILS_FLAG)
+    args += quiet
     args += extra_args
     return args

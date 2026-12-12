@@ -31,6 +31,15 @@ test-support = []
 # below or an explicit `--features test-helpers`, so `cargo build --release --bins`
 # (Dockerfile, bundle-lmw.sh, make lmw-build) never builds either.
 test-helpers = []
+# Compiles the CI development signing key into the module key list (modules/signing.rs).
+# Never in a release build; a CI check proves it.
+dev-keys = []
+
+# Fingerprints, signs and verifies engine modules and revocation lists (CI and developers).
+# Built in every `--bins` build; the Dockerfile does not install it.
+[[bin]]
+name = "lmw-module"
+path = "src/bin/lmw-module.rs"
 
 [[bin]]
 name = "lmw-probe-url"
@@ -40,6 +49,11 @@ required-features = ["test-helpers"]
 [[test]]
 name = "internal_api"
 path = "tests/internal_api.rs"
+required-features = ["test-helpers"]
+
+[[test]]
+name = "lmw_module_cli"
+path = "tests/lmw_module_cli.rs"
 required-features = ["test-helpers"]
 
 [dependencies]
@@ -63,12 +77,14 @@ include_dir = { version = "0.7", optional = true }
 libc = "0.2"
 mime_guess = { version = "2", optional = true }
 regex = "1"
-# The shared TLS client (src/tls.rs): rustls with the ring provider (no aws-lc, no process
-# default provider), for the health GET through an `https` proxy and later the Docker TCP
+# The shared TLS client (src/tls.rs): rustls with the aws-lc-rs provider (the same aws-lc-rs
+# as below, which also verifies module signatures; no process default provider), for the health GET through an `https` proxy and later the Docker TCP
 # client. tokio-rustls drives the handshake on a tokio TcpStream. The roots are the system
 # store (rustls-native-certs) plus webpki-roots, the stand-in for Python's certifi.
-rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rustls-native-certs = "0.8.5"
+# Ed25519 verification of module signatures (modules/signing.rs). Static C build, no extra tools.
+aws-lc-rs = "1"
 rusqlite = "0.43.0"
 serde = { version = "1", features = ["derive"] }
 # `preserve_order`: the system-info payload keeps the key order of the Python dict it replaces.
@@ -80,7 +96,7 @@ shell-words = "1"
 subtle = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "process", "net", "time", "io-util", "sync"] }
 tower-http = { version = "0.6", default-features = false, features = ["fs"] }
-tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
 toml = "0.8"
 semver = "1"
 webpki-roots = "1.0.12"
@@ -100,7 +116,7 @@ http-body = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["server", "http1"] }
 # The TLS tests' throwaway CA and leaf certificates (src/tls.rs tests).
-rcgen = "0.14.12"
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
 tempfile = "3.27.0"
 tokio = { version = "1", features = ["rt", "macros", "net", "time", "io-util", "sync", "test-util"] }
 tower = { version = "0.5", default-features = false, features = ["util"] }

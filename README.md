@@ -698,8 +698,9 @@ does not report renders as **"not reported"**, never as `0`: on llama.cpp that
 means KV-cache usage, sleep state, preemptions and MFU are blank rather than
 reassuring. llama.cpp's version is fixed by the warden image (`b12644`); vLLM's
 can be pinned per model under the Docker engine driver. A GGUF-only repository
-ships no tokenizer, so token accounting falls back to a character estimate
-until you set `tokenizer_repo`; the degradation is reported rather than hidden.
+ships no tokenizer the warden can read, so the engine counts the tokens itself
+through its `/tokenize` route, which is still exact; the model page shows which
+of tokenizer, engine or estimate is counting.
 Pick a `.gguf` file in **Add model** and the wizard pre-selects llama.cpp. The
 rest: [What the second engine costs](documents/ARCHITECTURE.md#what-the-second-engine-costs).
 

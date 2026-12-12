@@ -17,6 +17,7 @@ def _clean_registry(monkeypatch):
     monkeypatch.setattr(registry, "_INVALID_MODULES", [])
     monkeypatch.setattr(registry, "_MODULES_UNAVAILABLE", False)
     monkeypatch.setattr(registry, "_MODULES_ALLOW_UNSIGNED", False)
+    monkeypatch.setattr(registry, "_REVOCATION_SERIAL", None)
     monkeypatch.setattr(registry, "REFRESH_RETRY_S", 0.0)
 
 
@@ -81,6 +82,36 @@ def test_newest_release_wins_and_a_prerelease_only_id_needs_a_pin(monkeypatch):
     # The prerelease of an id with a release is used only when pinned.
     assert registry.module_for("strata-like", "2.0.0-rc.1").version == "2.0.0-rc.1"
     assert "is not installed" in registry.version_refusal("strata-like", "9.9.9")
+
+
+def test_a_pinned_version_lmw_refused_says_so(monkeypatch):
+    fake = FakeModules(
+        [entry("strata-like", "1.0.0")],
+        invalid=[
+            {
+                "dir": "/data/modules/strata-2",
+                "id": "strata-like",
+                "version": "2.0.0",
+                "code": "revoked",
+                "reason": "module strata-like 2.0.0 is revoked: bad",
+            },
+            {
+                "dir": "/data/modules/broken",
+                "id": None,
+                "version": None,
+                "code": "parse_error",
+                "reason": "x",
+            },
+        ],
+    )
+    _lmw_modules(monkeypatch, fake)
+    registry.refresh_modules()
+    assert registry.version_refusal("strata-like", "2.0.0") == (
+        "engine module 'strata-like' version '2.0.0' is refused by lmw (revoked)"
+    )
+    # Another version that lmw never saw is still just not installed.
+    assert "is not installed" in registry.version_refusal("strata-like", "3.0.0")
+    assert registry.invalid_modules()[0]["version"] == "2.0.0"
 
 
 def test_lmw_unreachable_at_startup_fails_closed(monkeypatch):
@@ -467,3 +498,55 @@ def test_a_bundled_module_of_any_kind_holds_its_id(monkeypatch, bundled):
     registry.refresh_modules()
     # Unpinned, the data release is never used.
     assert registry.module_for("strata-like") is None
+
+
+SIGNED = {"state": "signed", "key_id": "0123456789abcdef", "key_name": "ci"}
+
+
+def test_listing_with_trust_revocation_and_a_bad_signature_is_read(monkeypatch):
+    bad = {
+        "dir": "/d/x",
+        "id": "evil",
+        "code": "bad_signature",
+        "reason": "signature does not verify",
+    }
+    revoked = {"dir": "/d/y", "id": "old", "code": "revoked", "reason": "key revoked"}
+    nolist = {"dir": "", "id": None, "code": "bad_signature", "reason": "revocation list"}
+    fake = FakeModules(
+        [entry("strata-like", "1.0.0", trust=SIGNED), entry("other", "1.0.0")],
+        invalid=[bad, revoked, nolist],
+    )
+    fake.revocation = {"serial": 7, "source": "data"}
+    _lmw_modules(monkeypatch, fake)
+    registry.refresh_modules()
+    assert "strata-like" in registry.available()
+    assert registry.module_trust("strata-like") == SIGNED
+    assert registry.module_trust("strata-like", "1.0.0") == SIGNED
+    assert registry.module_trust("other") == {"state": "unsigned", "key_id": None, "key_name": None}
+    assert registry.module_trust("strata-like", "9.9.9") is None
+    assert registry.module_trust("vllm") is None
+    assert registry.module_trust(None) is None
+    assert registry.invalid_modules() == [bad, revoked, nolist]
+    assert registry.modules_revocation_serial() == 7
+
+
+def test_revocation_serial_is_none_when_lmw_is_unavailable(monkeypatch):
+    fake = FakeModules([entry("strata-like")])
+    fake.revocation = {"serial": 3, "source": "bundled"}
+    _lmw_modules(monkeypatch, fake)
+    registry.refresh_modules()
+    assert registry.modules_revocation_serial() == 3
+    fake.down = True
+    registry.refresh_modules()
+    assert registry.modules_revocation_serial() is None
+
+
+def test_an_older_lmw_without_trust_or_revocation_still_reads(monkeypatch):
+    e = entry("strata-like")
+    del e["trust"]
+    fake = FakeModules([e])
+    fake.listing = lambda: {"generation": 1, "valid": [e], "invalid": []}  # type: ignore[method-assign]
+    _lmw_modules(monkeypatch, fake)
+    registry.refresh_modules()
+    assert registry.module_trust("strata-like") is None
+    assert registry.modules_revocation_serial() is None

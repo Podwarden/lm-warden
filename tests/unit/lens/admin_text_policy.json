@@ -1,0 +1,774 @@
+{
+  "DELETE /api/admin-tokens/{token_id}": {
+    "class": "text-free",
+    "why": "admin credentials: names, prefixes and audit rows"
+  },
+  "DELETE /api/admin/prices/override": {
+    "class": "text-free",
+    "why": "model price cards and their audit"
+  },
+  "DELETE /api/admin/prompt-lens/wontfix/{rule}": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "DELETE /api/aliases/{alias_id}": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "DELETE /api/cache/models/{repo:path}": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "DELETE /api/chat2/attachments/{attachment_id}": {
+    "class": "own-content",
+    "why": "the admin's own playground chats, turns and attachments"
+  },
+  "DELETE /api/chat2/chats": {
+    "class": "own-content",
+    "why": "the admin's own playground chats, turns and attachments"
+  },
+  "DELETE /api/chat2/chats/{chat_id}": {
+    "class": "own-content",
+    "why": "the admin's own playground chats, turns and attachments"
+  },
+  "DELETE /api/lens/admin/wontfix/{rule}": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "DELETE /api/models/templates/{template_id}": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "DELETE /api/models/{model_id}": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "DELETE /api/models/{model_id}/layout-notice": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "DELETE /api/router/rules/{rule_id}": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "DELETE /api/tokens/{token_id}": {
+    "class": "text-free",
+    "why": "key settings and usage figures; the test call reads /v1/models"
+  },
+  "GET /api/admin-tokens": {
+    "class": "text-free",
+    "why": "admin credentials: names, prefixes and audit rows"
+  },
+  "GET /api/admin-tokens/{token_id}/audit": {
+    "class": "text-free",
+    "why": "admin credentials: names, prefixes and audit rows"
+  },
+  "GET /api/admin/active-requests": {
+    "class": "text-free",
+    "why": "readiness checks or a counter"
+  },
+  "GET /api/admin/lens/rate-cards": {
+    "class": "text-free",
+    "why": "model price cards and their audit"
+  },
+  "GET /api/admin/prices": {
+    "class": "text-free",
+    "why": "model price cards and their audit"
+  },
+  "GET /api/admin/prices/audit": {
+    "class": "text-free",
+    "why": "model price cards and their audit"
+  },
+  "GET /api/admin/prices/models": {
+    "class": "text-free",
+    "why": "model price cards and their audit"
+  },
+  "GET /api/admin/prompt-lens/compare": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "GET /api/admin/prompt-lens/fleet": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "GET /api/admin/prompt-lens/kept": {
+    "class": "text-free",
+    "why": "kept list: summary_of, ids, timestamps and token counts"
+  },
+  "GET /api/admin/prompt-lens/kept/{req_id}": {
+    "class": "gated",
+    "why": "events through text_free under memory-only"
+  },
+  "GET /api/admin/prompt-lens/media/{media_id}": {
+    "class": "gated",
+    "why": "403 ADMIN_TEXT_REFUSED under memory-only"
+  },
+  "GET /api/admin/prompt-lens/requests/{req_id}/findings": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "GET /api/admin/prompt-lens/requests/{req_id}/section/{kind}": {
+    "class": "gated",
+    "why": "403 ADMIN_TEXT_REFUSED under memory-only"
+  },
+  "GET /api/admin/prompt-lens/served": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "GET /api/admin/prompt-lens/sessions": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "GET /api/admin/prompt-lens/sessions/{ref}/report": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "GET /api/admin/prompt-lens/sessions/{ref}/scorecard": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "GET /api/admin/prompt-lens/status": {
+    "class": "text-free",
+    "why": "the switch and its source"
+  },
+  "GET /api/admin/prompt-lens/stream": {
+    "class": "gated",
+    "why": "events through text_free under memory-only"
+  },
+  "GET /api/admin/prompt-lens/trends": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "GET /api/admin/prompt-lens/versions": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "GET /api/admin/prompt-lens/wontfix": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "GET /api/admin/readiness": {
+    "class": "text-free",
+    "why": "readiness checks or a counter"
+  },
+  "GET /api/aliases": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "GET /api/aliases/{alias_id}": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "GET /api/cache/models": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "GET /api/capture/{request_id}": {
+    "class": "gated",
+    "why": "debug capture: no capture store under memory-only, so 404"
+  },
+  "GET /api/chat2/_whoami": {
+    "class": "own-content",
+    "why": "the admin's own playground chats, turns and attachments"
+  },
+  "GET /api/chat2/budget": {
+    "class": "own-content",
+    "why": "the admin's own playground chats, turns and attachments"
+  },
+  "GET /api/chat2/chats": {
+    "class": "own-content",
+    "why": "the admin's own playground chats, turns and attachments"
+  },
+  "GET /api/chat2/chats/{chat_id}": {
+    "class": "own-content",
+    "why": "the admin's own playground chats, turns and attachments"
+  },
+  "GET /api/chat2/chats/{chat_id}/turn/live": {
+    "class": "own-content",
+    "why": "the admin's own playground chats, turns and attachments"
+  },
+  "GET /api/chat2/defaults": {
+    "class": "own-content",
+    "why": "the admin's own playground chats, turns and attachments"
+  },
+  "GET /api/chat2/models": {
+    "class": "own-content",
+    "why": "the admin's own playground chats, turns and attachments"
+  },
+  "GET /api/connect/clients": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "GET /api/edition": {
+    "class": "text-free",
+    "why": "build and schema information"
+  },
+  "GET /api/guard/events": {
+    "class": "text-free",
+    "why": "guard settings, packs and events: rule ids, roles, kinds, lengths, placeholders"
+  },
+  "GET /api/guard/packs": {
+    "class": "text-free",
+    "why": "guard settings, packs and events: rule ids, roles, kinds, lengths, placeholders"
+  },
+  "GET /api/guard/settings": {
+    "class": "text-free",
+    "why": "guard settings, packs and events: rule ids, roles, kinds, lengths, placeholders"
+  },
+  "GET /api/header/metrics/stream": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "GET /api/kv/live": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "GET /api/kv/metrics": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "GET /api/kv/usage": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "GET /api/lens/admin/compare": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "GET /api/lens/admin/fleet": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "GET /api/lens/admin/requests": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "GET /api/lens/admin/requests/{req_id}": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "GET /api/lens/admin/requests/{req_id}/diff": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "GET /api/lens/admin/requests/{req_id}/findings": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "GET /api/lens/admin/score": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "GET /api/lens/admin/sessions": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "GET /api/lens/admin/sessions/{ref}/cost": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "GET /api/lens/admin/sessions/{ref}/findings": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "GET /api/lens/admin/sessions/{ref}/report": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "GET /api/lens/admin/sessions/{ref}/scorecard": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "GET /api/lens/admin/trends": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "GET /api/lens/admin/versions": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "GET /api/lens/admin/wontfix": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "GET /api/models": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "GET /api/models/discover": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "GET /api/models/load-progress": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "GET /api/models/templates": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "GET /api/models/{model_id}": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "GET /api/models/{model_id}/capabilities": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "GET /api/models/{model_id}/dp-routing": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "GET /api/models/{model_id}/effective-argv": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "GET /api/models/{model_id}/load-progress": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "GET /api/models/{model_id}/logs/stream": {
+    "class": "gated",
+    "why": "engine log: request logging is refused at load under memory-only (Task 7)"
+  },
+  "GET /api/models/{model_id}/pull/progress": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "GET /api/models/{model_id}/settings": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "GET /api/models/{model_id}/suggest-config": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "GET /api/models/{model_id}/try-stack": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "GET /api/openapi.json": {
+    "class": "text-free",
+    "why": "build and schema information"
+  },
+  "GET /api/presets": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "GET /api/requests/{request_id}": {
+    "class": "text-free",
+    "why": "request_history figures: ids, counts and codes"
+  },
+  "GET /api/router/decisions": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "GET /api/router/rules": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "GET /api/router/settings": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "GET /api/router/stats": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "GET /api/sessions": {
+    "class": "text-free",
+    "why": "request_history figures: ids, counts and codes"
+  },
+  "GET /api/sessions/{session_id}": {
+    "class": "text-free",
+    "why": "request_history figures: ids, counts and codes"
+  },
+  "GET /api/settings/env": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "GET /api/settings/runtime": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "GET /api/stats/forest": {
+    "class": "text-free",
+    "why": "request and engine figures, no text"
+  },
+  "GET /api/stats/gpus": {
+    "class": "text-free",
+    "why": "request and engine figures, no text"
+  },
+  "GET /api/stats/live": {
+    "class": "text-free",
+    "why": "request and engine figures, no text"
+  },
+  "GET /api/stats/live/finished": {
+    "class": "text-free",
+    "why": "request and engine figures, no text"
+  },
+  "GET /api/stats/models": {
+    "class": "text-free",
+    "why": "request and engine figures, no text"
+  },
+  "GET /api/stats/requests": {
+    "class": "text-free",
+    "why": "request and engine figures, no text"
+  },
+  "GET /api/stats/v2/bookkeeping": {
+    "class": "text-free",
+    "why": "request and engine figures, no text"
+  },
+  "GET /api/stats/v2/cache": {
+    "class": "text-free",
+    "why": "request and engine figures, no text"
+  },
+  "GET /api/stats/v2/latency": {
+    "class": "text-free",
+    "why": "request and engine figures, no text"
+  },
+  "GET /api/stats/v2/overview": {
+    "class": "text-free",
+    "why": "request and engine figures, no text"
+  },
+  "GET /api/stats/v2/prefill-model": {
+    "class": "text-free",
+    "why": "request and engine figures, no text"
+  },
+  "GET /api/stats/v2/requests": {
+    "class": "text-free",
+    "why": "request and engine figures, no text"
+  },
+  "GET /api/stats/v2/speed": {
+    "class": "text-free",
+    "why": "request and engine figures, no text"
+  },
+  "GET /api/stats/v2/throughput": {
+    "class": "text-free",
+    "why": "request and engine figures, no text"
+  },
+  "GET /api/stats/v2/tokens-per-key": {
+    "class": "text-free",
+    "why": "request and engine figures, no text"
+  },
+  "GET /api/system/backends": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "GET /api/system/engine": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "GET /api/system/gpus": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "GET /api/system/info": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "GET /api/system/kv-store": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "GET /api/system/update-status": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "GET /api/templates/engine-versions": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "GET /api/tokens": {
+    "class": "text-free",
+    "why": "key settings and usage figures; the test call reads /v1/models"
+  },
+  "GET /api/tokens/{token_id}": {
+    "class": "text-free",
+    "why": "key settings and usage figures; the test call reads /v1/models"
+  },
+  "GET /api/tokens/{token_id}/cache": {
+    "class": "text-free",
+    "why": "key settings and usage figures; the test call reads /v1/models"
+  },
+  "GET /api/tokens/{token_id}/series": {
+    "class": "text-free",
+    "why": "key settings and usage figures; the test call reads /v1/models"
+  },
+  "GET /api/tokens/{token_id}/usage": {
+    "class": "text-free",
+    "why": "key settings and usage figures; the test call reads /v1/models"
+  },
+  "GET /api/version": {
+    "class": "text-free",
+    "why": "build and schema information"
+  },
+  "PATCH /api/aliases/{alias_id}": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "PATCH /api/chat2/chats/{chat_id}": {
+    "class": "own-content",
+    "why": "the admin's own playground chats, turns and attachments"
+  },
+  "PATCH /api/models/{model_id}/settings": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "PATCH /api/router/rules/{rule_id}": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "PATCH /api/router/settings": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "PATCH /api/settings/env": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "PATCH /api/settings/runtime": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "PATCH /api/tokens/{token_id}": {
+    "class": "text-free",
+    "why": "key settings and usage figures; the test call reads /v1/models"
+  },
+  "POST /api/admin-tokens": {
+    "class": "text-free",
+    "why": "admin credentials: names, prefixes and audit rows"
+  },
+  "POST /api/admin-tokens/{token_id}/rotate": {
+    "class": "text-free",
+    "why": "admin credentials: names, prefixes and audit rows"
+  },
+  "POST /api/admin/prices/refresh": {
+    "class": "text-free",
+    "why": "model price cards and their audit"
+  },
+  "POST /api/aliases": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "POST /api/auth/logout": {
+    "class": "text-free",
+    "why": "the admin's own session and stream tickets"
+  },
+  "POST /api/auth/sse-ticket": {
+    "class": "text-free",
+    "why": "the admin's own session and stream tickets"
+  },
+  "POST /api/cache/models/gc": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "POST /api/chat/completions": {
+    "class": "own-content",
+    "why": "the admin's own playground conversation"
+  },
+  "POST /api/chat/playground/ensure": {
+    "class": "own-content",
+    "why": "the admin's own playground key"
+  },
+  "POST /api/chat2/attachments": {
+    "class": "own-content",
+    "why": "the admin's own playground chats, turns and attachments"
+  },
+  "POST /api/chat2/chats": {
+    "class": "own-content",
+    "why": "the admin's own playground chats, turns and attachments"
+  },
+  "POST /api/chat2/chats/{chat_id}/fork": {
+    "class": "own-content",
+    "why": "the admin's own playground chats, turns and attachments"
+  },
+  "POST /api/chat2/chats/{chat_id}/turn/abort": {
+    "class": "own-content",
+    "why": "the admin's own playground chats, turns and attachments"
+  },
+  "POST /api/chat2/chats/{chat_id}/turns": {
+    "class": "own-content",
+    "why": "the admin's own playground chats, turns and attachments"
+  },
+  "POST /api/forest/logout": {
+    "class": "text-free",
+    "why": "sign-out"
+  },
+  "POST /api/guard/test": {
+    "class": "own-content",
+    "why": "echoes the admin's own test input"
+  },
+  "POST /api/kv/warm": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "POST /api/lens/mcp": {
+    "class": "text-free",
+    "why": "the MCP door: every tool is classified under mcp:"
+  },
+  "POST /api/models": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "POST /api/models/fit-preview": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "POST /api/models/templates": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "POST /api/models/{model_id}/load": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "POST /api/models/{model_id}/pull": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "POST /api/models/{model_id}/stress": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "POST /api/models/{model_id}/stress/apply": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "POST /api/models/{model_id}/try-stack": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "POST /api/models/{model_id}/try-stack/{attempt_id}": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "POST /api/models/{model_id}/unload": {
+    "class": "text-free",
+    "why": "model rows, load, stress and engine settings: no request text"
+  },
+  "POST /api/router/rules": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "POST /api/router/stats/reset": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "POST /api/system/update-status/dismiss": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "POST /api/tokens": {
+    "class": "text-free",
+    "why": "key settings and usage figures; the test call reads /v1/models"
+  },
+  "POST /api/tokens/{token_id}/kv-reset": {
+    "class": "text-free",
+    "why": "key settings and usage figures; the test call reads /v1/models"
+  },
+  "POST /api/tokens/{token_id}/rotate": {
+    "class": "text-free",
+    "why": "key settings and usage figures; the test call reads /v1/models"
+  },
+  "POST /api/tokens/{token_id}/test": {
+    "class": "text-free",
+    "why": "key settings and usage figures; the test call reads /v1/models"
+  },
+  "PUT /api/admin/lens/rate-cards": {
+    "class": "text-free",
+    "why": "model price cards and their audit"
+  },
+  "PUT /api/admin/lens/reference-card/{model_id}": {
+    "class": "text-free",
+    "why": "model price cards and their audit"
+  },
+  "PUT /api/admin/prices/override": {
+    "class": "text-free",
+    "why": "model price cards and their audit"
+  },
+  "PUT /api/admin/prices/settings": {
+    "class": "text-free",
+    "why": "model price cards and their audit"
+  },
+  "PUT /api/admin/prompt-lens/wontfix/{rule}": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "PUT /api/chat2/defaults": {
+    "class": "own-content",
+    "why": "the admin's own playground chats, turns and attachments"
+  },
+  "PUT /api/guard/settings": {
+    "class": "text-free",
+    "why": "guard settings, packs and events: rule ids, roles, kinds, lengths, placeholders"
+  },
+  "PUT /api/lens/admin/wontfix/{rule}": {
+    "class": "text-free",
+    "why": "Prompt Lens analysis: codes, counts, sizes, positions, keyed hashes and ids (A-10)"
+  },
+  "PUT /api/router/rules/order": {
+    "class": "text-free",
+    "why": "configuration, figures or decisions metadata: no request text"
+  },
+  "mcp:lens_admin_compare_versions": {
+    "class": "text-free",
+    "why": "a thin wrapper over the same service/api_reads reads as /api/lens/admin"
+  },
+  "mcp:lens_admin_explain_request": {
+    "class": "text-free",
+    "why": "a thin wrapper over the same service/api_reads reads as /api/lens/admin"
+  },
+  "mcp:lens_admin_findings": {
+    "class": "text-free",
+    "why": "a thin wrapper over the same service/api_reads reads as /api/lens/admin"
+  },
+  "mcp:lens_admin_list_requests": {
+    "class": "text-free",
+    "why": "a thin wrapper over the same service/api_reads reads as /api/lens/admin"
+  },
+  "mcp:lens_admin_list_sessions": {
+    "class": "text-free",
+    "why": "a thin wrapper over the same service/api_reads reads as /api/lens/admin"
+  },
+  "mcp:lens_admin_score": {
+    "class": "text-free",
+    "why": "a thin wrapper over the same service/api_reads reads as /api/lens/admin"
+  },
+  "mcp:lens_admin_scorecard": {
+    "class": "text-free",
+    "why": "a thin wrapper over the same service/api_reads reads as /api/lens/admin"
+  },
+  "mcp:lens_admin_session_cost": {
+    "class": "text-free",
+    "why": "a thin wrapper over the same service/api_reads reads as /api/lens/admin"
+  },
+  "mcp:lens_admin_trends": {
+    "class": "text-free",
+    "why": "a thin wrapper over the same service/api_reads reads as /api/lens/admin"
+  },
+  "mcp:lens_admin_turn_diff": {
+    "class": "text-free",
+    "why": "a thin wrapper over the same service/api_reads reads as /api/lens/admin"
+  },
+  "mcp:lens_admin_versions": {
+    "class": "text-free",
+    "why": "a thin wrapper over the same service/api_reads reads as /api/lens/admin"
+  },
+  "mcp:lens_admin_wait_for_request": {
+    "class": "text-free",
+    "why": "a thin wrapper over the same service/api_reads reads as /api/lens/admin"
+  },
+  "mcp:lens_admin_wontfix": {
+    "class": "text-free",
+    "why": "a thin wrapper over the same service/api_reads reads as /api/lens/admin"
+  },
+  "mcp:list_skills": {
+    "class": "text-free",
+    "why": "the shipped guides, no request data"
+  },
+  "mcp:load_skill": {
+    "class": "text-free",
+    "why": "the shipped guides, no request data"
+  }
+}

@@ -133,7 +133,11 @@ def thinking_policy_supported_for(row: ModelRow, hf_cache_dir: Path | None) -> b
     return chat_template_suggests_reasoning(template)
 
 
-def _serialise(row: ModelRow, hf_cache_dir: Path | None = None) -> dict[str, Any]:
+def _serialise(
+    row: ModelRow,
+    hf_cache_dir: Path | None = None,
+    token_counting: dict[str, str | None] | None = None,
+) -> dict[str, Any]:
     """Everything ``ModelRow`` carries, minus ``_PRIVATE_FIELDS``.
 
     The engine pin is presented as a nested object (``None`` until a channel is
@@ -178,18 +182,29 @@ def _serialise(row: ModelRow, hf_cache_dir: Path | None = None) -> dict[str, Any
             "image": row.engine_image,
         }
     )
+    # #369: how this model's tokens are counted right now. Runtime state held by the
+    # proxy's tokenizer cache, not a column; null until the model's first count.
+    body["token_counting"] = token_counting
     return body
 
 
-def model_summary(row: ModelRow, hf_cache_dir: Path | None = None) -> dict[str, Any]:
+def model_summary(
+    row: ModelRow,
+    hf_cache_dir: Path | None = None,
+    token_counting: dict[str, str | None] | None = None,
+) -> dict[str, Any]:
     """One row of ``GET /api/models``.
 
     Field-for-field identical to ``model_detail`` -- see the module docstring
     for why the two used to diverge and why that was a bug, not a design.
     """
-    return _serialise(row, hf_cache_dir)
+    return _serialise(row, hf_cache_dir, token_counting)
 
 
-def model_detail(row: ModelRow, hf_cache_dir: Path | None = None) -> dict[str, Any]:
+def model_detail(
+    row: ModelRow,
+    hf_cache_dir: Path | None = None,
+    token_counting: dict[str, str | None] | None = None,
+) -> dict[str, Any]:
     """The body of ``GET /api/models/{id}``."""
-    return _serialise(row, hf_cache_dir)
+    return _serialise(row, hf_cache_dir, token_counting)

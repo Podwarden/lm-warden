@@ -56,10 +56,10 @@ pub fn apply_gpu_probe_override(mode: ProbeMode, conn: &Connection) -> ProbeMode
             .iter()
             .map(|c| if c.is_empty() { "(blank)" } else { c })
             .collect();
-        eprintln!(
-            "lmw: saved environment setting ignored: VW_GPU_PROBE: one of {}",
+        crate::eprint_line(&format!(
+            "saved environment setting ignored: VW_GPU_PROBE: one of {}",
             choices.join(", ")
-        );
+        ));
         return mode;
     }
     // Blank removes the variable, and an unset VW_GPU_PROBE is `auto`.
@@ -83,7 +83,9 @@ pub fn apply_log_max_bytes_override(env: Option<String>, conn: &Connection) -> O
         return None;
     }
     let ignored = |why: &str| {
-        eprintln!("lmw: saved environment setting ignored: VW_ENGINE_LOG_MAX_BYTES: {why}");
+        crate::eprint_line(&format!(
+            "saved environment setting ignored: VW_ENGINE_LOG_MAX_BYTES: {why}"
+        ));
         env.clone()
     };
     match crate::gpu::smi::py_float(text) {

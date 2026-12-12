@@ -1,0 +1,22 @@
+{
+ "key": {},
+ "lens": false,
+ "server": "main",
+ "steps": [
+  {
+   "body": {
+    "messages": [
+     {
+      "content": "case chat_alias_non_ascii: naïve café — 日本語 😀",
+      "role": "user"
+     }
+    ],
+    "model": "contract-alias"
+   },
+   "headers": {},
+   "method": "POST",
+   "path": "/v1/chat/completions",
+   "stream_read": "all"
+  }
+ ]
+}

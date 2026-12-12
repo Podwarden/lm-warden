@@ -1,0 +1,32 @@
+{
+ "network_key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+ "steps": [
+  {
+   "columns": {
+    "kvsig_compaction_request": null,
+    "kvsig_conv": null,
+    "kvsig_divergence_cause": null,
+    "kvsig_divergence_cause_own": null,
+    "kvsig_edge": null,
+    "kvsig_head": null,
+    "kvsig_node": null,
+    "kvsig_parent_node": null,
+    "kvsig_parent_req": null,
+    "kvsig_reply_msg": null,
+    "kvsig_sess_ref": null,
+    "kvsig_session": null,
+    "kvsig_shape": null,
+    "kvsig_toolset": null
+   },
+   "engine_bodies": [
+    {
+     "max_tokens": 8,
+     "model": "contract-v1",
+     "priority": -5,
+     "prompt": "case completions_json: once upon"
+    }
+   ],
+   "step": 1
+  }
+ ]
+}

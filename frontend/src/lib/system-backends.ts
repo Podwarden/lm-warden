@@ -44,6 +44,30 @@ export interface BackendCapability {
   module_versions: string[];
   /** False when every installed version is a prerelease: a model must then pin one. */
   has_release: boolean;
+  /**
+   * lmw's verdict on the module an unpinned model would use; null for a built-in
+   * engine (or an lmw that does not report trust).
+   */
+  module_trust: ModuleTrust | null;
+}
+
+/** How lmw trusts an engine module: shipped with lmw, signed by a known key, or neither. */
+export interface ModuleTrust {
+  state: "bundled" | "signed" | "unsigned";
+  /** 16 hex characters; null unless signed. */
+  key_id: string | null;
+  key_name: string | null;
+}
+
+/** An engine manifest lmw refused. `id` is null for a revocation-list problem. */
+export interface InvalidModule {
+  dir: string;
+  id: string | null;
+  /** The manifest's version; null when the manifest did not parse. */
+  version: string | null;
+  /** e.g. parse_error, bad_signature, unknown_key, payload_mismatch, revoked. */
+  code: string;
+  reason: string;
 }
 
 export interface SystemBackends {
@@ -51,6 +75,11 @@ export interface SystemBackends {
   driver: string;
   engine_version: string | null;
   backends: BackendCapability[];
+  invalid_modules: InvalidModule[];
+  /** lmw loads unsigned modules (VW_MODULES_ALLOW_UNSIGNED=1). */
+  modules_allow_unsigned: boolean;
+  /** Serial of the revocation list lmw applies; null when lmw was not read. */
+  modules_revocation_serial: number | null;
 }
 
 /**

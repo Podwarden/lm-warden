@@ -1,0 +1,14 @@
+[
+ {
+  "body": "{\"messages\": [{\"content\": \"case tuned_runaway_enforce: think forever\", \"role\": \"user\"}], \"model\": \"contract-v1\", \"stream\": true, \"priority\": -5}",
+  "headers": [
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "method": "POST",
+  "path": "/v1/chat/completions",
+  "step": 1
+ }
+]

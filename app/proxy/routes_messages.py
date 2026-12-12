@@ -299,11 +299,7 @@ async def _count_local(
     request: Request, req: CountTokensRequest, oai: dict[str, Any], target: tuple[Any, ...]
 ) -> Response:
     model = target[0]
-    n = await request.app.state.tokenizers.count(
-        model.hf_repo,
-        count_text(oai),
-        fallback_repo=getattr(model, "tokenizer_repo", None),
-    )
+    n = await request.app.state.tokenizers.count(model, count_text(oai))
     return JSONResponse({"input_tokens": n})
 
 

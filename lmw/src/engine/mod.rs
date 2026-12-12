@@ -11,6 +11,7 @@ pub mod docker;
 pub mod health;
 pub mod load;
 pub mod log;
+pub mod prompt_logging;
 pub mod reaper;
 pub mod supervisor;
 pub mod sweep;
@@ -22,7 +23,7 @@ pub mod watch_api;
 pub(crate) fn say(msg: String) {
     #[cfg(test)]
     capture::push(&msg);
-    eprintln!("lmw: {msg}");
+    crate::eprint_line(&msg);
 }
 
 #[cfg(test)]

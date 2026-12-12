@@ -294,6 +294,7 @@ export const ENV_FIELDS: EnvFieldSpec[] = [
   ro("VW_COOKIE_SECRET", "advanced", "host", "Session cookie secret"),
   ro("VW_JWT_SECRET", "advanced", "host", "API token secret"),
   ro("LM_SETUP_CODE", "advanced", "host", "Setup code"),
+  ro("LM_SETUP_CODE_WHERE", "advanced", "host", "Where the setup code is shown", "env, or os-console: LM Warden OS shows it on the box's console."),
   { ...ro("LM_BOOTSTRAP_ADMIN_USERNAME", "advanced", "host", "First admin, set at install"), reason: "set at install; change it in the host environment" },
   ro("LM_BOOTSTRAP_ADMIN_PASSWORD", "advanced", "host", "First admin's password, set at install"),
 ];

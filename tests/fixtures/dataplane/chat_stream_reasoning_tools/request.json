@@ -1,0 +1,39 @@
+{
+ "key": {},
+ "lens": false,
+ "server": "main",
+ "steps": [
+  {
+   "body": {
+    "messages": [
+     {
+      "content": "case chat_stream_reasoning_tools: weather in Oslo",
+      "role": "user"
+     }
+    ],
+    "model": "contract-v1",
+    "stream": true,
+    "tools": [
+     {
+      "function": {
+       "name": "get_weather",
+       "parameters": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "type": "object"
+       }
+      },
+      "type": "function"
+     }
+    ]
+   },
+   "headers": {},
+   "method": "POST",
+   "path": "/v1/chat/completions",
+   "stream_read": "all"
+  }
+ ]
+}

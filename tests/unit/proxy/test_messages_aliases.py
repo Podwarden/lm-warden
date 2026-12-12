@@ -185,7 +185,7 @@ def test_count_tokens_resolves_alias(tmp_data_dir, client, on):
     if up is not None:
         assert not up.called
     # counted with the target's tokenizer
-    assert client.app.state.tokenizers.count.call_args.args[0] == "r"
+    assert client.app.state.tokenizers.count.call_args.args[0].hf_repo == "r"
 
 
 def test_router_guard_sees_the_alias(tmp_data_dir, client):

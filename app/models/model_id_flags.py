@@ -99,6 +99,36 @@ def long_flag_in(backend: str, extra_args: list[str], floors: dict[str, str]) ->
     return None
 
 
+#: ``extra_args`` flags that choose the tokenizer the engine counts with: (flag, abbreviation
+#: floor) for the tokenizer and for its revision. Backends not listed here are not consulted.
+TOKENIZER_FLAGS: dict[str, tuple[tuple[str, str], tuple[str, str]]] = {
+    "vllm": (("--tokenizer", "--tokenizer"), ("--tokenizer-revision", "--tokenizer-r")),
+}
+
+
+def last_long_flag_value(backend: str, extra_args: list[str], full: str, floor: str) -> str | None:
+    """The value of the LAST ``extra_args`` token that reaches the long flag ``full``.
+
+    Both ``--x value`` and ``--x=value`` count, with the backend's underscore and
+    abbreviation rules (see :func:`long_flag_in`). The engine's parser keeps the last
+    value given, so this is the one in effect. None when no token sets it or the last
+    one has no value.
+    """
+    found: str | None = None
+    args = [str(a) for a in extra_args]
+    for i, tok in enumerate(args):
+        name = _long_name(backend, tok)
+        if name is None or not _reaches(backend, name, full, floor):
+            continue
+        if "=" in tok:
+            found = tok.partition("=")[2]
+        elif i + 1 < len(args):
+            found = args[i + 1]
+        else:
+            found = None
+    return found
+
+
 def _is_model_id_name(backend: str, name: str) -> bool:
     """True if a normalised, abbrev-resolved long name is this backend's flag."""
     if backend in _ALLOW_ABBREV:

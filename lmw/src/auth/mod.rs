@@ -391,7 +391,7 @@ impl Verifier {
             });
         }
         let found = tokens::find_by_plaintext(&self.conn(), secret).map_err(|e| {
-            eprintln!("lmw: auth: reading api_tokens: {e}");
+            crate::eprint_line(&format!("auth: reading api_tokens: {e}"));
             Refusal::internal()
         })?;
         let Some((row, now)) = found else {
@@ -434,7 +434,7 @@ impl Verifier {
             _ => return Err(ended()),
         };
         let active = tokens::session_active(&self.conn(), sid, &subject).map_err(|e| {
-            eprintln!("lmw: auth: reading auth_sessions: {e}");
+            crate::eprint_line(&format!("auth: reading auth_sessions: {e}"));
             Refusal::internal()
         })?;
         if !active {

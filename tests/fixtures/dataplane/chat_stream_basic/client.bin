@@ -1,0 +1,14 @@
+data: {"id":"chatcmpl-fake-basic","object":"chat.completion.chunk","created":1700000000,"model":"contract-v1","choices":[{"index":0,"delta":{"role":"assistant","content":""},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fake-basic","object":"chat.completion.chunk","created":1700000000,"model":"contract-v1","choices":[{"index":0,"delta":{"content":"Hello"},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fake-basic","object":"chat.completion.chunk","created":1700000000,"model":"contract-v1","choices":[{"index":0,"delta":{"content":" there"},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fake-basic","object":"chat.completion.chunk","created":1700000000,"model":"contract-v1","choices":[{"index":0,"delta":{"content":", friend."},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fake-basic","object":"chat.completion.chunk","created":1700000000,"model":"contract-v1","choices":[{"index":0,"delta":{"content":""},"logprobs":null,"finish_reason":"stop","stop_reason":null}]}
+
+data: {"id":"chatcmpl-fake-basic","object":"chat.completion.chunk","created":1700000000,"model":"contract-v1","choices":[],"usage":{"prompt_tokens":12,"total_tokens":15,"completion_tokens":3}}
+
+data: [DONE]
+

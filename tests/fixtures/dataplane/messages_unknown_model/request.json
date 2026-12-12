@@ -1,0 +1,23 @@
+{
+ "key": {},
+ "lens": false,
+ "server": "main",
+ "steps": [
+  {
+   "body": {
+    "max_tokens": 32,
+    "messages": [
+     {
+      "content": "case messages_unknown_model: hello",
+      "role": "user"
+     }
+    ],
+    "model": "contract-v1-missing"
+   },
+   "headers": {},
+   "method": "POST",
+   "path": "/v1/messages",
+   "stream_read": "all"
+  }
+ ]
+}

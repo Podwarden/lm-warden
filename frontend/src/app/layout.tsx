@@ -6,6 +6,7 @@ import { NavBar } from '@/components/nav-bar';
 import { SessionGate } from '@/components/session-gate';
 import { BreadcrumbHeader } from '@/components/breadcrumb-header';
 import { UpdateBanner } from '@/components/update-banner';
+import { UnsignedModulesBanner } from '@/components/modules/unsigned-modules-banner';
 import { NavStackProvider } from '@/lib/nav-stack';
 
 export const metadata = { title: 'LM Warden', description: 'LLM operator UI' };
@@ -22,6 +23,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <NavStackProvider>
             <NavBar />
             <UpdateBanner />
+            <UnsignedModulesBanner />
             <BreadcrumbHeader />
             {/* id="app-root" is the target of @podwarden/chat-ui's Modal
                 rootInertId — chat2/page.tsx passes rootInertId="app-root" so

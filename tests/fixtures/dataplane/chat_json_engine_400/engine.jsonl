@@ -1,0 +1,3 @@
+# llama.cpp's context-size error envelope, status 400.
+{"status": 400, "headers": [["content-type", "application/json"]]}
+{"write": "{\"error\":{\"code\":400,\"message\":\"the request exceeds the available context size, try increasing it\",\"type\":\"exceed_context_size_error\",\"n_prompt_tokens\":9000,\"n_ctx\":8192}}"}

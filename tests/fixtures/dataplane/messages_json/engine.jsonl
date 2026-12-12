@@ -1,0 +1,3 @@
+# A non-stream vLLM reply that stopped on the client's stop sequence, with a prefix-cache hit (cached_tokens 4).
+{"status": 200, "headers": [["content-type", "application/json"]]}
+{"write": "{\"id\":\"chatcmpl-fake-msgjson\",\"object\":\"chat.completion\",\"created\":1700000000,\"model\":\"contract-v1\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"Hi there.\",\"refusal\":null,\"annotations\":null,\"audio\":null,\"function_call\":null,\"tool_calls\":[],\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":\"END\"}],\"usage\":{\"prompt_tokens\":12,\"total_tokens\":15,\"completion_tokens\":3,\"prompt_tokens_details\":{\"cached_tokens\":4}},\"prompt_logprobs\":null,\"kv_transfer_params\":null}"}

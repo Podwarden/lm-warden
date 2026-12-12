@@ -1,0 +1,19 @@
+{
+ "key": {},
+ "lens": false,
+ "server": "main",
+ "steps": [
+  {
+   "body": {
+    "input": "case responses_engine_error: too long",
+    "model": "contract-v1",
+    "store": false,
+    "stream": true
+   },
+   "headers": {},
+   "method": "POST",
+   "path": "/v1/responses",
+   "stream_read": "all"
+  }
+ ]
+}

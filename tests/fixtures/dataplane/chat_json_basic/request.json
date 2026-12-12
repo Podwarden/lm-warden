@@ -1,0 +1,22 @@
+{
+ "key": {},
+ "lens": false,
+ "server": "main",
+ "steps": [
+  {
+   "body": {
+    "messages": [
+     {
+      "content": "case chat_json_basic: say hi",
+      "role": "user"
+     }
+    ],
+    "model": "contract-v1"
+   },
+   "headers": {},
+   "method": "POST",
+   "path": "/v1/chat/completions",
+   "stream_read": "all"
+  }
+ ]
+}

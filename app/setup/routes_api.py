@@ -12,6 +12,7 @@ from app.setup.bootstrap import close_setup, code_required, require_setup_code
 from app.setup.state_machine import next_step
 from app.system import gpu as gpu_mod
 from app.system import hf as hf_mod
+from app.system import lmw_internal
 
 
 def _hash_password(plaintext: str) -> str:
@@ -19,8 +20,9 @@ def _hash_password(plaintext: str) -> str:
 
 
 router = APIRouter(prefix="/api/setup")
-#: Every state-changing setup call needs the one-time setup code (or comes from
-#: the macOS app's own window). See app/setup/bootstrap.py.
+#: Every setup route but GET /state needs the one-time setup code (or comes from
+#: the macOS app's own window). See app/setup/bootstrap.py; the inventory in
+#: tests/unit/setup/test_setup_route_inventory.py fails on an unclassified route.
 _LOCKED = [Depends(require_setup_code)]
 
 
@@ -30,8 +32,9 @@ async def get_state(request: Request):
     # reports {"step": "welcome", "done": false, ...}; the frontend uses this
     # to funnel first-run visitors to /setup/welcome instead of the sign-in
     # form. code_required says whether the wizard must ask for the setup code,
-    # code_source where the operator finds it ("env": LM_SETUP_CODE, "file":
-    # <data dir>/setup-code and the log).
+    # code_source where the operator finds it ("env": LM_SETUP_CODE, "os-console":
+    # LM_SETUP_CODE shown on LM Warden OS's console, "file": <data dir>/setup-code
+    # and the log).
     settings = request.app.state.settings
     async with open_db(settings.db_path) as db:
         repo = SetupRepo(db)
@@ -76,25 +79,45 @@ class GpuInfoOut(BaseModel):
     utilization_pct: int
 
 
-@router.get("/gpus", response_model=list[GpuInfoOut])
+GPU_DETECTION_UNAVAILABLE = "GPU detection is not available yet; try again in a moment."
+
+
+async def _detected_gpus() -> list[gpu_mod.GpuInfo]:
+    """The GPUs lmw reports, or 503 when it does not answer. A probe that did
+    not answer is never "no GPUs": the empty allow-list recorded then could not
+    be changed later (#371)."""
+    try:
+        return await gpu_mod.detect_gpus()
+    except lmw_internal.Unavailable as e:
+        raise HTTPException(503, GPU_DETECTION_UNAVAILABLE) from e
+
+
+@router.get("/gpus", response_model=list[GpuInfoOut], dependencies=_LOCKED)
 async def get_gpus(request: Request):
-    # Hide endpoint once setup is complete — don't leak GPU info post-setup.
+    # The GPU inventory is for whoever holds the setup code: before setup,
+    # anyone on the network can reach this route. Hidden once setup is
+    # complete (404), so a finished install does not report its hardware.
     settings = request.app.state.settings
     async with open_db(settings.db_path) as db:
         repo = SetupRepo(db)
         state = await repo.get()
         if state.step == "done":
             raise HTTPException(404, "setup complete")
-    gpus = await gpu_mod.query_gpus()
+    gpus = await _detected_gpus()
     return [asdict(g) for g in gpus]
 
 
 @router.post("/gpus", dependencies=_LOCKED)
 async def post_gpus(body: GpusBody, request: Request):
     settings = request.app.state.settings
-    detected = await gpu_mod.query_gpus()
+    detected = await _detected_gpus()
     valid_indices = {g.index for g in detected}
-    if not body.allowed_gpu_indices:
+    # A host with no GPU finishes setup with an empty allow-list (#371): it can
+    # still serve cloud routers and connectors, which need none. Where GPUs
+    # exist, the operator must pick at least one. An empty list is "nothing
+    # allowed" downstream (app/system/routes_gpus.py::_allowed_gpu_indices),
+    # the same record the bootstrap-admin path writes on a GPU-less box.
+    if not body.allowed_gpu_indices and valid_indices:
         raise HTTPException(400, "must select at least one GPU")
     requested = set(body.allowed_gpu_indices)
     if not requested.issubset(valid_indices):

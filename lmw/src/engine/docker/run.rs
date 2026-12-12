@@ -78,6 +78,8 @@ const NAME_PREFIX: &str = "vllm-warden-engine-";
 /// the only mount (#265).
 const HFCACHE_VOLUME: &str = "vllm-warden-hfcache";
 const HFCACHE_MOUNT: &str = "/root/.cache/huggingface";
+/// The host address an engine's port is published on.
+const ENGINE_PUBLISH_IP: &str = "127.0.0.1";
 
 /// docker-py's `parse_bytes` (`16g` is 17179869184).
 pub fn parse_bytes(s: &str) -> Result<i64, String> {
@@ -140,7 +142,8 @@ pub fn parse_repository_tag(image: &str) -> (String, Option<String>) {
 }
 
 /// The `POST /containers/create` body docker-py builds for the removed Python driver's `spawn`:
-/// `containers.run(...)`, keys in docker-py's order. An error where docker-py raises
+/// `containers.run(...)`, keys in docker-py's order, then `CapDrop` and `SecurityOpt` (which
+/// the Python driver never sent). An error where docker-py raises
 /// before sending it (an entrypoint `shlex` cannot split, a size `parse_bytes` refuses).
 pub fn container_body(req: &DockerSpawn) -> Result<Value, String> {
     // `_relative_cuda_visible_devices`: the pinned GPUs are 0..N-1 inside the container.
@@ -182,11 +185,17 @@ pub fn container_body(req: &DockerSpawn) -> Result<Value, String> {
         "Binds".into(),
         json!([format!("{HFCACHE_VOLUME}:{HFCACHE_MOUNT}:rw")]),
     );
+    // Published on the host's loopback only, for debugging on the host: the warden reaches
+    // the engine by its container name on the shared network, never through this port.
     host.insert(
         "PortBindings".into(),
-        json!({ port.clone(): [{"HostIp": "", "HostPort": req.port.to_string()}] }),
+        json!({ port.clone(): [{"HostIp": ENGINE_PUBLISH_IP, "HostPort": req.port.to_string()}] }),
     );
     host.insert("DeviceRequests".into(), json!([device]));
+    // The engine needs no Linux capabilities and may not gain privileges (setuid binaries,
+    // file capabilities). GPU access comes from the device request, not from a capability.
+    host.insert("CapDrop".into(), json!(["ALL"]));
+    host.insert("SecurityOpt".into(), json!(["no-new-privileges"]));
 
     let mut body = Map::new();
     body.insert("ExposedPorts".into(), json!({ port: {} }));
@@ -527,10 +536,40 @@ mod tests {
         let keys: Vec<&str> = host.keys().map(String::as_str).collect();
         assert_eq!(
             keys,
-            ["NetworkMode", "Binds", "PortBindings", "DeviceRequests"]
+            [
+                "NetworkMode",
+                "Binds",
+                "PortBindings",
+                "DeviceRequests",
+                "CapDrop",
+                "SecurityOpt"
+            ]
         );
         assert_eq!(host["NetworkMode"], "default");
         assert!(b.get("NetworkingConfig").is_none());
+    }
+
+    #[test]
+    fn engine_port_is_published_on_loopback_only() {
+        for net in ["net", ""] {
+            let b = container_body(&req(&[0], "16g", "private", net)).unwrap();
+            assert_eq!(
+                b["HostConfig"]["PortBindings"],
+                json!({"8001/tcp": [{"HostIp": "127.0.0.1", "HostPort": "8001"}]})
+            );
+        }
+    }
+
+    #[test]
+    fn engine_container_drops_capabilities_and_privilege_gain() {
+        for (ipc, net) in [("private", "net"), ("", ""), ("host", "n")] {
+            let b = container_body(&req(&[0], "16g", ipc, net)).unwrap();
+            let host = &b["HostConfig"];
+            assert_eq!(host["CapDrop"], json!(["ALL"]));
+            assert_eq!(host["SecurityOpt"], json!(["no-new-privileges"]));
+            assert!(host.get("CapAdd").is_none());
+            assert!(host.get("Privileged").is_none());
+        }
     }
 
     #[test]

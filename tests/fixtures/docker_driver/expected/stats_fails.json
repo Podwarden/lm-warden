@@ -77,7 +77,7 @@
         ],
         "HostConfig": {
           "ShmSize": 17179869184,
-          "IpcMode": "host",
+          "IpcMode": "private",
           "NetworkMode": "vllm-warden_default",
           "Binds": [
             "vllm-warden-hfcache:/root/.cache/huggingface:rw"
@@ -85,7 +85,7 @@
           "PortBindings": {
             "8001/tcp": [
               {
-                "HostIp": "",
+                "HostIp": "127.0.0.1",
                 "HostPort": "8001"
               }
             ]
@@ -104,6 +104,12 @@
               ],
               "Options": {}
             }
+          ],
+          "CapDrop": [
+            "ALL"
+          ],
+          "SecurityOpt": [
+            "no-new-privileges"
           ]
         },
         "NetworkingConfig": {
@@ -166,7 +172,7 @@
           },
           "HostConfig": {
             "ShmSize": 17179869184,
-            "IpcMode": "host",
+            "IpcMode": "private",
             "NetworkMode": "vllm-warden_default",
             "Binds": [
               "vllm-warden-hfcache:/root/.cache/huggingface:rw"
@@ -174,7 +180,7 @@
             "PortBindings": {
               "8001/tcp": [
                 {
-                  "HostIp": "",
+                  "HostIp": "127.0.0.1",
                   "HostPort": "8001"
                 }
               ]
@@ -193,6 +199,12 @@
                 ],
                 "Options": {}
               }
+            ],
+            "CapDrop": [
+              "ALL"
+            ],
+            "SecurityOpt": [
+              "no-new-privileges"
             ]
           }
         }
@@ -254,7 +266,7 @@
           },
           "HostConfig": {
             "ShmSize": 17179869184,
-            "IpcMode": "host",
+            "IpcMode": "private",
             "NetworkMode": "vllm-warden_default",
             "Binds": [
               "vllm-warden-hfcache:/root/.cache/huggingface:rw"
@@ -262,7 +274,7 @@
             "PortBindings": {
               "8001/tcp": [
                 {
-                  "HostIp": "",
+                  "HostIp": "127.0.0.1",
                   "HostPort": "8001"
                 }
               ]
@@ -281,6 +293,12 @@
                 ],
                 "Options": {}
               }
+            ],
+            "CapDrop": [
+              "ALL"
+            ],
+            "SecurityOpt": [
+              "no-new-privileges"
             ]
           }
         }
@@ -363,7 +381,7 @@
           },
           "HostConfig": {
             "ShmSize": 17179869184,
-            "IpcMode": "host",
+            "IpcMode": "private",
             "NetworkMode": "vllm-warden_default",
             "Binds": [
               "vllm-warden-hfcache:/root/.cache/huggingface:rw"
@@ -371,7 +389,7 @@
             "PortBindings": {
               "8001/tcp": [
                 {
-                  "HostIp": "",
+                  "HostIp": "127.0.0.1",
                   "HostPort": "8001"
                 }
               ]
@@ -390,6 +408,12 @@
                 ],
                 "Options": {}
               }
+            ],
+            "CapDrop": [
+              "ALL"
+            ],
+            "SecurityOpt": [
+              "no-new-privileges"
             ]
           }
         }

@@ -1,0 +1,9 @@
+# vLLM: usage null on every token frame, then a real usage frame whose count (7) is not the tokenizer's, so the engine's count is seen to win.
+{"status": 200, "headers": [["content-type", "text/event-stream; charset=utf-8"]]}
+{"write": "data: {\"id\":\"chatcmpl-fake-usagenull\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"contract-v1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\n"}
+{"write": "data: {\"id\":\"chatcmpl-fake-usagenull\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"contract-v1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"alpha\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\n"}
+{"write": "data: {\"id\":\"chatcmpl-fake-usagenull\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"contract-v1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" beta\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\n"}
+{"write": "data: {\"id\":\"chatcmpl-fake-usagenull\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"contract-v1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" gamma\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\n"}
+{"write": "data: {\"id\":\"chatcmpl-fake-usagenull\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"contract-v1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null}],\"usage\":null}\n\n"}
+{"write": "data: {\"id\":\"chatcmpl-fake-usagenull\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"contract-v1\",\"choices\":[],\"usage\":{\"prompt_tokens\":13,\"total_tokens\":20,\"completion_tokens\":7}}\n\n"}
+{"write": "data: [DONE]\n\n"}

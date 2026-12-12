@@ -1,0 +1,10 @@
+data: {"id":"cmpl-fake-stream","object":"text_completion","created":1700000000,"model":"contract-v1","choices":[{"index":0,"text":" a","logprobs":null,"finish_reason":null,"stop_reason":null}]}
+
+data: {"id":"cmpl-fake-stream","object":"text_completion","created":1700000000,"model":"contract-v1","choices":[{"index":0,"text":" time","logprobs":null,"finish_reason":null,"stop_reason":null}]}
+
+data: {"id":"cmpl-fake-stream","object":"text_completion","created":1700000000,"model":"contract-v1","choices":[{"index":0,"text":"","logprobs":null,"finish_reason":"length","stop_reason":null}]}
+
+data: {"id":"cmpl-fake-stream","object":"text_completion","created":1700000000,"model":"contract-v1","choices":[],"usage":{"prompt_tokens":5,"total_tokens":7,"completion_tokens":2}}
+
+data: [DONE]
+

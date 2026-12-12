@@ -508,6 +508,35 @@ describe('SectionPopup: scope and errors', () => {
     expect(screen.getByRole('status').textContent).toMatch(/left server memory.*not available/i);
   });
 
+  it("a 403 shows the server's reason and offers no Retry (memory-only: text for the key's holder only)", async () => {
+    vi.useFakeTimers();
+    try {
+      answer(
+        h.admin,
+        Object.assign(httpError(403), { detail: "Prompt Lens text is shown only to the key's holder in this edition" }),
+      );
+      render(<SectionPopup scope="admin" kind="reply" request={req({ reply: sec('', 0) })} onClose={() => {}} />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(screen.getByRole('status').textContent).toBe(
+        "Prompt Lens text is shown only to the key's holder in this edition.",
+      );
+      expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
+      expect(h.admin).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a 403 without a reason still says so, with no Retry', async () => {
+    answer(h.key, new SessionsHttpError(403, ''));
+    render(<SectionPopup scope="key" kind="thinking" request={req()} onClose={() => {}} />);
+    await settle();
+    expect(screen.getByRole('status').textContent).toMatch(/not shown to you on this server/);
+    expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
+  });
+
   it('a 429 on a kept read says to retry, and Retry fetches again', async () => {
     answer(h.key, new SessionsHttpError(429, 'too many kept capture reads for this key; try again shortly'));
     render(<SectionPopup scope="key" kind="reply" request={req({ kept: true, endedTs: 3 })} onClose={() => {}} />);

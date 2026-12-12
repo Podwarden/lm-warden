@@ -1,0 +1,14 @@
+[
+ {
+  "body": "{\"messages\": [{\"content\": \"case chat_stream_vllm_usage_null: three words please\", \"role\": \"user\"}], \"model\": \"contract-v1\", \"stream\": true, \"priority\": -5}",
+  "headers": [
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "method": "POST",
+  "path": "/v1/chat/completions",
+  "step": 1
+ }
+]

@@ -64,6 +64,10 @@ const UNAUTH_EXACT_PATHS: ReadonlySet<string> = new Set([
   '/setup/',
   '/sessions/login',
   '/sessions/login/',
+  // The public compliance statement (issue #376): read by anyone the LM Warden OS
+  // console's QR code sends here.
+  '/compliance',
+  '/compliance/',
 ]);
 
 export function isUnauthRoute(path: string): boolean {

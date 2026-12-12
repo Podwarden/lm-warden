@@ -1,0 +1,26 @@
+{
+ "key": {},
+ "lens": false,
+ "server": "main",
+ "steps": [
+  {
+   "body": {
+    "messages": [
+     {
+      "content": "case chat_stream_include_usage: count to two",
+      "role": "user"
+     }
+    ],
+    "model": "contract-v1",
+    "stream": true,
+    "stream_options": {
+     "include_usage": true
+    }
+   },
+   "headers": {},
+   "method": "POST",
+   "path": "/v1/chat/completions",
+   "stream_read": "all"
+  }
+ ]
+}

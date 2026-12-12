@@ -78,6 +78,19 @@ pub(crate) fn add_hsts(resp: &mut Response, https: bool) {
 /// apple-icon metadata image under its route name, and with nosniff text/plain is unusable.
 const EXTENSIONLESS_TYPES: [(&str, &str); 1] = [("apple-icon", "image/png")];
 
+/// Types the MIME lookup gets wrong: mime_guess says `application/font-woff` for `.woff`,
+/// the pre-RFC 8081 name. Web fonts are `font/woff` and `font/woff2`.
+const EXTENSION_TYPES: [(&str, &str); 2] = [(".woff", "font/woff"), (".woff2", "font/woff2")];
+
+/// The type a served file must carry whatever the lookup said, by its name.
+fn fixed_type(name: &str) -> Option<&'static str> {
+    EXTENSIONLESS_TYPES
+        .iter()
+        .find(|(n, _)| *n == name)
+        .or_else(|| EXTENSION_TYPES.iter().find(|(ext, _)| name.ends_with(ext)))
+        .map(|(_, media)| *media)
+}
+
 pub enum WebUi {
     /// A directory holding the export (`index.html` at its root).
     Dir(PathBuf),
@@ -151,7 +164,7 @@ fn response(status: StatusCode, content_type: &'static str, body: Body) -> Respo
 }
 
 /// Runs inside the `/ui` nest: `/ui` itself, the directory redirect's real `Location`, the
-/// extensionless types, the build assets' `Cache-Control`, the text charset and the UI
+/// extensionless and web-font types, the build assets' `Cache-Control`, the text charset and the UI
 /// headers.
 async fn ui_layer(req: Request, next: Next) -> Response {
     let https = forwarded_https(req.headers());
@@ -180,7 +193,7 @@ async fn ui_layer(req: Request, next: Next) -> Response {
         resp = redirect(&slash_url);
     }
     if resp.status().is_success() {
-        if let Some((_, media)) = EXTENSIONLESS_TYPES.iter().find(|(n, _)| *n == last) {
+        if let Some(media) = fixed_type(&last) {
             resp.headers_mut()
                 .insert(header::CONTENT_TYPE, HeaderValue::from_static(media));
         }
@@ -485,6 +498,25 @@ mod tests {
         let r = get(&dir_router(&d), Method::GET, "/ui/apple-icon").await;
         assert_eq!(r.status(), 200);
         assert_eq!(r.headers()["content-type"], "image/png");
+    }
+
+    #[tokio::test]
+    async fn web_fonts_carry_their_registered_types() {
+        let d = export();
+        fs::create_dir_all(d.path().join("_next/static/media")).unwrap();
+        fs::write(d.path().join("_next/static/media/a.woff"), b"wOFF").unwrap();
+        fs::write(d.path().join("_next/static/media/b.woff2"), b"wOF2").unwrap();
+        let app = dir_router(&d);
+        for (uri, media) in [
+            ("/ui/_next/static/media/a.woff", "font/woff"),
+            ("/ui/_next/static/media/b.woff2", "font/woff2"),
+        ] {
+            for method in [Method::GET, Method::HEAD] {
+                let r = get(&app, method, uri).await;
+                assert_eq!(r.status(), 200, "{uri}");
+                assert_eq!(r.headers()["content-type"], media, "{uri}");
+            }
+        }
     }
 
     #[tokio::test]

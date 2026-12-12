@@ -4129,7 +4129,8 @@ export interface paths {
          * Prompt Lens Section
          * @description One whole section of any key's request (G9): the dock's pop-up. 404 when
          *     neither memory nor the kept captures have it. While Prompt Lens is off only
-         *     kept captures (on disk) are served: an admin can still read them.
+         *     kept captures (on disk) are served: an admin can still read them. Under memory-only:
+         *     403, whatever the switch, kept captures from before included.
          */
         get: operations["prompt_lens_section_api_admin_prompt_lens_requests__req_id__section__kind__get"];
         put?: never;
@@ -4171,7 +4172,8 @@ export interface paths {
         /**
          * Prompt Lens Kept Capture
          * @description One kept capture of any key, as the admin sees it (also while Prompt Lens
-         *     is off). 404 unknown.
+         *     is off). 404 unknown. Under memory-only (a capture kept before it) the events are
+         *     ``text_free``; ``sections`` are sizes either way.
          */
         get: operations["prompt_lens_kept_capture_api_admin_prompt_lens_kept__req_id__get"];
         put?: never;
@@ -4670,6 +4672,23 @@ export interface paths {
          *     so a future regression in the cancellation path is caught in CI.
          */
         get: operations["active_requests_api_admin_active_requests_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/compliance/public": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Public Compliance */
+        get: operations["get_public_compliance_api_compliance_public_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7179,6 +7198,7 @@ export interface components {
             engine_settings: {
                 [key: string]: unknown;
             } | null;
+            token_counting?: components["schemas"]["TokenCountingOut"] | null;
             /** Engine Module Version */
             engine_module_version: string | null;
             /** Engine Error */
@@ -7345,6 +7365,36 @@ export interface components {
             /** Env Value */
             env_value?: boolean | null;
             last_change?: components["schemas"]["PromptLensChange"] | null;
+            /** Memory Note */
+            memory_note?: string | null;
+        };
+        /** PublicCompliance */
+        PublicCompliance: {
+            /** Sections */
+            sections: components["schemas"]["PublicSection"][];
+        };
+        /** PublicSection */
+        PublicSection: {
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "os" | "lmw";
+            /** Available */
+            available: boolean;
+            /** Notice */
+            notice: string | null;
+            /** Statements */
+            statements: components["schemas"]["PublicStatement"][];
+        };
+        /** PublicStatement */
+        PublicStatement: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Text */
+            text: string;
         };
         /** Quartiles */
         Quartiles: {
@@ -8115,6 +8165,21 @@ export interface components {
             windows: components["schemas"]["KvWindows"];
             store: components["schemas"]["KvKeyStoreAdmin"] | null;
             isolation_cost_tokens: components["schemas"]["KvIsolationCost"];
+        };
+        /**
+         * TokenCountingOut
+         * @description How a model's tokens are counted (#369). Admin-only; never on a key-holder view.
+         */
+        TokenCountingOut: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "tokenizer" | "engine" | "estimate";
+            /** Reason */
+            reason: string;
+            /** Source */
+            source?: string | null;
         };
         /** TokenCreate */
         TokenCreate: {
@@ -15308,6 +15373,40 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ActiveRequestsResponse"];
                 };
+            };
+        };
+    };
+    get_public_compliance_api_compliance_public_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicCompliance"];
+                };
+            };
+            /** @description No statement is published */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unreadable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

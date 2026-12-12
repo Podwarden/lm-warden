@@ -58,6 +58,10 @@ check /chat/bar/baz      308 /ui/chat/bar/baz
 # Favicon -> 301 /ui/icon.svg
 check /favicon.ico 301 /ui/icon.svg
 
+# The public compliance page (issue #376) -> 307 /ui/compliance/
+check /compliance  307 /ui/compliance/
+check /compliance/ 307 /ui/compliance/
+
 # Landing companions are PROXIED to the api (no redirect): the page's
 # assets and the crawler / LLM text routes. The mock api answers every path
 # with "mock-api", so the body says which backend Caddy picked.

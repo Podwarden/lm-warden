@@ -32,6 +32,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app.cache_obs.classify import OUTCOMES
 from app.db.database import open_db
+from app.lens import text_policy
 from app.proxy import prompt_lens_kept
 from app.proxy.ledger import spread_over_minutes
 from app.proxy.live_tokens import decode_tps
@@ -486,5 +487,6 @@ async def my_capture(
         "partial": partial,
         #: Served from the key's kept captures (on disk; an admin's switch).
         "kept": kept,
-        "note": CAPTURE_NOTE_KEPT if keeps else CAPTURE_NOTE,
+        "note": text_policy.holder_note(text_policy.policy_of(request.app))
+        or (CAPTURE_NOTE_KEPT if keeps else CAPTURE_NOTE),
     }

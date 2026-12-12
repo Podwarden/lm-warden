@@ -278,11 +278,23 @@ async def _apple_budget_mib() -> int:
     return (await _apple_capacity()).device_budget // (2**20)
 
 
+async def detect_gpus() -> list[GpuInfo]:
+    """The current per-GPU readings, ``lmw``'s (``gpu/gpus``). Raises
+    ``lmw_internal.Unavailable`` when lmw does not answer.
+
+    For a caller that must not take "no answer" for "no GPUs": the setup wizard
+    records the allow-list once, and nothing edits it later (#371). An answer
+    of [] is an answer, whatever the probe state (a GPU-less host whose
+    nvidia-smi exits 6 is "failing" and has no GPU).
+    """
+    return await lmw_internal.call("gpu/gpus", parse=gpu_infos_from_json)
+
+
 async def query_gpus() -> list[GpuInfo]:
     """The current per-GPU readings: ``lmw``'s (``gpu/gpus``), and [] when it does
     not answer."""
     try:
-        return await lmw_internal.call("gpu/gpus", parse=gpu_infos_from_json)
+        return await detect_gpus()
     except lmw_internal.Unavailable:
         return []
 

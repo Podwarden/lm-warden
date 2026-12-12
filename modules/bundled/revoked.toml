@@ -1,0 +1,5 @@
+# Module versions this build refuses to list or load. A higher `serial` in a signed list
+# in the data root replaces this one. Format: lmw/src/modules/revocation.rs.
+format_version = 1
+serial = 1
+issued = "2026-12-09"

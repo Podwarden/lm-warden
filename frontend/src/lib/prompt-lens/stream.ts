@@ -76,14 +76,22 @@ export async function fetchSection(
     if (e instanceof SectionFetchError) throw e;
     if (e instanceof KeyAuthError) throw new SectionFetchError(401);
     if (e instanceof SessionsHttpError) throw new SectionFetchError(e.status, e.detail);
-    const status = (e as { status?: unknown })?.status;
-    throw new SectionFetchError(typeof status === 'number' ? status : 0);
+    const { status, detail } = (e ?? {}) as { status?: unknown; detail?: unknown };
+    throw new SectionFetchError(
+      typeof status === 'number' ? status : 0,
+      typeof detail === 'string' ? detail : null,
+    );
   }
 }
 
 /** The status of a failed fetch (0 when unknown). */
 export function fetchStatus(e: unknown): number {
   return e instanceof SectionFetchError ? e.status : 0;
+}
+
+/** The server's reason for a failed fetch, when it gave one. */
+export function fetchDetail(e: unknown): string | null {
+  return e instanceof SectionFetchError ? e.detail : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -254,8 +262,11 @@ async function getJson<T>(scope: LensScope, url: string): Promise<T> {
   } catch (e) {
     if (e instanceof KeyAuthError) throw new SectionFetchError(401);
     if (e instanceof SessionsHttpError) throw new SectionFetchError(e.status, e.detail);
-    const status = (e as { status?: unknown })?.status;
-    throw new SectionFetchError(typeof status === 'number' ? status : 0);
+    const { status, detail } = (e ?? {}) as { status?: unknown; detail?: unknown };
+    throw new SectionFetchError(
+      typeof status === 'number' ? status : 0,
+      typeof detail === 'string' ? detail : null,
+    );
   }
 }
 

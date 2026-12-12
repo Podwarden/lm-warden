@@ -1,0 +1,32 @@
+{
+ "key": {},
+ "lens": false,
+ "server": "main",
+ "steps": [
+  {
+   "body": {
+    "input": [
+     {
+      "content": [
+       {
+        "text": "case responses_json: capital of Norway",
+        "type": "input_text"
+       }
+      ],
+      "role": "user",
+      "type": "message"
+     }
+    ],
+    "instructions": "Be brief.",
+    "max_output_tokens": 64,
+    "model": "contract-v1",
+    "store": false,
+    "temperature": 0.3
+   },
+   "headers": {},
+   "method": "POST",
+   "path": "/v1/responses",
+   "stream_read": "all"
+  }
+ ]
+}

@@ -1,0 +1,3 @@
+# A plain reply; the key arrives as x-api-key, which is not forwarded to the engine.
+{"status": 200, "headers": [["content-type", "application/json"]]}
+{"write": "{\"id\":\"chatcmpl-fake-msgxkey\",\"object\":\"chat.completion\",\"created\":1700000000,\"model\":\"contract-v1\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"pong\",\"refusal\":null,\"annotations\":null,\"audio\":null,\"function_call\":null,\"tool_calls\":[],\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null}],\"usage\":{\"prompt_tokens\":8,\"total_tokens\":9,\"completion_tokens\":1},\"prompt_logprobs\":null,\"kv_transfer_params\":null}"}

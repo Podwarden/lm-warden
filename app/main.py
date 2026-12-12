@@ -1,4 +1,5 @@
 import asyncio
+import dataclasses
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -124,6 +125,12 @@ async def lifespan(app: FastAPI):
     from app.runtime.parent_watch import parse_parent_pid
 
     parent_pid = parse_parent_pid(os.environ)
+    # What Prompt Lens may do with request text (LMW_LENS_POLICY, set by lmw), parsed here for
+    # the same reason: a value it does not understand stops start-up before any task starts.
+    # It never falls back to storing text. Applied in the Prompt Lens block below.
+    from app.lens import text_policy
+
+    lens_policy = text_policy.from_env()
 
     settings = load_settings()
     settings.data_dir.mkdir(parents=True, exist_ok=True)
@@ -159,13 +166,6 @@ async def lifespan(app: FastAPI):
     app.state.lens_heads = RecentHeads()
     app.state.lens_parents = ParentHeads()
 
-    from app.auth.sse_tickets import TicketStore
-
-    app.state.sse_tickets = TicketStore(
-        secret=app.state.jwt_secret,
-        ttl_seconds=settings.sse_ticket_ttl_seconds,
-    )
-
     from app.auth.stream_registry import StreamRegistry
 
     app.state.stream_registry = StreamRegistry()
@@ -184,6 +184,20 @@ async def lifespan(app: FastAPI):
         app.state.prompt_shaping_on = (
             parse_stored(await SettingsRepo(db).get("prompt_shaping")) is not False
         )
+        # The session and SSE-ticket lifetimes saved in Settings (warden-restart settings).
+        from app.auth.session_settings import LIFETIME_KEYS, with_stored_lifetimes
+
+        settings = with_stored_lifetimes(
+            settings, await SettingsRepo(db).get_many(list(LIFETIME_KEYS))
+        )
+        app.state.settings = settings
+
+    from app.auth.sse_tickets import TicketStore
+
+    app.state.sse_tickets = TicketStore(
+        secret=app.state.jwt_secret,
+        ttl_seconds=settings.sse_ticket_ttl_seconds,
+    )
 
     # lifecycle.bootstrap-admin: LM_BOOTSTRAP_ADMIN_* create the first admin,
     # else the wizard is locked by a one-time setup code. A half-set or weak
@@ -297,7 +311,7 @@ async def lifespan(app: FastAPI):
 
     from app.proxy.tokenizers import TokenizerCache
 
-    app.state.tokenizers = TokenizerCache()
+    app.state.tokenizers = TokenizerCache(state=app.state)
 
     # S5 (#104) — STRICT priority scheduler. An in-process singleton because
     # the warden runs a single uvicorn worker per pod; if we ever scale
@@ -377,21 +391,37 @@ async def lifespan(app: FastAPI):
     from app.proxy.prompt_lens_kept import KeptCaptures
     from app.proxy.prompt_lens_sections import PromptLensSections
 
+    # The Lens policy (parsed at the top). Under memory-only nothing writes request text to
+    # disk: the kept-capture writer refuses every record, debug capture has no store (below)
+    # and the content log is off.
+    app.state.lens_policy = lens_policy
+    if lens_policy.memory_only and app.state.settings.content_log_enabled:
+        logging.getLogger(__name__).warning(text_policy.CONTENT_LOG_IGNORED)
+        settings = dataclasses.replace(app.state.settings, content_log_enabled=False)
+        app.state.settings = settings
+
     # Prompt Lens keep captures (G-R4): the writer in front of prompt_lens_kept.
     # Idle (one awaiting task) unless a key with keep_captures on finishes a
     # request while Prompt Lens is on.
-    app.state.prompt_lens_kept = KeptCaptures(settings.db_path)
+    app.state.prompt_lens_kept = KeptCaptures(settings.db_path, enabled=not lens_policy.memory_only)
+    # The memory window: under memory-only the hub, the media store and the sections forget
+    # text the policy's window after it was published (sections: after request_end; a live
+    # request keeps its start). None under stored: today's stores, nothing ages.
+    lens_window = lens_policy.window_s if lens_policy.memory_only else None
+    # The three take their own clock: none is passed, so all three read time.monotonic and
+    # agree. A caller that injects a clock into one must inject the same into the others.
     # G9: the whole-section store beside the ring, fed by the hub.
     app.state.prompt_lens_sections = PromptLensSections(
         total_chars=settings.prompt_lens_section_chars,
         max_channel_chars=settings.prompt_lens_section_max_chars,
-        ttl_s=settings.prompt_lens_section_ttl_s,
+        ttl_s=settings.prompt_lens_section_ttl_s if lens_window is None else lens_window,
         on_kept=app.state.prompt_lens_kept.offer,
     )
     app.state.prompt_lens_hub = PromptLensHub(
         ring_events=settings.prompt_lens_ring_events,
         ring_chars=settings.prompt_lens_ring_chars,
         sections=app.state.prompt_lens_sections,
+        max_age_s=lens_window,
     )
 
     # Prompt Lens media store (inline images) — out-of-band blob store so image
@@ -402,6 +432,7 @@ async def lifespan(app: FastAPI):
     app.state.prompt_lens_media = PromptLensMediaStore(
         store_chars=settings.prompt_lens_media_store_chars,
         max_item_chars=settings.prompt_lens_max_image_chars,
+        max_age_s=lens_window,
     )
     # The runtime switch (Settings page) over the env value.
     from app.config import warn_removed_prompt_lens_env
@@ -442,8 +473,12 @@ async def lifespan(app: FastAPI):
     app.state.guard_platform = await load_platform(app.state)
     from app.proxy.capture import CaptureStore
 
-    app.state.capture_store = CaptureStore(
-        app.state.settings.capture_dir, max_bytes=app.state.settings.capture_max_bytes
+    app.state.capture_store = (
+        None
+        if lens_policy.memory_only
+        else CaptureStore(
+            app.state.settings.capture_dir, max_bytes=app.state.settings.capture_max_bytes
+        )
     )
 
     # #279 stage 3 -- request/usage counters and token last-used accumulate in
@@ -492,6 +527,24 @@ async def lifespan(app: FastAPI):
     )
     audit_task = asyncio.create_task(admin_audit.run_forever())
     kept_task = asyncio.create_task(app.state.prompt_lens_kept.run_forever())
+    # Under memory-only, a sweep forgets expired Lens text on an idle box too (publish and
+    # read expire it otherwise). No task under stored.
+    from app.proxy import prompt_lens as _prompt_lens
+
+    lens_sweep_task: asyncio.Task[None] | None = None
+    if lens_window is not None:
+        lens_sweep_task = asyncio.create_task(
+            _prompt_lens.run_sweeper(
+                (
+                    app.state.prompt_lens_hub,
+                    app.state.prompt_lens_media,
+                    app.state.prompt_lens_sections,
+                ),
+                _prompt_lens.sweep_interval_s(lens_window),
+            ),
+            name=_prompt_lens.SWEEP_TASK_NAME,
+        )
+    app.state.prompt_lens_sweep_task = lens_sweep_task
     from app.lens.scorer_job import ScorerJob
 
     lens_scorer_task = asyncio.create_task(ScorerJob(app.state).run_forever())
@@ -614,6 +667,8 @@ async def lifespan(app: FastAPI):
         # other loops so it does not outlive the app.
         if parent_watch_task is not None:
             parent_watch_task.cancel()
+        if lens_sweep_task is not None:
+            lens_sweep_task.cancel()
         await asyncio.gather(
             sampler_task,
             pruner_task,
@@ -630,6 +685,7 @@ async def lifespan(app: FastAPI):
             price_task,
             lens_scorer_task,
             *((parent_watch_task,) if parent_watch_task is not None else ()),
+            *((lens_sweep_task,) if lens_sweep_task is not None else ()),
             return_exceptions=True,
         )
 
@@ -943,6 +999,11 @@ def build_app() -> FastAPI:
     from app.help import routes as help_routes
 
     app.include_router(help_routes.router)
+
+    # The public compliance statement (issue #376): public, read-only, no cookie.
+    from app.compliance import routes as compliance_routes
+
+    app.include_router(compliance_routes.router)
 
     # Unknown paths get the active home provider's HTML 404 (when the mode is
     # not off); everything else, the API included, keeps FastAPI's JSON body.

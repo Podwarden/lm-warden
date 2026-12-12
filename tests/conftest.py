@@ -37,16 +37,21 @@ from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import Any
 
-# Hermetic Hugging Face: ``TokenizerCache.get`` calls
-# ``AutoTokenizer.from_pretrained(hf_repo)`` for whatever repo a test seeded
-# (``Qwen/Qwen3.5-9B`` in the proxy tests), which reaches huggingface.co and,
-# on a developer machine, also picks up whatever happens to be in
-# ``~/.cache/huggingface``. Measured on tests/unit/proxy/test_proxy_route.py:
-# 13.1 s online vs 7.6 s offline, and on a cold CI container it is a real
-# download per run. Offline mode + an empty HF_HOME makes the load fail
-# immediately, which is the code path the cache already handles by falling
-# back to a character estimate (see app/proxy/tokenizers.py::count). Tests
-# that need a real tokenizer stub ``app.state.tokenizers``.
+# Hermetic Hugging Face: ``TokenizerCache`` loads the counting tokenizer with
+# ``AutoTokenizer.from_pretrained(..., local_files_only=True)`` for whatever repo a
+# test seeded (``Qwen/Qwen3.5-9B`` in the proxy tests). Before #369 that load
+# reached huggingface.co and, on a developer machine, also picked up whatever
+# happened to be in ``~/.cache/huggingface``. Measured on
+# tests/unit/proxy/test_proxy_route.py: 13.1 s online vs 7.6 s offline. Offline
+# mode + an empty HF_HOME keeps it a guaranteed local miss whatever the code does.
+# Tests that need a real tokenizer stub ``app.state.tokenizers`` or write one with
+# tests/fakes/tiny_tokenizer.py.
+#
+# A local miss then asks the engine's /tokenize (#369) -- which, in a unit test,
+# is the test's mock upstream. ``_no_engine_tokenize`` below switches that off for
+# every test through the module constant ``ENGINE_FALLBACK`` (no env var): the
+# miss goes straight to the character estimate, as it did before #369. Tests of
+# the engine path pass ``TokenizerCache(engine_fallback=True)``.
 #
 # Both variables are read by ``huggingface_hub.constants`` at import time, so
 # they must be set here, before anything imports transformers, not in a
@@ -60,6 +65,14 @@ Path(os.environ["HF_HOME"]).mkdir(parents=True, exist_ok=True)
 import bcrypt  # noqa: E402
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _no_engine_tokenize(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No unit test counts tokens through its mock engine's /tokenize unless it asks
+    to (see the Hermetic Hugging Face note at the top of this file)."""
+    monkeypatch.setattr("app.proxy.tokenizers.ENGINE_FALLBACK", False)
+
 
 # No background DP /metrics scraper inside tests: it would land in a test's patched httpx.
 os.environ.setdefault("VW_DP_RANK_SCRAPER", "0")

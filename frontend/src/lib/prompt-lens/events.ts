@@ -136,6 +136,9 @@ export interface DeltaEvent extends EventBase {
   type: 'delta';
   channel: DeltaChannel;
   text: string;
+  /** The text's length, sent instead of `text` by a server that keeps Prompt Lens in
+   *  memory only (the admin's text-free view). */
+  chars?: number;
   /** tool_call only: the call's slot in the reply. */
   index?: number;
   /** tool_call only, on the fragment that carries them. */

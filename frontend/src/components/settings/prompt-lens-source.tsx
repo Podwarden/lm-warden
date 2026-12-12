@@ -38,11 +38,23 @@ export interface PromptLensStatus {
   env_var?: string | null;
   env_value?: boolean | null;
   last_change?: PromptLensChange | null;
+  /** Set only when the server keeps Prompt Lens in memory only: the note the page shows. */
+  memory_note?: string;
 }
 
 const NEW_ENV = "VW_PROMPT_LENS_ENABLED";
 const STATUS_KEY = "/api/admin/prompt-lens/status";
 const RUNTIME_KEY = "/api/settings/runtime";
+
+/** The server's memory-only note (GET /api/admin/prompt-lens/status `memory_note`), or
+ *  undefined: the Privacy tab's Prompt Lens hint. Shares the status request. */
+export function usePromptLensMemoryNote(): string | undefined {
+  const { data } = useSWR<PromptLensStatus>(STATUS_KEY, authFetchJSON, {
+    revalidateOnFocus: false,
+    shouldRetryOnError: false,
+  });
+  return data?.memory_note || undefined;
+}
 
 export function promptLensSourceText(s: PromptLensStatus): string {
   const state = s.enabled ? "On" : "Off";

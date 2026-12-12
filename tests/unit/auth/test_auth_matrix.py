@@ -44,10 +44,7 @@ from app.auth.policy import (
     KEY_STREAM_ROUTES,
     SESSION_ONLY_PREFIXES,
     SESSION_ONLY_ROUTES,
-    is_inference,
     is_lens_key,
-    is_lens_mcp,
-    is_session_only,
 )
 from app.auth.public_routes import public_routes
 from app.lens.auth import lens_credential, lens_mcp_credential
@@ -57,6 +54,8 @@ from app.stats.routes_forest import forest_viewer
 from app.stress.routes_api import require_operator
 from app.tokens.routes_me_prompt_lens import require_key_ticket
 from tests.conftest import bearer, csrf_header, jwt_login, seed_admin_token
+from tests.route_buckets import bucket as _bucket
+from tests.route_buckets import endpoints as _endpoints
 
 # forest_viewer: an admin credential, or a key holder's forest JWT scoped to
 # their own key (tests/unit/stats/test_forest_routes.py proves the JWT opens
@@ -80,15 +79,6 @@ STUB = "x-auth-matrix"
 ORIGIN = {"Origin": "http://localhost:3000"}
 
 
-def _endpoints(app: FastAPI) -> list[tuple[str, str, APIRoute]]:
-    return [
-        (method, route.path, route)
-        for route in app.routes
-        if isinstance(route, APIRoute)
-        for method in sorted(route.methods - {"HEAD"})
-    ]
-
-
 def _guards(route: APIRoute) -> set[Callable[..., Any]]:
     found: set[Callable[..., Any]] = set()
     stack = list(route.dependant.dependencies)
@@ -98,24 +88,6 @@ def _guards(route: APIRoute) -> set[Callable[..., Any]]:
             found.add(dep.call)
         stack.extend(dep.dependencies)
     return found
-
-
-def _bucket(app: FastAPI, method: str, path: str) -> str:
-    if is_inference(method, path):
-        return "inference"
-    if is_lens_key(method, path):
-        return "lens_key"
-    if is_lens_mcp(method, path):
-        return "lens_mcp"
-    if (method, path) in KEY_HOLDER_ROUTES:
-        return "key_holder"
-    if (method, path) in KEY_STREAM_ROUTES:
-        return "key_stream"
-    if is_session_only(method, path):
-        return "session"
-    if (method, path) in public_routes(app):
-        return "public"
-    return "admin"
 
 
 def _stub_endpoints(app: FastAPI) -> None:

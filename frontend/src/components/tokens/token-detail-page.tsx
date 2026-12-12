@@ -32,7 +32,7 @@ import { CacheCard } from "@/components/tokens/detail/cache-card";
 import { GuardCard } from "@/components/tokens/detail/guard-card";
 import type { StripWindow } from "@/components/tokens/detail/history-strip";
 import { promptLensHref } from "@/components/prompt-lens/prompt-lens-page";
-import { usePromptLensEnabled } from "@/components/prompt-lens/prompt-lens-view";
+import { usePromptLensStatus } from "@/components/prompt-lens/prompt-lens-view";
 import { useWindowSelection } from "@/components/tokens/detail/use-window-selection";
 import { Toast, useToast } from "@/components/tokens/detail/toast";
 import { useBreadcrumb } from "@/lib/use-breadcrumb";
@@ -382,7 +382,7 @@ export function TokenDetailPage({ id }: { id: string }) {
   }, [onPreset]);
 
   // ---- dock ---------------------------------------------------------------------------
-  const gmEnabled = usePromptLensEnabled();
+  const { enabled: gmEnabled, memoryNote } = usePromptLensStatus();
   // While Prompt Lens is off, a key that keeps captures keeps its link: the
   // admin can still open the captures on disk (read-only; nothing is live).
   const lensOn = gmEnabled || !!token?.keep_captures;
@@ -562,6 +562,7 @@ export function TokenDetailPage({ id }: { id: string }) {
             error={keepError}
             platformOn={gmEnabled}
             lensHref={lensOn ? promptLensHref("admin", { keys: tokenIds }) : null}
+            memoryNote={memoryNote}
           />
           <TokenPromptCacheCard
             token={token}

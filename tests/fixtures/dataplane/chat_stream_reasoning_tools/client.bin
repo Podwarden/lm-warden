@@ -1,0 +1,16 @@
+data: {"id":"chatcmpl-fake-tools","object":"chat.completion.chunk","created":1700000000,"model":"contract-v1","choices":[{"index":0,"delta":{"role":"assistant","content":""},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fake-tools","object":"chat.completion.chunk","created":1700000000,"model":"contract-v1","choices":[{"index":0,"delta":{"reasoning_content":"The user wants"},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fake-tools","object":"chat.completion.chunk","created":1700000000,"model":"contract-v1","choices":[{"index":0,"delta":{"reasoning_content":" the weather."},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fake-tools","object":"chat.completion.chunk","created":1700000000,"model":"contract-v1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_fake_weather","type":"function","function":{"name":"get_weather","arguments":""}}]},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fake-tools","object":"chat.completion.chunk","created":1700000000,"model":"contract-v1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"city\": "}}]},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fake-tools","object":"chat.completion.chunk","created":1700000000,"model":"contract-v1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"Oslo\"}"}}]},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fake-tools","object":"chat.completion.chunk","created":1700000000,"model":"contract-v1","choices":[{"index":0,"delta":{"content":""},"logprobs":null,"finish_reason":"tool_calls","stop_reason":null}]}
+
+data: [DONE]
+

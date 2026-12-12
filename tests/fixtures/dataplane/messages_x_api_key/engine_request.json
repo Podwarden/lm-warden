@@ -1,0 +1,14 @@
+[
+ {
+  "body": "{\"model\": \"contract-v1\", \"messages\": [{\"role\": \"user\", \"content\": \"case messages_x_api_key: ping\"}], \"max_tokens\": 32, \"chat_template_kwargs\": {\"enable_thinking\": false}, \"priority\": -5}",
+  "headers": [
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "method": "POST",
+  "path": "/v1/chat/completions",
+  "step": 1
+ }
+]

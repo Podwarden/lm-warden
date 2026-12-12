@@ -37,6 +37,11 @@ pub const CHILD_ENV: [(&str, &str); 2] = [("VW_MIGRATIONS_BY_LMW", "1"), ("VW_BE
 /// app must not mount the export (and its redirects) a second time.
 pub const CHILD_ENV_REMOVED: [&str; 1] = ["VW_WEBUI_DIR"];
 
+/// The Prompt Lens policy `lmw` computed from the edition (`stored` or `holder-memory:<secs>`).
+/// Set last in the app's environment, so neither an operator's value nor an edition's
+/// `set_env` can replace it.
+pub const ENV_LENS_POLICY: &str = "LMW_LENS_POLICY";
+
 /// How often `wait_ready` asks.
 const READY_POLL: Duration = Duration::from_millis(200);
 /// The longest one readiness probe may take before it counts as "not yet".
@@ -140,7 +145,7 @@ impl Child {
             Ok(status) => status,
             Err(e) => {
                 // Only if the child was already reaped elsewhere: report a plain failure.
-                eprintln!("lmw: waiting for the python app: {e}");
+                crate::eprint_line(&format!("waiting for the python app: {e}"));
                 ExitStatus::from_raw(1 << 8)
             }
         }
@@ -169,7 +174,7 @@ impl Child {
             () = sleep(grace) => format!("did not stop within {}s of SIGTERM", grace.as_secs()),
             () = force => "was asked to stop again".to_string(),
         };
-        eprintln!("lmw: the python app {why}, killing it");
+        crate::eprint_line(&format!("the python app {why}, killing it"));
         self.signal_group(libc::SIGKILL);
         self.wait().await
     }
@@ -184,7 +189,7 @@ impl Child {
 }
 
 /// The command [`Child::spawn`] runs.
-fn command(
+pub(crate) fn command(
     cmd: &[String],
     port: u16,
     extra_env: &[(&str, String)],

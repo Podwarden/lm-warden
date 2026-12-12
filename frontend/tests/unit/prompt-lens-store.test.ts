@@ -826,3 +826,41 @@ describe('Prompt Lens store: kept captures', () => {
     expect(s1).toBe(s0);
   });
 });
+
+// A server that keeps Prompt Lens in memory only sends the admin text-free events
+// (app/proxy/prompt_lens_scope.py text_free): sizes and ids, no text, args or sys text.
+describe('text-free events (memory-only, admin)', () => {
+  it('a start and deltas without text fold in, with empty texts', () => {
+    const parts = {
+      sys: { chars: 40 },
+      tools: { count: 1, chars: 30, names: ['bash'] },
+      messages: [
+        { i: 0, role: 'assistant', chars: 20, elided: false, tool_calls: [{ id: 'c0', name: 'bash' }] },
+        { i: 1, role: 'tool', chars: 11, elided: false, tool_call_id: 'c0', tool_name: 'bash' },
+      ],
+      older: { from: 0, roles: '', chars: [] },
+      collapsed: 0,
+      omitted: 0,
+      total_chars: 101,
+    } as unknown as PromptParts;
+    const ev = start('tf', { prompt_parts: parts });
+    delete (ev as Partial<RequestStartEvent>).prompt;
+    delete (ev as Partial<RequestStartEvent>).client_ip;
+    const textless = { type: 'delta', ...next(), req_id: 'tf', token_id: 'tok1', channel: 'content', chars: 5 };
+    const s = run([ev, textless as unknown as DeltaEvent, end('tf')]);
+    const r = s.byId['tf'];
+    expect(r.hasStart).toBe(true);
+    expect(r.promptFlat).toBe('');
+    expect(r.prompt?.sys?.text).toBe('');
+    expect(r.prompt?.messages.map((m) => m.text)).toEqual(['', '']);
+    expect(r.prompt?.messages[0].tool_calls?.[0]).toEqual({ id: 'c0', name: 'bash', args: '' });
+    expect(r.reply.text).toBe('');
+    expect(r.reply.chars).toBe(5);
+  });
+
+  it('counts the chars of a text-free delta whose text is empty, not 0', () => {
+    const s = run([start('te'), delta('te', 'reasoning', '', { chars: 7 }), delta('te', 'reasoning', 'abc'), end('te')]);
+    expect(s.byId['te'].thinking.text).toBe('abc');
+    expect(s.byId['te'].thinking.chars).toBe(10);
+  });
+});

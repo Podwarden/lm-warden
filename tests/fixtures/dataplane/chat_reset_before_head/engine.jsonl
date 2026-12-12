@@ -1,0 +1,6 @@
+# Both the send and its one retry are reset before any head. The retry depends on wall-clock
+# time: Python retries a send only when it failed within STALE_KEEPALIVE_FAIL_S (1 s,
+# app/proxy/routes.py:160, 3350-3354), so a runner stall over 1 s here drops the second engine
+# request from the recording.
+{"reset": true}
+{"reset": true}

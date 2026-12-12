@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import secrets
 import socket
 import subprocess
@@ -51,10 +52,33 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             item.add_marker(pytest.mark.contract)
 
 
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return int(s.getsockname()[1])
+#: The server's ports come from here: below the kernel's ephemeral range (32768-60999) and
+#: clear of lmw's engine pool (10000-10999), so no port-0 bind (lmw's internal API and child,
+#: a client socket) can take one between the probe and the server's own bind.
+PORT_BAND = (20000, 30999)
+#: A boot that still loses its port ("Address already in use") is relaunched, this many in all.
+BOOT_ATTEMPTS = 3
+
+
+def _band_port() -> int:
+    rng = random.SystemRandom()
+    while True:
+        port = rng.randint(*PORT_BAND)
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+        return port
+
+
+def _stop(proc: subprocess.Popen[bytes]) -> None:
+    proc.terminate()
+    try:
+        proc.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
 
 
 def _wait_healthy(base_url: str, proc: subprocess.Popen[bytes], log: Path) -> None:
@@ -85,6 +109,8 @@ class Server:
     fake_gpu_log: Path | None = None
     #: VW_DATA_DIR.
     data_dir: Path | None = None
+    #: VW_COOKIE_SECRET: the key of the values the app hashes with HMAC (kvsig_sess_ref, say).
+    cookie_secret: str | None = None
 
 
 def contract_target() -> str:
@@ -103,16 +129,17 @@ def start_server(
     which: str,
     tmp_path_factory: pytest.TempPathFactory,
     extra_env: dict[str, str] | None = None,
+    seed: Callable[[Path], None] | None = None,
 ) -> Iterator[Server]:
-    """Starts the target on a free port with a fresh data dir and ``extra_env`` on top of
-    the harness's own environment; stops it on exit."""
+    """Starts the target on a port of ``PORT_BAND`` with a fresh data dir and ``extra_env`` on top of
+    the harness's own environment; stops it on exit. ``seed`` is called with the data dir
+    before the server starts (to place files the server reads at boot)."""
     lmw_bin = os.environ.get("LMW_BIN")
     if which == "lmw" and not lmw_bin:
         pytest.skip("LMW_CONTRACT_TARGET=lmw but LMW_BIN is unset")
 
     data_dir = tmp_path_factory.mktemp("data").resolve()
     log = tmp_path_factory.mktemp("log") / "server.log"
-    port = _free_port()
     env = {
         # The app reads its whole configuration from VW_*: a stray one in the caller's
         # environment (VW_MAX_REQUEST_BODY_MB, say) would change what the suite pins.
@@ -123,54 +150,61 @@ def start_server(
         # The app's default (/root/.cache/huggingface) is not writable by the non-root test user.
         "VW_HF_CACHE_DIR": str(tmp_path_factory.mktemp("hf").resolve()),
     }
-    if which == "python":
-        # --no-proxy-headers: in Docker the app's peer is Caddy's container address, which
-        # uvicorn does not trust for X-Forwarded-*; from the test client's loopback it would.
-        # lmw passes the same flag to its child (lmw/src/child.rs).
-        cmd = [
-            "python",
-            "-m",
-            "uvicorn",
-            "app.main:app",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            str(port),
-            "--no-proxy-headers",
-        ]
-    else:
-        assert lmw_bin is not None
-        cmd = [lmw_bin]
+    if which == "lmw":
         env.update(
             {
-                "VW_LISTEN": f"127.0.0.1:{port}",
                 "LMW_SQL_DIR": str(REPO / "app" / "db" / "sql"),
                 "LMW_PYTHON_CMD": "python -m uvicorn app.main:app",
-                "LMW_CHILD_PORT": str(_free_port()),
             }
         )
     env.update(extra_env or {})
-    base_url = f"http://127.0.0.1:{port}"
-    with log.open("wb") as out:
-        proc = subprocess.Popen(cmd, cwd=REPO, env=env, stdout=out, stderr=subprocess.STDOUT)
+    if seed is not None:
+        seed(data_dir)
+    for attempt in range(1, BOOT_ATTEMPTS + 1):
+        port = _band_port()
+        if which == "python":
+            # --no-proxy-headers: in Docker the app's peer is Caddy's container address, which
+            # uvicorn does not trust for X-Forwarded-*; from the test client's loopback it would.
+            # lmw passes the same flag to its child (lmw/src/child.rs).
+            cmd = ["python", "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1"]
+            cmd += ["--port", str(port), "--no-proxy-headers"]
+        else:
+            assert lmw_bin is not None
+            cmd = [lmw_bin]
+            env["VW_LISTEN"] = f"127.0.0.1:{port}"
+            env["LMW_CHILD_PORT"] = str(_band_port())
+        with log.open("ab") as out:
+            start = out.tell()
+            if attempt > 1:
+                out.write(f"===== contract: boot attempt {attempt}, port {port} =====\n".encode())
+                out.flush()
+            proc = subprocess.Popen(cmd, cwd=REPO, env=env, stdout=out, stderr=subprocess.STDOUT)
         try:
-            _wait_healthy(base_url, proc, log)
-            yield Server(
-                which=which,
-                base_url=base_url,
-                proc=proc,
-                log=log,
-                setup_code=env.get("LM_SETUP_CODE"),
-                fake_gpu_log=Path(env["LMW_FAKE_GPU_LOG"]) if "LMW_FAKE_GPU_LOG" in env else None,
-                data_dir=Path(env["VW_DATA_DIR"]),
-            )
-        finally:
-            proc.terminate()
-            try:
-                proc.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait()
+            _wait_healthy(f"http://127.0.0.1:{port}", proc, log)
+        except BaseException as e:
+            # Any exit from the wait (a KeyboardInterrupt too) stops the server: a leaked lmw
+            # keeps its child and engines, and an engine left on port 10000 fails the next run.
+            _stop(proc)
+            if isinstance(e, RuntimeError):
+                tail = log.read_bytes()[start:].decode(errors="replace").lower()
+                if attempt < BOOT_ATTEMPTS and "address already in use" in tail:
+                    continue
+            raise
+        break
+    base_url = f"http://127.0.0.1:{port}"
+    try:
+        yield Server(
+            which=which,
+            base_url=base_url,
+            proc=proc,
+            log=log,
+            setup_code=env.get("LM_SETUP_CODE"),
+            fake_gpu_log=Path(env["LMW_FAKE_GPU_LOG"]) if "LMW_FAKE_GPU_LOG" in env else None,
+            data_dir=Path(env["VW_DATA_DIR"]),
+            cookie_secret=env["VW_COOKIE_SECRET"],
+        )
+    finally:
+        _stop(proc)
 
 
 @pytest.fixture(scope="session")
@@ -283,7 +317,7 @@ def admin_headers(server: Server) -> dict[str, str]:
             assert r.status_code == 200, (step, r.status_code, r.text)
 
         post("welcome", {})
-        gpus = httpx.get(f"{base}/api/setup/gpus", timeout=60.0).json()
+        gpus = httpx.get(f"{base}/api/setup/gpus", headers=code, timeout=60.0).json()
         if not gpus:
             raise AssertionError(
                 "the setup wizard needs a GPU; start the server with bootstrap_admin=True"
@@ -323,6 +357,7 @@ def start_engine_server(
     which: str,
     tmp_path_factory: pytest.TempPathFactory,
     extra_env: dict[str, str] | None = None,
+    seed: Callable[[Path], None] | None = None,
 ) -> Iterator[EngineServer]:
     """``start_server`` on the two-card case, set up for engine loads, admin signed in."""
     engines_root = tmp_path_factory.mktemp("engines").resolve()
@@ -344,7 +379,7 @@ def start_engine_server(
         "VW_ADMIN_PASSWORD": canary,
         **(extra_env or {}),
     }
-    with start_server(which, tmp_path_factory, env) as server:
+    with start_server(which, tmp_path_factory, env, seed) as server:
         yield EngineServer(server, engines_root, hf_cache, admin_headers(server), canary)
 
 

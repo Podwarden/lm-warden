@@ -272,7 +272,7 @@ def test_caddyfile_redir_drift_guard() -> None:
     ]
     # Verbatim, both ways and in order: no Caddy rule missing, no extra rule,
     # same targets and statuses -- and the regex must actually find the block.
-    assert len(caddy_rules) == 17
+    assert len(caddy_rules) == 19
     assert tuple(caddy_rules) == REDIRECTS
     # REDIRECTS is a tuple of (source, target, status) -- the Caddyfile
     # lines, in order. Build a lookup by source.
@@ -292,3 +292,25 @@ def test_caddyfile_redir_drift_guard() -> None:
         assert (
             r.headers["location"] == expected
         ), f"{src} -> {r.headers['location']} (Caddyfile says {expected})"
+
+
+@pytest.mark.parametrize(
+    ("path", "location"),
+    [
+        ("/compliance", "/ui/compliance/"),
+        ("/compliance?x=1", "/ui/compliance/"),
+        ("/compliance/", "/ui/compliance/"),
+        ("/compliance/x?a=1", "/ui/compliance/x?a=1"),
+    ],
+)
+def test_compliance_page_redirect(path: str, location: str) -> None:
+    """The LM Warden OS QR code points at <web base>/compliance (issue #376). The page is
+    the UI's /ui/compliance/; 307, not 308, so a browser never pins the target of a URL
+    printed on a console screen."""
+    r = _client().get(path)
+    assert r.status_code == 307, f"{path} -> {r.status_code}"
+    assert r.headers["location"] == location
+
+
+def test_compliance_lookalike_is_not_redirected() -> None:
+    assert _client().get("/compliance-report").status_code == 404

@@ -48,7 +48,7 @@ from urllib.parse import quote
 
 from app.config import Settings
 from app.db.database import open_db
-from app.runtime.backends import registry
+from app.runtime.backends import prompt_logging, registry
 from app.runtime.backends.llamacpp.slot_dir import (
     clear_default_slot_dir,
     set_disk_root,
@@ -61,6 +61,7 @@ from app.runtime.backends.vllm.engines import (
     bundled_pin,
     list_bundled_engines,
 )
+from app.runtime.backends.vllm.env import extra_env_refusal
 from app.runtime.engine import EngineSpec
 from app.runtime.engine.lmw_driver import SPAWN_TIMEOUT_S, LmwHandle, spawn_result
 from app.runtime.kv_store import (
@@ -988,6 +989,18 @@ class LmwSupervisor:
     ) -> None:
         """Load ``model`` on ``port`` in lmw. ``runner``: the load's ``meta.runner``
         (lmw then runs the load after the spawn; see ``wait_load_outcome``)."""
+        # Before anything else, the KV preparation included: an extra_env the engine may
+        # not be given refuses the load outright.
+        env_refused = extra_env_refusal(getattr(model, "extra_env", None) or {})
+        if env_refused is not None:
+            raise ValueError(env_refused)
+        # Under memory-only, a setting that makes the engine log prompt text, or a custom
+        # vLLM image of unknown version (a row stored before the upgrade, a watchdog restart).
+        logging_refused = await prompt_logging.load_refusal_async(
+            model, getattr(self.settings, "engine_driver", "local")
+        )
+        if logging_refused is not None:
+            raise ValueError(logging_refused)
         plan_model, kv_kwargs, kv_load = await self._prepare_kv(model)
         async with self._lock:
             if model.id in self._handles:

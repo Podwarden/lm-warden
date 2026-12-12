@@ -187,7 +187,7 @@ describe('shouldHideBreadcrumb', () => {
   // The strip must vanish exactly where the nav bar and SessionGate treat a
   // page as "for someone not signed in" — the three lists are copies.
   it('agrees with isUnauthRoute (session-gate / nav-bar) everywhere', () => {
-    for (const p of ['/', '/login', '/login/', '/login-help', '/setup', '/setup/', '/setup/x', '/setupx', '/models', '/tokens/a']) {
+    for (const p of ['/', '/login', '/login/', '/login-help', '/setup', '/setup/', '/setup/x', '/setupx', '/models', '/tokens/a', '/compliance', '/compliance/', '/compliancex']) {
       expect(shouldHideBreadcrumb(p), p).toBe(isUnauthRoute(p));
     }
   });

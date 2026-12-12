@@ -1,0 +1,47 @@
+[
+ {
+  "headers": [
+   [
+    "cache-control",
+    "no-cache"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'none'; frame-ancestors 'none'; sandbox"
+   ],
+   [
+    "content-type",
+    "text/event-stream; charset=utf-8"
+   ],
+   [
+    "permissions-policy",
+    "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=(), browsing-topics=()"
+   ],
+   [
+    "referrer-policy",
+    "strict-origin-when-cross-origin"
+   ],
+   [
+    "x-accel-buffering",
+    "no"
+   ],
+   [
+    "x-content-type-options",
+    "nosniff"
+   ],
+   [
+    "x-frame-options",
+    "DENY"
+   ],
+   [
+    "x-lmw-prompt-shaping",
+    "none"
+   ],
+   [
+    "x-lmw-request-id",
+    "<req:1>"
+   ]
+  ],
+  "status": 200
+ }
+]

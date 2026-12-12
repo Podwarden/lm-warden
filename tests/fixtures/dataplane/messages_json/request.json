@@ -1,0 +1,32 @@
+{
+ "key": {},
+ "lens": false,
+ "server": "main",
+ "steps": [
+  {
+   "body": {
+    "max_tokens": 64,
+    "messages": [
+     {
+      "content": "case messages_json: say hi",
+      "role": "user"
+     }
+    ],
+    "metadata": {
+     "user_id": "user-messages-json"
+    },
+    "model": "contract-v1",
+    "stop_sequences": [
+     "END"
+    ],
+    "system": "case messages_json: You are terse.",
+    "temperature": 0.2,
+    "top_k": 5
+   },
+   "headers": {},
+   "method": "POST",
+   "path": "/v1/messages",
+   "stream_read": "all"
+  }
+ ]
+}

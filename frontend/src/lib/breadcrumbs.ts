@@ -148,6 +148,8 @@ const STATIC_ROUTES: StaticRoute[] = [
  */
 const HIDE_EXACT_PATHS: ReadonlySet<string> = new Set([
   "/login", "/login/", "/setup", "/setup/", "/sessions/login", "/sessions/login/", "/key", "/key/",
+  // The public compliance statement (issue #376).
+  "/compliance", "/compliance/",
 ]);
 // /key/* is the key holder's area: its own shell, never the admin one.
 const HIDE_PREFIXES = ["/setup/", "/key/"];

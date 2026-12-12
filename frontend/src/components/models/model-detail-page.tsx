@@ -29,6 +29,10 @@ import { LoadChecklist } from "@/components/models/load-progress/load-checklist"
 import { LiveLogsCollapsible } from "@/components/models/live-logs-collapsible";
 import type { LiveLogsCollapsibleHandle } from "@/components/models/live-logs-collapsible";
 import { useLoadProgress } from "@/lib/load-progress";
+import {
+  TokenCounting,
+  type TokenCountingInfo,
+} from "@/components/models/token-counting";
 
 interface ModelDetail {
   id: string;
@@ -44,6 +48,9 @@ interface ModelDetail {
   /** #286: what the boot-time layout reconcile did to this row; optional so
    *  the page renders against an older API. */
   layout_notice?: { level: "info" | "warning"; message: string } | null;
+  /** #369: how this model's tokens are counted; null until its first count.
+   *  Optional so the page renders against an older API. */
+  token_counting?: TokenCountingInfo | null;
   /** Which engine serves this model. NULL decodes to vLLM (D6). */
   backend: string | null;
   /** #343: the bundled vLLM install the model is pinned to; null = the default
@@ -532,6 +539,10 @@ export function ModelDetailPage({ id }: { id: string }) {
                 {backendDisplayName(data.backend)}
               </span>
             </p>
+            <TokenCounting
+              value={data.token_counting}
+              loaded={data.status === "loaded"}
+            />
             {fieldAppliesTo("engine_vllm_version", data.backend) && data.engine_vllm_version && (
               <p>
                 Engine version:{" "}

@@ -1,0 +1,147 @@
+{
+ "prompt": {
+  "body": {
+   "calls": null,
+   "dropped_calls": 0,
+   "dropped_chars": 0,
+   "kept": false,
+   "kind": "prompt",
+   "live": false,
+   "messages": [
+    {
+     "chars": 124,
+     "count": 1,
+     "names": [
+      "get_weather"
+     ],
+     "role": "tools"
+    },
+    {
+     "chars": 50,
+     "elided": false,
+     "i": 0,
+     "role": "user",
+     "text": "case lens_tool_calls: weather in Oslo, then Bergen"
+    },
+    {
+     "chars": 16,
+     "elided": false,
+     "i": 1,
+     "role": "assistant",
+     "text": "",
+     "tool_calls": [
+      {
+       "args": "{\"city\": \"Oslo\"}",
+       "id": "call_fake_oslo",
+       "name": "get_weather"
+      }
+     ]
+    },
+    {
+     "chars": 15,
+     "elided": false,
+     "i": 2,
+     "role": "tool",
+     "text": "Oslo: 3 C, rain",
+     "tool_call_id": "call_fake_oslo",
+     "tool_name": "get_weather"
+    }
+   ],
+   "offset": 0,
+   "older": {
+    "collapsed": 0,
+    "older": {
+     "chars": [],
+     "from": 0,
+     "roles": ""
+    },
+    "omitted": 0,
+    "total_chars": 205
+   },
+   "seq": null,
+   "text": null
+  },
+  "status": 200
+ },
+ "reply": {
+  "body": {
+   "calls": null,
+   "dropped_calls": 0,
+   "dropped_chars": 0,
+   "kept": false,
+   "kind": "reply",
+   "live": false,
+   "messages": null,
+   "offset": 0,
+   "older": null,
+   "seq": null,
+   "text": "Now Bergen."
+  },
+  "status": 200
+ },
+ "thinking": {
+  "body": {
+   "calls": null,
+   "dropped_calls": 0,
+   "dropped_chars": 0,
+   "kept": false,
+   "kind": "thinking",
+   "live": false,
+   "messages": null,
+   "offset": 0,
+   "older": null,
+   "seq": null,
+   "text": ""
+  },
+  "status": 200
+ },
+ "tool_calls": {
+  "body": {
+   "calls": [
+    {
+     "args": "{\"city\": \"Bergen\"}",
+     "call_id": "call_fake_bergen",
+     "index": 0,
+     "name": "get_weather"
+    }
+   ],
+   "dropped_calls": 0,
+   "dropped_chars": 0,
+   "kept": false,
+   "kind": "tool_calls",
+   "live": false,
+   "messages": null,
+   "offset": 0,
+   "older": null,
+   "seq": null,
+   "text": null
+  },
+  "status": 200
+ },
+ "tool_results": {
+  "body": {
+   "calls": null,
+   "dropped_calls": 0,
+   "dropped_chars": 0,
+   "kept": false,
+   "kind": "tool_results",
+   "live": false,
+   "messages": [
+    {
+     "chars": 15,
+     "elided": false,
+     "i": 2,
+     "role": "tool",
+     "text": "Oslo: 3 C, rain",
+     "tool_call_id": "call_fake_oslo",
+     "tool_name": "get_weather"
+    }
+   ],
+   "offset": 0,
+   "older": null,
+   "seq": null,
+   "text": null
+  },
+  "status": 200
+ }
+}

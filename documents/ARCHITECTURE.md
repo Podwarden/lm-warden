@@ -50,11 +50,14 @@ model-cache volume and nothing else: **the warden's data volume is not mounted
 into it** (#265 — it used to be, read-write, which made this driver no better
 than the one above). What it still shares with the control plane is the
 control-plane network — it must, because that is how the proxy and the health
-probe reach it — the host IPC namespace (`ipc_mode=host`, for tensor-parallel
-shared memory) and the GPUs it was pinned to. So the honest claim is: under the
-docker driver the engine cannot read the database or the signing secret; it is
-not sandboxed from the warden's *API*, which it can reach over that network like
-any other client on it.
+probe reach it — and the GPUs it was pinned to. It has its own IPC namespace
+(`ipc_mode=private` by default, with a `/dev/shm` of `VLLM_ENGINE_SHM_SIZE` for
+tensor-parallel shared memory; `VLLM_ENGINE_IPC_MODE=host` restores the host's),
+runs with every Linux capability dropped and `no-new-privileges`, and its port is
+published on the host's loopback only, for debugging on the host. So the honest
+claim is: under the docker driver the engine cannot read the database or the
+signing secret; it is not sandboxed from the warden's *API*, which it can reach
+over that network like any other client on it.
 
 Neither driver gives the engine the Docker socket. The warden holds it.
 
@@ -170,10 +173,14 @@ Two more limits worth knowing before you pick it:
   model, but only under the Docker engine driver — the UI disables the control
   and says which of the two reasons applies rather than offering a switch that
   does nothing.
-- **A GGUF-only repository ships no tokenizer**, so token accounting falls back
-  to a character estimate (which also drives per-key usage figures). Set
+- **A GGUF-only repository ships no tokenizer.** Token accounting counts with
+  the tokenizer the engine was launched with (`--tokenizer` in `extra_args`,
+  else `tokenizer_repo`, else `hf_repo`), read from the local cache. Set
   `tokenizer_repo` to the upstream safetensors sibling and counts are exact,
-  local and free. The degradation is reported rather than hidden.
+  local and free. Without a local tokenizer the engine's own `/tokenize` counts
+  exactly; only when the engine cannot answer does accounting fall back to a
+  character estimate (which also drives per-key usage figures). The model page
+  shows which mode is in use, so the degradation is reported rather than hidden.
 
 Choosing between them is mostly automatic: pick a `.gguf` file in **Add model**
 and the wizard pre-selects llama.cpp. It is a pre-selection, not a rule — a GGUF

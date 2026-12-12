@@ -567,8 +567,8 @@ answers. [API.md](API.md#first-run-without-a-browser) is the same sequence in
 compact form, followed by the model-lifecycle calls.
 
 A new install cannot be claimed by whoever reaches it first: every
-`POST /api/setup/*` needs the install's one-time **setup code** in an
-`X-Setup-Code` header, and is refused with `403 setup code required` without
+`/api/setup/*` call but `GET /api/setup/state` needs the install's one-time
+**setup code** in an `X-Setup-Code` header, and is refused with `403 setup code required` without
 it. `install.sh` generates the code into `.env` as `LM_SETUP_CODE` and prints
 it when it finishes. Left blank, the server makes one, prints it in its log
 (`make logs`, look for `Setup code`) and keeps it in `/data/setup-code`. It
@@ -604,7 +604,7 @@ $ curl -s -X POST $W/api/setup/welcome -H "$S"
 **3. List the GPUs the container can see.**
 
 ```
-$ curl -s $W/api/setup/gpus
+$ curl -s $W/api/setup/gpus -H "$S"
 [{"index":0,"name":"NVIDIA RTX A4000","memory_total_mib":16376,"memory_used_mib":1,"utilization_pct":0},
  {"index":1,"name":"Quadro RTX 5000","memory_total_mib":15360,"memory_used_mib":1,"utilization_pct":0}]
 ```

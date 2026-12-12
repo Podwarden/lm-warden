@@ -345,10 +345,14 @@ class KeptCaptures:
     """The per-key queues and the writer in front of ``prompt_lens_kept``.
     ``offer`` is what the section store calls (sync, never raises);
     ``run_forever`` is the writer the app starts; ``flush`` writes everything
-    queued now (tests, shutdown)."""
+    queued now (tests, shutdown). With ``enabled=False`` (the memory-only Lens policy,
+    app/lens/text_policy.py) ``offer`` refuses every record and nothing is written."""
 
-    def __init__(self, db_path: Path, *, per_key: int = QUEUE_PER_KEY) -> None:
+    def __init__(
+        self, db_path: Path, *, per_key: int = QUEUE_PER_KEY, enabled: bool = True
+    ) -> None:
         self._db_path = db_path
+        self._enabled = enabled
         self._per_key = max(1, per_key)
         #: token id -> its waiting records, oldest first; keys in arrival order.
         self._queues: OrderedDict[str, deque[dict[str, Any]]] = OrderedDict()
@@ -362,6 +366,8 @@ class KeptCaptures:
         self._last_drop_log = float("-inf")
 
     def offer(self, record: dict[str, Any]) -> bool:
+        if not self._enabled:
+            return False
         try:
             tid = str(record.get("token_id"))
             q = self._queues.get(tid)

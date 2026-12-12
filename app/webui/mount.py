@@ -66,10 +66,18 @@ _UI_HEADERS: tuple[tuple[str, str], ...] = (
 #: apple-icon (frontend/src/app/apple-icon.tsx, ``contentType = "image/png"``)
 #: lands as ``apple-icon``, and with nosniff a text/plain icon is unusable.
 _EXTENSIONLESS_TYPES: dict[str, str] = {"apple-icon": "image/png"}
+#: Types the host's mimetypes table may get wrong: an older /etc/mime.types says
+#: application/font-woff (the pre-RFC 8081 name), and some hosts know neither.
+_EXTENSION_TYPES: dict[str, str] = {".woff": "font/woff", ".woff2": "font/woff2"}
+
+
+def _fixed_type(name: str) -> str | None:
+    return _EXTENSIONLESS_TYPES.get(name) or _EXTENSION_TYPES.get(os.path.splitext(name)[1])
 
 
 class _ExportFiles(StaticFiles):
-    """StaticFiles that types the export's extensionless metadata images."""
+    """StaticFiles that types the export's extensionless metadata images and
+    its web fonts."""
 
     def file_response(
         self,
@@ -79,7 +87,7 @@ class _ExportFiles(StaticFiles):
         status_code: int = 200,
     ) -> Response:
         response = super().file_response(full_path, stat_result, scope, status_code)
-        media = _EXTENSIONLESS_TYPES.get(os.path.basename(full_path))
+        media = _fixed_type(os.path.basename(full_path))
         if media is not None and isinstance(response, FileResponse):
             response.headers["content-type"] = media
         return response

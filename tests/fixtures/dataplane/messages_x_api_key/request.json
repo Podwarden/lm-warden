@@ -1,0 +1,24 @@
+{
+ "key": {},
+ "lens": false,
+ "server": "main",
+ "steps": [
+  {
+   "auth": "x-api-key",
+   "body": {
+    "max_tokens": 32,
+    "messages": [
+     {
+      "content": "case messages_x_api_key: ping",
+      "role": "user"
+     }
+    ],
+    "model": "contract-v1"
+   },
+   "headers": {},
+   "method": "POST",
+   "path": "/v1/messages",
+   "stream_read": "all"
+  }
+ ]
+}

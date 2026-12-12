@@ -47,9 +47,7 @@ async def clamp_max_tokens(
     if not isinstance(window, int) or window <= 0 or not isinstance(requested, int):
         return
     tokenizers = request.app.state.tokenizers
-    prompt_tokens = await tokenizers.count(
-        model.hf_repo, count_text(oai), fallback_repo=getattr(model, "tokenizer_repo", None)
-    )
+    prompt_tokens = await tokenizers.count(model, count_text(oai))
     try:
         estimated = model.hf_repo in tokenizers.estimating()
     except Exception:  # noqa: BLE001 - a missing flag must not fail the leg

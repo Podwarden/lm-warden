@@ -346,13 +346,13 @@ def test_lmw_kv_copy_kernel_is_on_the_allowlist():
 
 
 def test_lmw_kv_paths_stay_unreachable():
-    # The calibration file path is not a tuning switch: dropped, never forwarded.
-    env = build_subprocess_env(
-        _model({"LMW_KV_CALIB_PATH": "/tmp/x", "LMW_KV_OTHER": "1"}),
-        hf_token="tok",
-        hf_cache_dir="/d",
-    )
-    assert "LMW_KV_CALIB_PATH" not in env
+    # The calibration file path is not a tuning switch: a path is refused outright,
+    # and any other key off the allowlist is dropped, never forwarded.
+    with pytest.raises(ValueError, match="'LMW_KV_CALIB_PATH'"):
+        build_subprocess_env(
+            _model({"LMW_KV_CALIB_PATH": "/tmp/x"}), hf_token="tok", hf_cache_dir="/d"
+        )
+    env = build_subprocess_env(_model({"LMW_KV_OTHER": "1"}), hf_token="tok", hf_cache_dir="/d")
     assert "LMW_KV_OTHER" not in env
 
 

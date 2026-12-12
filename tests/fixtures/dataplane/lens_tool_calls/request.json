@@ -1,0 +1,59 @@
+{
+ "key": {},
+ "lens": true,
+ "lens_sections": true,
+ "server": "main",
+ "steps": [
+  {
+   "body": {
+    "messages": [
+     {
+      "content": "case lens_tool_calls: weather in Oslo, then Bergen",
+      "role": "user"
+     },
+     {
+      "content": null,
+      "role": "assistant",
+      "tool_calls": [
+       {
+        "function": {
+         "arguments": "{\"city\": \"Oslo\"}",
+         "name": "get_weather"
+        },
+        "id": "call_fake_oslo",
+        "type": "function"
+       }
+      ]
+     },
+     {
+      "content": "Oslo: 3 C, rain",
+      "role": "tool",
+      "tool_call_id": "call_fake_oslo"
+     }
+    ],
+    "model": "contract-v1",
+    "stream": true,
+    "tools": [
+     {
+      "function": {
+       "name": "get_weather",
+       "parameters": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "type": "object"
+       }
+      },
+      "type": "function"
+     }
+    ]
+   },
+   "headers": {},
+   "method": "POST",
+   "path": "/v1/chat/completions",
+   "stream_read": "all"
+  }
+ ]
+}

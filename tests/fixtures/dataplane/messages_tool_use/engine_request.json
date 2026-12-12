@@ -1,0 +1,14 @@
+[
+ {
+  "body": "{\"model\": \"contract-v1\", \"messages\": [{\"role\": \"user\", \"content\": \"case messages_tool_use: weather in Oslo, Bergen and Tromso\"}, {\"role\": \"assistant\", \"content\": \"Checking Oslo.\", \"tool_calls\": [{\"id\": \"toolu_client_oslo\", \"type\": \"function\", \"function\": {\"name\": \"get_weather\", \"arguments\": \"{\\\"city\\\": \\\"Oslo\\\"}\"}}]}, {\"role\": \"tool\", \"tool_call_id\": \"toolu_client_oslo\", \"content\": \"sunny\"}, {\"role\": \"user\", \"content\": \"Now the other two.\"}], \"tools\": [{\"type\": \"function\", \"function\": {\"name\": \"get_weather\", \"parameters\": {\"properties\": {\"city\": {\"type\": \"string\"}}, \"required\": [\"city\"], \"type\": \"object\"}, \"description\": \"The weather in a city.\"}}], \"tool_choice\": \"required\", \"max_tokens\": 128, \"chat_template_kwargs\": {\"enable_thinking\": false}, \"priority\": -5}",
+  "headers": [
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "method": "POST",
+  "path": "/v1/chat/completions",
+  "step": 1
+ }
+]

@@ -113,7 +113,7 @@ def _ready(client, tmp_data_dir, dp=1):
         db.commit()
     client.app.state.supervisor._ports["m1"] = 19099
     cache = MagicMock()
-    cache.count = AsyncMock(side_effect=lambda repo, text, *, fallback_repo=None: len(text))
+    cache.count = AsyncMock(side_effect=lambda model, text, *, live=False: len(text))
     client.app.state.tokenizers = cache
 
 

@@ -34,6 +34,7 @@ from app.kv import isolation as kv_iso
 from app.kv import policy_sync
 from app.kv import usage as kv_usage
 from app.kv.schemas import TokenCacheOut
+from app.lens import text_policy
 from app.proxy.prompt_diet import Diet, diet_json, parse_diet
 from app.proxy.reasoning_budget import EffortName, ReasoningBudgetMode
 from app.proxy.thinking_policy import ThinkingPolicy
@@ -76,11 +77,21 @@ def _json_or_none(raw: str | None) -> Any:
         return None
 
 
+def _lens_effective(item: dict[str, Any], request: Request) -> dict[str, Any]:
+    """Under the memory-only Lens policy nothing is kept or captured, whatever a key's
+    switches said before: report both as off (the stored values stay; turning them off
+    still clears them). Unchanged otherwise."""
+    if text_policy.policy_of(request.app).memory_only:
+        item["keep_captures"] = False
+        item["capture_until"] = None
+    return item
+
+
 def _with_effective(detail: dict[str, Any], request: Request) -> dict[str, Any]:
     detail["guard_effective"] = effective(
         getattr(request.app.state, "guard_platform", None), detail.get("guard")
     )
-    return detail
+    return _lens_effective(detail, request)
 
 
 def _diet_out(raw: str | None) -> dict[str, Any] | None:
@@ -443,6 +454,13 @@ async def update_token(
     # Every refusal comes before the KV change commits: priority is NOT NULL.
     if "priority" in raw and raw["priority"] is None:
         raise HTTPException(422, "priority cannot be null")
+    # Memory-only Lens policy: nothing may write request text to disk, so neither switch
+    # can be turned on. Turning either off still works.
+    if text_policy.policy_of(request.app).memory_only:
+        if raw.get("keep_captures") is True:
+            raise HTTPException(status.HTTP_409_CONFLICT, detail=text_policy.KEEP_REFUSED)
+        if (raw.get("capture_hours") or 0) > 0:
+            raise HTTPException(status.HTTP_409_CONFLICT, detail=text_policy.CAPTURE_REFUSED)
     changes: list[KvChange] = []
     try:
         out = await _update_token(request, token_id, raw, changes, _user)
@@ -842,12 +860,15 @@ async def list_tokens(
             near_expiry_only=bool(near_expiry),
         )
     items = [
-        _enrich(
-            e.row,
-            successor_id=e.successor_id,
-            usage_24h=e.usage_24h,
-            now_str=now_str,
-            in_30d_str=in_30d_str,
+        _lens_effective(
+            _enrich(
+                e.row,
+                successor_id=e.successor_id,
+                usage_24h=e.usage_24h,
+                now_str=now_str,
+                in_30d_str=in_30d_str,
+            ),
+            request,
         )
         for e in page.entries
     ]

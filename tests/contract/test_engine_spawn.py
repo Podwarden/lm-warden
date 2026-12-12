@@ -127,9 +127,10 @@ class FakeModel:
     knobs: Path | None
 
 
-def _fake_snapshot(hf_cache: Path, repo: str) -> None:
+def _fake_snapshot(hf_cache: Path, repo: str, files: dict[str, bytes] | None = None) -> Path:
     """A complete-looking HF cache snapshot of ``repo`` at ``main``: what an offline
-    ``snapshot_download`` returns without the network."""
+    ``snapshot_download`` returns without the network. ``files`` (relative path -> bytes)
+    are written under the snapshot; returns the snapshot directory."""
     root = hf_cache / ("models--" + repo.replace("/", "--"))
     commit = hashlib.sha1(repo.encode()).hexdigest()  # noqa: S324 - a fake commit id
     (root / "refs").mkdir(parents=True)
@@ -137,6 +138,10 @@ def _fake_snapshot(hf_cache: Path, repo: str) -> None:
     snap = root / "snapshots" / commit
     snap.mkdir(parents=True)
     (snap / "config.json").write_text("{}")
+    for rel, data in (files or {}).items():
+        (snap / rel).parent.mkdir(parents=True, exist_ok=True)
+        (snap / rel).write_bytes(data)
+    return snap
 
 
 class Engines:
@@ -152,10 +157,22 @@ class Engines:
             method, f"{self.base}{path}", headers=self.es.headers, timeout=TIMEOUT_S, **kw
         )
 
-    def model(self, *, shim: bool = True, gpus: tuple[int, ...] = (0,), **knobs: Any) -> FakeModel:
+    def model(
+        self,
+        *,
+        shim: bool = True,
+        gpus: tuple[int, ...] = (0,),
+        name: str | None = None,
+        row: dict[str, Any] | None = None,
+        snapshot_files: dict[str, bytes] | None = None,
+        **knobs: Any,
+    ) -> FakeModel:
         """A ``pulled`` row on ``gpus`` (GPU 0 by default), pinned to a fresh shim with
-        ``knobs`` unless ``shim=False``."""
-        name = f"fake-{uuid.uuid4().hex[:10]}"
+        ``knobs`` unless ``shim=False``. ``name`` is the served name (and the shim's pin;
+        random by default, so unique per server). ``row`` is merged into the POST body; a
+        string in its ``extra_args`` has ``{snapshot}`` replaced by the faked snapshot's
+        directory. ``snapshot_files`` are written under that snapshot."""
+        name = name or f"fake-{uuid.uuid4().hex[:10]}"
         shim_path = knob_file = None
         body: dict[str, Any] = {
             "served_model_name": name,
@@ -167,7 +184,11 @@ class Engines:
             shim_path, knob_file = write_shim(self.es.engines_root, name)
             set_knobs(knob_file, **knobs)
             body["engine_vllm_version"] = name
-        _fake_snapshot(self.es.hf_cache, body["hf_repo"])
+        snap = _fake_snapshot(self.es.hf_cache, body["hf_repo"], snapshot_files)
+        for key, value in (row or {}).items():
+            if key == "extra_args":
+                value = [a.replace("{snapshot}", str(snap)) for a in value]
+            body[key] = value
         r = self._req("POST", "/api/models", json=body)
         assert r.status_code == 201, (r.status_code, r.text)
         m = FakeModel(r.json()["id"], name, shim_path, knob_file)

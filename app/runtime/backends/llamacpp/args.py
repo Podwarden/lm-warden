@@ -43,6 +43,7 @@ from app.runtime.backends.llamacpp.slot_dir import (
     flag_value,
     slot_state_dir,
 )
+from app.runtime.backends.prompt_logging import builder_check
 
 
 def engine_bind_host(driver_name: str) -> str:
@@ -105,6 +106,9 @@ def build_llamacpp_args(
     _flag = model_id_flag_in("llamacpp", list(getattr(model, "extra_args", []) or []))
     if _flag is not None:
         raise ValueError(model_id_refusal("llamacpp", _flag))
+    # Under memory-only no prompt text reaches the engine log. At b12644 the default
+    # verbosity logs none, so nothing is added; a setting that raises it is refused.
+    builder_check(model, "llamacpp")
     if resolved is None or not getattr(resolved, "model_path", None):
         # The resolver deliberately does NOT raise for an unresolvable weights
         # file -- a vLLM GGUF row sets `filename` too and resolves it itself, so

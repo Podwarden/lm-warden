@@ -102,7 +102,7 @@ async fn handle(lazy: Arc<Lazy>, peer: SocketAddr, req: Request) -> Response {
         };
         if let Some(admin) = admin {
             if let Err(e) = verifier.audit(&admin, &parts.method, PATH, status) {
-                eprintln!("lmw: auth: writing the audit row: {e}");
+                crate::eprint_line(&format!("auth: writing the audit row: {e}"));
             }
             if let Some((target, path)) = change.filter(|_| status == StatusCode::OK) {
                 let change = Change {
@@ -112,7 +112,7 @@ async fn handle(lazy: Arc<Lazy>, peer: SocketAddr, req: Request) -> Response {
                     started,
                 };
                 if let Err(e) = verifier.record_change(&admin, &parts, peer.ip(), &change) {
-                    eprintln!("lmw: auth: writing the change's audit row: {e}");
+                    crate::eprint_line(&format!("auth: writing the change's audit row: {e}"));
                 }
             }
         }

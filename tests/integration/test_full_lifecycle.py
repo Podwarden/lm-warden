@@ -114,7 +114,7 @@ async def test_full_lifecycle_chat_then_stats_v2(tmp_path, monkeypatch):
 
         tok_double = MagicMock()
         tok_double.count = AsyncMock(
-            side_effect=lambda repo, text, *, fallback_repo=None: len((text or "").split())
+            side_effect=lambda model, text, *, live=False: len((text or "").split())
         )
         app.state.tokenizers = tok_double
 

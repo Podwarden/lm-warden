@@ -1,0 +1,53 @@
+{
+ "network_key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+ "steps": [
+  {
+   "columns": {
+    "kvsig_compaction_request": 0,
+    "kvsig_conv": "02c1a7dd13cdc05e023b9a1f13ad34d400",
+    "kvsig_divergence_cause": null,
+    "kvsig_divergence_cause_own": null,
+    "kvsig_edge": "new",
+    "kvsig_head": "0296dcea01aa4c1017a63f3290e7104d9a",
+    "kvsig_node": "020657796128a775a0fdf650a489ad49f5",
+    "kvsig_parent_node": null,
+    "kvsig_parent_req": null,
+    "kvsig_reply_msg": "020cac7f28d0f3000759fe52e48a5b391e",
+    "kvsig_sess_ref": "<sessref:1>",
+    "kvsig_session": "f:<session:1>",
+    "kvsig_shape": "{\"brk\":null,\"chars\":117,\"dw\":{\"boil\":0,\"dup\":0,\"reason\":0},\"last_user\":49,\"msgs\":{\"assistant\":0,\"tool\":0,\"user\":1},\"sys\":0,\"tools\":1,\"tools_chars\":68}",
+    "kvsig_toolset": "<toolset:1>"
+   },
+   "engine_bodies": [
+    {
+     "messages": [
+      {
+       "content": "case chat_stream_reasoning_tools: weather in Oslo",
+       "role": "user"
+      }
+     ],
+     "model": "contract-v1",
+     "priority": -5,
+     "stream": true,
+     "tools": [
+      {
+       "function": {
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "type": "object"
+        }
+       },
+       "type": "function"
+      }
+     ]
+    }
+   ],
+   "step": 1
+  }
+ ]
+}

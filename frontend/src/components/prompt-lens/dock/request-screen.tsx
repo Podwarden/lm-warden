@@ -69,6 +69,9 @@ export interface RequestScreenProps {
   /** Key scope: an admin set this key to keep captures (GET /api/me/key
    *  `keep_captures`), so the privacy line says they are on disk (G-R14). */
   keepsCaptures?: boolean;
+  /** Key scope: the server's privacy line (GET /api/me/key `capture_note`), sent only when
+   *  its Lens policy keeps text in memory only. It replaces both lines above. */
+  captureNote?: string;
   /** Admin: where this request's prompt came from (the KV store's tiers), once its history row exists. */
   served?: ServedRow;
 }
@@ -166,7 +169,7 @@ const CARET =
 
 // ---------------------------------------------------------------------------
 
-export function RequestScreen({ request: r, scope, phone, collapse, onBack, keepsCaptures = false, served }: RequestScreenProps) {
+export function RequestScreen({ request: r, scope, phone, collapse, onBack, keepsCaptures = false, captureNote, served }: RequestScreenProps) {
   const [isCollapsed, setCollapsed] = collapse;
   const isKey = scope === "key";
   const ended = r.endedTs !== null;
@@ -541,7 +544,7 @@ export function RequestScreen({ request: r, scope, phone, collapse, onBack, keep
 
       {isKey && (
         <p className="my-1.5 rounded-md border border-chat-rule bg-chat-surface px-2.5 py-1.5 text-[12px] text-chat-muted">
-          {keepsCaptures || r.kept ? K.stats.captureKept : K.stats.capture}
+          {captureNote ?? (keepsCaptures || r.kept ? K.stats.captureKept : K.stats.capture)}
         </p>
       )}
       {!r.stream && (

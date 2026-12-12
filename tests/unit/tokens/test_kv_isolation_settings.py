@@ -431,7 +431,7 @@ def test_each_kv_change_reaches_the_very_next_v1_request(tmp_data_dir, client, p
     db_path, plaintext, admin = _ready(client, tmp_data_dir)
     client.app.state.supervisor._ports["qwen"] = 19099
     tokenizer = MagicMock()
-    tokenizer.count = AsyncMock(side_effect=lambda repo, text, *, fallback_repo=None: len(text))
+    tokenizer.count = AsyncMock(side_effect=lambda model, text, *, live=False: len(text))
     client.app.state.tokenizers = tokenizer
     _kv_on(client, tmp_data_dir)
     nk = client.app.state.kvsig_key.secret

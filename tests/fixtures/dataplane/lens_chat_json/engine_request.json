@@ -1,0 +1,14 @@
+[
+ {
+  "body": "{\"messages\": [{\"content\": \"case lens_chat_json: two plus two\", \"role\": \"user\"}], \"model\": \"contract-v1\", \"priority\": -5}",
+  "headers": [
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "method": "POST",
+  "path": "/v1/chat/completions",
+  "step": 1
+ }
+]

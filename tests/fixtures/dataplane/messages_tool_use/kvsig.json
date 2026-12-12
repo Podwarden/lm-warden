@@ -1,0 +1,84 @@
+{
+ "network_key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+ "steps": [
+  {
+   "columns": {
+    "kvsig_compaction_request": 0,
+    "kvsig_conv": "022d4e5aa40b88c78f4408b09f26089766",
+    "kvsig_divergence_cause": null,
+    "kvsig_divergence_cause_own": null,
+    "kvsig_edge": "new",
+    "kvsig_head": "0276f1a80c6114ea939483b459b6fa2b23",
+    "kvsig_node": "02b6b5d98b5e724649da3f6dfa4587ec2f",
+    "kvsig_parent_node": null,
+    "kvsig_parent_req": null,
+    "kvsig_reply_msg": "02b4b65b582c976b6c609be674e4495cdd",
+    "kvsig_sess_ref": "<sessref:1>",
+    "kvsig_session": "f:<session:1>",
+    "kvsig_shape": "{\"brk\":null,\"chars\":220,\"dw\":{\"boil\":0,\"dup\":0,\"reason\":0},\"last_user\":18,\"msgs\":{\"assistant\":1,\"tool\":1,\"user\":2},\"sys\":0,\"tools\":1,\"tools_chars\":110}",
+    "kvsig_toolset": "<toolset:1>"
+   },
+   "engine_bodies": [
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 128,
+     "messages": [
+      {
+       "content": "case messages_tool_use: weather in Oslo, Bergen and Tromso",
+       "role": "user"
+      },
+      {
+       "content": "Checking Oslo.",
+       "role": "assistant",
+       "tool_calls": [
+        {
+         "function": {
+          "arguments": "{\"city\": \"Oslo\"}",
+          "name": "get_weather"
+         },
+         "id": "toolu_client_oslo",
+         "type": "function"
+        }
+       ]
+      },
+      {
+       "content": "sunny",
+       "role": "tool",
+       "tool_call_id": "toolu_client_oslo"
+      },
+      {
+       "content": "Now the other two.",
+       "role": "user"
+      }
+     ],
+     "model": "contract-v1",
+     "priority": -5,
+     "tool_choice": "required",
+     "tools": [
+      {
+       "function": {
+        "description": "The weather in a city.",
+        "name": "get_weather",
+        "parameters": {
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       },
+       "type": "function"
+      }
+     ]
+    }
+   ],
+   "step": 1
+  }
+ ]
+}

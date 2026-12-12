@@ -1,0 +1,25 @@
+{
+ "key": {},
+ "lens": false,
+ "models": [
+  "contract-v1-notok"
+ ],
+ "server": "main",
+ "steps": [
+  {
+   "body": {
+    "messages": [
+     {
+      "content": "case count_tokens_notok: how many tokens is this sentence",
+      "role": "user"
+     }
+    ],
+    "model": "contract-v1-notok"
+   },
+   "headers": {},
+   "method": "POST",
+   "path": "/v1/messages/count_tokens",
+   "stream_read": "all"
+  }
+ ]
+}

@@ -27,6 +27,9 @@ export interface MeKey {
   /** True when Prompt Lens is on for the platform AND the admin allowed it for this key
    *  (``prompt_lens``): the key holder can then open captures of their own requests. */
   prompt_lens_view_available?: boolean;
+  /** The privacy line for this key's captures, set by the server only when its Lens policy
+   *  keeps text in memory only; absent otherwise, and the dock uses its own lines. */
+  capture_note?: string;
   /** The admin's per-key permissions (read-only here): Prompt Lens on this key's own
    *  traffic, and reading the engine facts of the models it may use. */
   prompt_lens?: boolean;

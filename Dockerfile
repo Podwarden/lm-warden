@@ -652,6 +652,8 @@ COPY app /app/app
 # vLLM and llama.cpp only: MLX is Apple silicon only, so the image would list it as invalid.
 COPY modules/bundled/vllm/ /usr/share/lm-warden/modules/vllm/
 COPY modules/bundled/llamacpp/ /usr/share/lm-warden/modules/llamacpp/
+# The revocation list: module versions lmw refuses (lmw/src/modules/revocation.rs).
+COPY modules/bundled/revoked.toml /usr/share/lm-warden/modules/revoked.toml
 # The changelog (changelog.md here, CHANGELOG.md in the public tree): an
 # image built from source without VW_BUILD_VERSION takes its release from the
 # changelog's newest heading (app/updates/version.py).

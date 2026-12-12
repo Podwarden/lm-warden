@@ -1,0 +1,26 @@
+[
+ {
+  "body": "{\"messages\": [{\"content\": \"case chat_reset_before_head: reset twice\", \"role\": \"user\"}], \"model\": \"contract-v1\", \"priority\": -5}",
+  "headers": [
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "method": "POST",
+  "path": "/v1/chat/completions",
+  "step": 1
+ },
+ {
+  "body": "{\"messages\": [{\"content\": \"case chat_reset_before_head: reset twice\", \"role\": \"user\"}], \"model\": \"contract-v1\", \"priority\": -5}",
+  "headers": [
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "method": "POST",
+  "path": "/v1/chat/completions",
+  "step": 1
+ }
+]

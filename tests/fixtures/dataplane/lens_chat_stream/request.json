@@ -1,0 +1,27 @@
+{
+ "key": {},
+ "lens": true,
+ "lens_sections": true,
+ "server": "main",
+ "steps": [
+  {
+   "body": {
+    "messages": [
+     {
+      "content": "case lens_chat_stream: name a colour",
+      "role": "user"
+     }
+    ],
+    "model": "contract-v1",
+    "stream": true,
+    "stream_options": {
+     "include_usage": true
+    }
+   },
+   "headers": {},
+   "method": "POST",
+   "path": "/v1/chat/completions",
+   "stream_read": "all"
+  }
+ ]
+}

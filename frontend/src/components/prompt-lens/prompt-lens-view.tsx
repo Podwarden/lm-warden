@@ -65,13 +65,21 @@ const MemoScreen = memo(RequestScreen);
 /** The admin's Prompt Lens switch: `enabled` only when the status endpoint
  *  says so; loading or any error counts as off. SWR keeps the last good
  *  `data` next to the error of a failed refetch, so the error must be checked
- *  too (#251). `key` null skips the request (a page that is not the admin's). */
-export function usePromptLensStatus(key: string | null = PROMPT_LENS_STATUS): { enabled: boolean; loading: boolean } {
-  const { data, error, isLoading } = useSWR<{ enabled: boolean }>(key, authFetchJSON, {
+ *  too (#251). `key` null skips the request (a page that is not the admin's).
+ *  `memoryNote`: the server's note when it keeps Prompt Lens in memory only
+ *  (nothing on disk, no text for the admin); undefined otherwise. */
+export function usePromptLensStatus(
+  key: string | null = PROMPT_LENS_STATUS,
+): { enabled: boolean; loading: boolean; memoryNote?: string } {
+  const { data, error, isLoading } = useSWR<{ enabled: boolean; memory_note?: string }>(key, authFetchJSON, {
     revalidateOnFocus: false,
     shouldRetryOnError: false,
   });
-  return { enabled: !error && data?.enabled === true, loading: key !== null && isLoading && data === undefined };
+  return {
+    enabled: !error && data?.enabled === true,
+    loading: key !== null && isLoading && data === undefined,
+    memoryNote: data?.memory_note || undefined,
+  };
 }
 
 export const PROMPT_LENS_STATUS = "/api/admin/prompt-lens/status";
@@ -355,6 +363,8 @@ export function PromptLensView({
   // keep_captures (G-R14): the privacy line says captures are on disk.
   const me = useMe<MeKey>(scope === "key" ? "/api/me/key" : null);
   const keepsCaptures = scope === "key" && me.data?.keep_captures === true;
+  // The server's privacy line, when its Lens policy keeps text in memory only.
+  const captureNote = scope === "key" ? me.data?.capture_note : undefined;
 
   // --- kept captures: the list, for this key set ---------------------------
   useEffect(() => {
@@ -640,6 +650,7 @@ export function PromptLensView({
           phone={phone}
           collapse={collapse}
           keepsCaptures={keepsCaptures}
+          captureNote={captureNote}
           served={current.requestId ? served[current.requestId] : undefined}
           onBack={phone ? backToList : undefined}
         />

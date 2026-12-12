@@ -15,7 +15,7 @@ use axum::extract::{OriginalUri, Request};
 use axum::http::uri::{Authority, PathAndQuery, Scheme};
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode, Uri, Version};
 use axum::response::Response;
-use hyper_util::client::legacy::connect::HttpConnector;
+use hyper_util::client::legacy::connect::{capture_connection, CaptureConnection, HttpConnector};
 use hyper_util::client::legacy::Client;
 use hyper_util::rt::TokioExecutor;
 
@@ -62,6 +62,28 @@ const UNREACHABLE_BODY: &str = r#"{"detail":"LM Warden is starting or restarting
 /// before uvicorn closes it; the client's default retry of a request that never reached a
 /// closing socket covers the rest of that race.
 const POOL_IDLE: Duration = Duration::from_secs(4);
+
+/// A connection that answered a 5xx is never reused. On an uncaught exception Starlette's
+/// ServerErrorMiddleware sends a complete keep-alive 500 (no `Connection: close`) and
+/// re-raises, and uvicorn then closes the transport (`run_asgi`, response already
+/// started). Nothing in the 500 tells hyper the socket is about to go, so it pools it, and
+/// the next request could be written onto it before hyper reads the close: hyper reports
+/// that as an error after sending, which it rightly does not retry, and the client got the
+/// 502 below. Retrying that error is not safe: hyper cannot tell whether uvicorn read the
+/// bytes before it closed, so a POST could run twice. The client's own retry
+/// (`retry_canceled_requests`, on by default) still covers only requests that were never
+/// written, as with [`POOL_IDLE`]. So the connection is poisoned instead, as soon as the
+/// 5xx head arrives, and the next request opens a fresh loopback connection: no request is
+/// ever replayed. A 5xx the app returns deliberately costs one loopback connect; uvicorn's
+/// own 500 (exception before the head) carries `Connection: close`, which hyper already
+/// honours.
+fn poison_after_5xx(status: StatusCode, conn: &CaptureConnection) {
+    if status.is_server_error() {
+        if let Some(c) = conn.connection_metadata().as_ref() {
+            c.poison();
+        }
+    }
+}
 
 /// The Python app on `127.0.0.1:<port>`, behind a keep-alive HTTP/1.1 connection pool.
 #[derive(Clone)]
@@ -140,14 +162,17 @@ pub async fn forward(up: &Upstream, peer: SocketAddr, req: Request) -> Response 
 
     let method = parts.method.clone();
     let path = parts.uri.path().to_string();
-    match up.client.request(Request::from_parts(parts, body)).await {
+    let mut req = Request::from_parts(parts, body);
+    let conn = capture_connection(&mut req);
+    match up.client.request(req).await {
         Ok(resp) => {
+            poison_after_5xx(resp.status(), &conn);
             let (mut parts, body) = resp.into_parts();
             strip_hop_by_hop(&mut parts.headers);
             Response::from_parts(parts, Body::new(body))
         }
         Err(e) => {
-            eprintln!("lmw: forwarding {method} {path}: {e}");
+            crate::eprint_line(&format!("forwarding {method} {path}: {e}"));
             unreachable_response()
         }
     }
@@ -944,5 +969,106 @@ mod tests {
                 "the proxy held {held} bytes of the body"
             );
         }
+    }
+
+    /// Reads one request head, or `None` at EOF. Bodies here are empty or short and
+    /// unread: the stale connection drops them with the socket.
+    async fn read_head(stream: &mut TcpStream) -> Option<Vec<u8>> {
+        let mut head = Vec::new();
+        let mut byte = [0u8; 1];
+        while !head.ends_with(b"\r\n\r\n") {
+            match stream.read(&mut byte).await {
+                Ok(0) | Err(_) => return None,
+                Ok(_) => head.push(byte[0]),
+            }
+        }
+        Some(head)
+    }
+
+    /// uvicorn's uncaught-exception path: Starlette's ServerErrorMiddleware sends a complete
+    /// keep-alive 500 (no `Connection: close`), re-raises, and uvicorn then closes the
+    /// transport. The upstream here answers the first connection's first request with that
+    /// 500, then drops the socket on whatever arrives next, as uvicorn's close does to a
+    /// request written in that window. Every later connection answers 200 and stays open.
+    /// The request after the 500 must reach the app on a fresh connection, the stale one
+    /// must get no second request, and a connection after a 200 is still reused.
+    #[tokio::test]
+    async fn no_reuse_after_a_5xx() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        // (connection index, request head) for every request head the upstream reads.
+        let (tx, mut rx) = mpsc::unbounded_channel::<(usize, Vec<u8>)>();
+        tokio::spawn(async move {
+            for conn in 0..3usize {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let tx = tx.clone();
+                tokio::spawn(async move {
+                    while let Some(head) = read_head(&mut stream).await {
+                        tx.send((conn, head)).unwrap();
+                        if conn == 0 {
+                            stream
+                                .write_all(
+                                    b"HTTP/1.1 500 Internal Server Error\r\n\
+                                    content-type: text/plain\r\ncontent-length: 21\r\n\r\n\
+                                    Internal Server Error",
+                                )
+                                .await
+                                .unwrap();
+                            // Hold the socket open until the next request (or the
+                            // client's close), then drop it unanswered.
+                            if read_head(&mut stream).await.is_some() {
+                                tx.send((conn, b"STALE".to_vec())).unwrap();
+                            }
+                            return;
+                        }
+                        stream
+                            .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok")
+                            .await
+                            .unwrap();
+                    }
+                });
+            }
+        });
+
+        let up = Upstream::new(port);
+        let send = |method: &str, body: &'static str| {
+            let len = body.len().to_string();
+            forward(
+                &up,
+                peer(),
+                request(
+                    method,
+                    "/v1/chat/completions",
+                    &[("host", "h"), ("content-length", &len)],
+                    Body::from(body),
+                ),
+            )
+        };
+
+        let resp = send("POST", "{}").await;
+        assert_eq!(resp.status(), 500);
+        assert_eq!(body_bytes(resp).await, "Internal Server Error");
+
+        let resp = send("POST", "{}").await;
+        assert_eq!(resp.status(), 200, "the request after a 500 got {resp:?}");
+        assert_eq!(body_bytes(resp).await, "ok");
+
+        let resp = send("GET", "").await;
+        assert_eq!(resp.status(), 200);
+        assert_eq!(body_bytes(resp).await, "ok");
+
+        let mut seen = Vec::new();
+        while let Ok(Some((conn, head))) = timeout(Duration::from_millis(200), rx.recv()).await {
+            seen.push((
+                conn,
+                String::from_utf8_lossy(&head)
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .to_string(),
+            ));
+        }
+        let conns: Vec<usize> = seen.iter().map(|(c, _)| *c).collect();
+        assert_eq!(conns, [0, 1, 1], "requests per connection: {seen:?}");
     }
 }

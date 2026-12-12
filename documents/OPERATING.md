@@ -394,13 +394,152 @@ subprocess driver, the compose network under the docker driver. Allow only
 hosts you trust to be reached from there. Prompt Lens shows a remote image URL
 as text with a "load image" button and never loads it by itself.
 
+## Engine modules: signatures and the revocation list
+
+An engine module is a folder under `<data dir>/modules/` (in the container,
+`/data/modules/`) holding the engine's files and an `engine.toml` that describes
+it. The modules shipped inside the image are trusted as shipped. A module you
+add yourself has to prove where it came from.
+
+**What signing means for you.** A module you add is accepted when all of this
+holds:
+
+- It carries an `engine.sig` file: a signature over the exact bytes of its
+  `engine.toml`, made with a key this LM Warden build trusts. A signature made
+  with any other key is refused.
+- Its `engine.toml` has a `[payload]` table that names what the signature
+  covers. For a folder module that is `kind = "folder"` and
+  `tree_digest = "sha256:<64 lowercase hex>"`, a fingerprint of every file in the folder
+  (except `engine.toml` and `engine.sig`). For an image module it is
+  `kind = "image"` and `image_digest`, which must equal the `@sha256:...` that
+  the image reference in `launch.image` ends with. Change one byte of the
+  engine and the module is refused (`payload_mismatch`). The folder is checked
+  at start, at each rescan and again at each load, so a folder changed after
+  start is refused when a model next loads from it. Anyone who can write the
+  data folder can still race the short window between that check and the
+  engine's start; the root-owned module stores planned for a later release
+  close it. A folder payload covers the folder's files, so a module whose launch
+  runs nothing from its folder gains nothing from it. `kind = "pack"` is not
+  accepted yet.
+- It is not on the revocation list.
+
+Release builds do not trust any signing key yet, so a module that carries an
+`engine.sig` is refused as `unknown_key` for now, even with the switch below.
+Builds made with the `dev-keys` cargo feature also trust the CI development
+key; release builds never do.
+
+**Unsigned modules, for development only.** A module with no `engine.sig` is
+refused (`unsigned`) unless you set `VW_MODULES_ALLOW_UNSIGNED=1` (exactly `1`).
+With it set, an unsigned module is loaded, and the web UI shows a banner,
+"Unsigned engine modules are allowed (VW_MODULES_ALLOW_UNSIGNED=1). Use this
+only for development." A module that does have an `engine.sig` which fails is
+refused even with the switch on, so a tampered module cannot hide behind it. An
+unsigned module that has a `[payload]` is still checked against it.
+
+**Reading the result.** `GET /api/system/backends` shows what happened:
+
+- Each engine has `module_trust`: `state` is `bundled` (shipped in the image),
+  `signed` (with `key_id` and `key_name`) or `unsigned`; it is `null` for an
+  engine that is not a module.
+- `invalid_modules` lists each refused module as `{dir, id, version, code, reason}`
+  (`version` is null when the manifest did not parse). A model pinned to a
+  version that lmw refused says "is refused by lmw (<code>)", not "is not installed".
+  The codes added with signing:
+
+  | Code | Meaning |
+  |---|---|
+  | `unsigned` | no `engine.sig`, and the switch is off |
+  | `bad_signature` | `engine.sig` is unreadable, the wrong size, or does not match `engine.toml` |
+  | `unknown_key` | `engine.sig` names a key this build does not trust |
+  | `payload_mismatch` | the folder (or image digest) is not what `[payload]` names, or a signed module has no `[payload]` |
+  | `revoked` | the revocation list names this module version; the reason is in the message |
+
+  Older codes such as `duplicate_id` and `incompatible_lmw` are unchanged. The
+  checks run in this order, and the first failure is the one shown: duplicate,
+  revoked, signature, payload, host compatibility.
+- `modules_revocation_serial` is the serial of the revocation list in force
+  (0 when there is none) and `modules_allow_unsigned` says whether the switch is on.
+
+**The `lmw-module` tool.** It is for the people who build modules. It is not in
+the container image: build it from the source tree with
+`cargo build --release --bins` in `lmw/`. `--key` takes an Ed25519 private key as raw PKCS#8 DER, or the
+base64 text of it.
+
+```
+lmw-module digest <dir>                          # print the tree digest to put in [payload]
+lmw-module sign --key <pkcs8 file> <dir>                # check the payload, write <dir>/engine.sig
+lmw-module sign-revocations --key <pkcs8 file> <revoked.toml>   # write revoked.sig beside it
+lmw-module verify <dir>                          # apply the scan's checks to one module folder
+lmw-module verify-revocations <revoked.toml>
+```
+
+Exit status is 0 for success, 1 for a refusal (one line on stderr says why) and
+2 for a usage error. `verify` applies the same checks as the scan for a single
+folder (not a symlink, the engine program exists inside it, the signature, the
+payload, the digest). It does not look at duplicates, the revocation list or
+host compatibility, because those need the whole set of modules. It trusts the
+keys compiled into the build you run, so a release build of the tool cannot
+verify a development-signed module.
+
+**The revocation list.** `revoked.toml` names module versions that must not be
+listed or loaded, each with a reason. There are two places it can come from: the
+one shipped in the image, and one in the data modules folder, which needs a
+`revoked.sig` from a trusted key (an unsigned or badly signed one is ignored and
+shows up in `invalid_modules`). The list with the higher `serial` is used, and
+the image's list wins a tie. The image's entries always apply: a data list with
+a higher serial is used together with them, so it cannot allow again a version
+the image revokes. One data list replaces another rather than adding to it, so
+**every new list must repeat every earlier entry**; otherwise the dropped
+versions are allowed again. A revoked module is refused
+even with `VW_MODULES_ALLOW_UNSIGNED=1`.
+
+The file looks like this:
+
+```toml
+format_version = 1
+serial = 2
+issued = "2026-12-09"
+
+[[revoked]]
+id = "strata"
+version = "0.1.0"
+reason = "crashes under load"
+```
+
+`format_version` must be 1, `serial` a positive integer and `issued` a real
+calendar date written `YYYY-MM-DD`. Each `[[revoked]]` entry has an `id`, a full
+`version` spelled as a module's own (no ranges, no build metadata, only
+lowercase letters, digits, `.` and `-`) and a non-empty `reason`. A misspelled or unknown
+key refuses the whole list. To use a list in the data modules folder, sign it
+with `lmw-module sign-revocations --key <pkcs8 file> revoked.toml`, which writes
+`revoked.sig` beside it.
+
+Known limit: nothing stops someone who can write to the data folder from
+putting back an older, validly signed list (a lower serial than the one before
+it, but above the image's). The image's own entries are the floor: they always
+apply. Closing this
+needs root-owned module stores, which come with a later step of the engine
+module work.
+
 ## Where request content can end up
 
-By default no prompt or completion text is stored anywhere. `request_history`
-— the table behind the requests chart and the per-key rollups — has no column
-that holds it; it carries identifiers, token counts, timings and finish
-reasons, and that is the whole of the metadata path. Two diagnostic features
-can capture content. Prompt Lens is on by default (held in memory only) and
+Requests sent to the API (`/v1/...`) are not stored: `request_history` — the
+table behind the requests chart and the per-key rollups — has no column that
+holds their text; it carries identifiers, token counts, timings and finish
+reasons, and that is the whole of the metadata path.
+
+**The web UI's Chat page is different: it keeps its conversations.** Every chat
+an admin or a key holder has on the Chat page is stored in the database
+(`/data/vllm-warden.db`, tables `chats` and `messages`: the text of every
+message, reasoning and tool calls included), and images attached to it are
+stored as files under `/data/chat2/<user>/`. A chat stays until its owner
+deletes it (one chat, or all of them, on the Chat page); there is no automatic
+expiry for the text. Attached images are removed 90 days after upload, and
+unsent drafts after 7 days. Anyone with access to the data volume or a database
+backup can read them. If chats must not be kept, use a client that talks to the
+API instead of the Chat page, and delete existing chats.
+
+Two diagnostic features can capture API request content too. Prompt Lens is on by default (held in memory only) and
 the content log is off by default; with Prompt Lens switched off as well, the
 proxy's forward path is the code it would be in a build that never had them.
 

@@ -187,12 +187,12 @@ def test_engine_compile_caches_live_on_the_model_cache_volume(model):
     assert env["TRITON_CACHE_DIR"] == "/hfcache/.lmw-engine-cache/triton"
 
 
-def test_engine_cache_dirs_can_be_overridden_per_model(model):
+def test_engine_cache_dirs_cannot_be_moved_per_model(model):
+    # A directory is not a per-model setting: the caches stay under the model cache.
     model.extra_env = {"VLLM_CACHE_ROOT": "/elsewhere/vllm"}
 
-    env = build_subprocess_env(model, hf_token="hf_xxx", hf_cache_dir="/hfcache")
-
-    assert env["VLLM_CACHE_ROOT"] == "/elsewhere/vllm"
+    with pytest.raises(ValueError, match="'VLLM_CACHE_ROOT'"):
+        build_subprocess_env(model, hf_token="hf_xxx", hf_cache_dir="/hfcache")
 
 
 def test_no_cache_dir_leaves_the_engine_defaults(model):

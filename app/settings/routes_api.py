@@ -78,7 +78,7 @@ RUNTIME_KEYS: dict[str, str] = {
     "rotation_grace_hours": "none",
     "session_access_ttl_minutes": "warden-restart",
     "session_refresh_ttl_days": "warden-restart",
-    "sse_ticket_ttl_seconds": "none",
+    "sse_ticket_ttl_seconds": "warden-restart",
     "vllm_version": "warden-restart",
     "log_retention_lines": "none",
     # #154 settings redesign (subsumes #151): canonical externally-reachable

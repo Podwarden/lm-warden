@@ -32,6 +32,7 @@ kv_block_size_in_metrics = true
 honours_cache_salt = true
 health_means_ready = true
 telemetry = "engine_prometheus"
+tokenize_dialect = "vllm"
 
 [launch]
 behaviour = "vllm_launch"

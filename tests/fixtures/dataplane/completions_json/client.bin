@@ -1,0 +1,1 @@
+{"id":"cmpl-fake-json","object":"text_completion","created":1700000000,"model":"contract-v1","choices":[{"index":0,"text":" there was a fox","logprobs":null,"finish_reason":"stop","stop_reason":null,"prompt_logprobs":null}],"usage":{"prompt_tokens":5,"total_tokens":9,"completion_tokens":4,"prompt_tokens_details":null},"kv_transfer_params":null}

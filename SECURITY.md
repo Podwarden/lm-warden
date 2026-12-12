@@ -42,9 +42,10 @@ Out of scope, and best reported upstream:
 - llama.cpp itself — <https://github.com/ggml-org/llama.cpp/security>
 - the behaviour of a model you chose to load.
 
-Things that are by design rather than vulnerabilities: Prompt Lens and the content
-log can show request content to an admin when an operator switches them on
-(both are off by default — see
+Things that are by design rather than vulnerabilities: the web UI's Chat page
+stores its conversations until their owner deletes them, and Prompt Lens and the content
+log can show request content to an admin (Prompt Lens is on by default and holds
+requests in memory only; the content log is off by default — see
 [Where request content can end up](documents/OPERATING.md#where-request-content-can-end-up)),
 and the stack serves plain HTTP on its one port, expecting you to terminate TLS
 in front of it.

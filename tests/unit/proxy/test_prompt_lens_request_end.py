@@ -110,9 +110,7 @@ def fresh_app(
             client.app.state.supervisor._ports["qwen"] = 19099
             tok = MagicMock()
             tok.count = AsyncMock(
-                side_effect=lambda repo, text, *, fallback_repo=None: (
-                    len(text.split()) if text else 0
-                )
+                side_effect=lambda model, text, *, live=False: (len(text.split()) if text else 0)
             )
             client.app.state.tokenizers = tok
             # One kvsig key for every app, so the two runs' ids (and history rows) compare.
@@ -377,7 +375,7 @@ async def _never_read(resp: Any) -> Any:
 def _suspending_tokenizer(client: TestClient) -> None:
     """A tokenizer whose count suspends, as the real one does (it runs off the loop)."""
 
-    async def count(repo: str, text: str, *, fallback_repo: Any = None) -> int:
+    async def count(model: Any, text: str, *, live: bool = False) -> int:
         await asyncio.sleep(0.02)
         return len(text.split()) if text else 0
 

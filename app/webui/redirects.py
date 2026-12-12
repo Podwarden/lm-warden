@@ -48,6 +48,11 @@ REDIRECTS: tuple[tuple[str, str, int], ...] = (
     ("/chat", "/ui/chat", 308),
     ("/chat/*", "/ui{uri}", 308),
     ("/favicon.ico", "/ui/icon.svg", 301),
+    # The public compliance page (issue #376): the LM Warden OS console's QR code
+    # points at <web base>/compliance. 307, not 308: a URL shown on a screen should
+    # not have its target pinned in every browser that ever scanned it.
+    ("/compliance", "/ui/compliance/", 307),
+    ("/compliance/*", "/ui{uri}", 307),
 )
 
 

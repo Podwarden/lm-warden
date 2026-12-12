@@ -165,6 +165,12 @@ class BackendCapabilities:
     # app/stats/proxy_reading.py). Defaulted and last so a backend that
     # predates the field answers the way the stats path works today.
     telemetry: Literal["engine_prometheus", "proxy_observed"] = "engine_prometheus"
+    # Does the engine answer an exact token count on a loopback ``/tokenize``, and
+    # in whose request/response shape? "vllm" (``{"prompt"}`` -> ``{"count"}``) or
+    # "llamacpp" (``{"content"}`` -> ``{"tokens": [...]}``); None = no such
+    # endpoint (mlx_lm.server). The proxy asks it only when no local tokenizer
+    # loads (app/proxy/engine_tokenize.py). Declared, not branched on the name.
+    tokenize_dialect: Literal["vllm", "llamacpp"] | None = None
 
 
 @dataclass(frozen=True)

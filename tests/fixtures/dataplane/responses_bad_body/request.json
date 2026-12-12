@@ -1,0 +1,14 @@
+{
+ "key": {},
+ "lens": false,
+ "server": "main",
+ "steps": [
+  {
+   "body_raw": "[\"case responses_bad_body: not an object\"]",
+   "headers": {},
+   "method": "POST",
+   "path": "/v1/responses",
+   "stream_read": "all"
+  }
+ ]
+}

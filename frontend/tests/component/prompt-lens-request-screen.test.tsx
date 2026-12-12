@@ -101,14 +101,25 @@ function Screen({
   scope,
   phone = false,
   keepsCaptures,
+  captureNote,
 }: {
   r: RequestView;
   scope: 'key' | 'admin';
   phone?: boolean;
   keepsCaptures?: boolean;
+  captureNote?: string;
 }) {
   const collapse = useCollapseMemory();
-  return <RequestScreen request={r} scope={scope} phone={phone} collapse={collapse} keepsCaptures={keepsCaptures} />;
+  return (
+    <RequestScreen
+      request={r}
+      scope={scope}
+      phone={phone}
+      collapse={collapse}
+      keepsCaptures={keepsCaptures}
+      captureNote={captureNote}
+    />
+  );
 }
 
 /** A screen whose request can be swapped from the test. */
@@ -422,6 +433,17 @@ describe('RequestScreen: review round 1 (G-R14 and minors)', () => {
     rerender(<Screen r={finished({ kept: true })} scope="key" keepsCaptures={false} />);
     expect(screen.getByText(K.stats.captureKept)).toBeTruthy();
     expect(screen.getByText('kept').getAttribute('title')).toMatch(/on disk for this key/);
+  });
+
+  it("the server's memory-only note replaces both privacy lines", () => {
+    const note = 'Prompt Lens keeps this key\'s requests in server memory for 15 minutes only.';
+    const { rerender } = render(<Screen r={finished()} scope="key" captureNote={note} />);
+    expect(screen.getByText(note)).toBeTruthy();
+    expect(screen.queryByText(K.stats.capture)).toBeNull();
+    // Even for a kept capture, or a key whose switch was on before.
+    rerender(<Screen r={finished({ kept: true })} scope="key" keepsCaptures captureNote={note} />);
+    expect(screen.getByText(note)).toBeTruthy();
+    expect(screen.queryByText(K.stats.captureKept)).toBeNull();
   });
 
   it('shows the admission wait from the kvsig event once admitted', () => {

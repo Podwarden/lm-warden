@@ -1,0 +1,56 @@
+{
+ "key": {},
+ "lens": false,
+ "server": "main",
+ "steps": [
+  {
+   "body": {
+    "input": [
+     {
+      "content": "case responses_tools: weather in Oslo, Bergen and Tromso",
+      "role": "user",
+      "type": "message"
+     },
+     {
+      "arguments": "{\"city\":\"Oslo\"}",
+      "call_id": "call_prev_oslo",
+      "name": "get_weather",
+      "type": "function_call"
+     },
+     {
+      "call_id": "call_prev_oslo",
+      "output": "sunny",
+      "type": "function_call_output"
+     }
+    ],
+    "model": "contract-v1",
+    "parallel_tool_calls": true,
+    "store": false,
+    "stream": true,
+    "tool_choice": "auto",
+    "tools": [
+     {
+      "description": "The weather in a city.",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      },
+      "type": "function"
+     }
+    ]
+   },
+   "headers": {},
+   "method": "POST",
+   "path": "/v1/responses",
+   "stream_read": "all"
+  }
+ ]
+}

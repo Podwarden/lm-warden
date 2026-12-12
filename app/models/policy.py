@@ -216,7 +216,8 @@ MODEL_FIELD_POLICY: dict[str, FieldPolicy] = {
         Writer.OPERATOR,
         why=(
             "per-backend key allowlist, hard-locked keys refused (LD_PRELOAD, "
-            "PYTHONPATH, HF_TOKEN, PATH); enforced on every write path as of "
+            "PYTHONPATH, HF_TOKEN, PATH), and keys naming a plugin, path, "
+            "directory or config file refused; enforced on every write path as of "
             "#261 -- a non-allowlisted key that reaches the row makes the "
             "model refuse to load, because filter_extra_env fails closed"
         ),

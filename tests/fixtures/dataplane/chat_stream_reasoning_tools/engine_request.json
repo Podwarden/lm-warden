@@ -1,0 +1,14 @@
+[
+ {
+  "body": "{\"messages\": [{\"content\": \"case chat_stream_reasoning_tools: weather in Oslo\", \"role\": \"user\"}], \"model\": \"contract-v1\", \"stream\": true, \"tools\": [{\"function\": {\"name\": \"get_weather\", \"parameters\": {\"properties\": {\"city\": {\"type\": \"string\"}}, \"type\": \"object\"}}, \"type\": \"function\"}], \"priority\": -5}",
+  "headers": [
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "method": "POST",
+  "path": "/v1/chat/completions",
+  "step": 1
+ }
+]

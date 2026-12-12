@@ -51,4 +51,18 @@ describe('keep captures card', () => {
     render(<KeepCapturesCard on onToggle={vi.fn()} />);
     expect(screen.queryByTestId('keep-captures-off')).toBeNull();
   });
+
+  it('under memory-only shows the server note, no on-disk text, and a disabled switch', () => {
+    const note = 'This edition keeps Prompt Lens in memory only.';
+    const onToggle = vi.fn();
+    render(<KeepCapturesCard on={false} onToggle={onToggle} platformOn={false} memoryNote={note} />);
+    expect(screen.getByTestId('keep-captures-memory').textContent).toBe(note);
+    expect(screen.queryByTestId('keep-captures-note')).toBeNull();
+    expect(screen.queryByTestId('keep-captures-off')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/on disk|database|survive a restart/);
+    const sw = screen.getByRole('switch', { name: 'Keep captures' });
+    expect(sw).toBeDisabled();
+    fireEvent.click(sw);
+    expect(onToggle).not.toHaveBeenCalled();
+  });
 });

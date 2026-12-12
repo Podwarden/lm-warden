@@ -3,6 +3,7 @@ import functools
 import json
 import logging
 import secrets
+import sys
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterable
 from datetime import UTC, datetime
@@ -38,6 +39,7 @@ from app.lens import reply_verdicts
 from app.lens import versions as lens_versions
 from app.lens.causes import LensVerdict, RenderOrder
 from app.lens.heads import RecentHeads
+from app.lens.text_policy import policy_of
 from app.models.context_window import effective_context_window
 from app.models.parallelism import spill_threshold_for
 from app.proxy import content_log, forest_fields, prompt_lens_switch, remote_media
@@ -130,6 +132,23 @@ router = APIRouter(prefix="/v1", tags=["proxy"])
 # Prompt Lens taps log-and-swallow: a broadcast failure must NEVER break, delay,
 # or backpressure a proxied response.
 _gm_log = logging.getLogger("vllm_warden.prompt_lens")
+
+
+def _lens_exc_info(app: Any = None) -> bool:
+    """Whether a Lens capture failure may log its traceback: not under memory-only, where an
+    exception's text could quote the request (``ValueError: invalid literal ...: '<text>'``)
+    and the log reaches disk. ``app`` None reads the process's policy (``policy_of``)."""
+    return not policy_of(app).memory_only
+
+
+def _lens_warn(log: logging.Logger, app: Any, msg: str, *args: Any) -> None:
+    """``log.warning(msg, *args, exc_info=True)`` from inside an ``except``, as before; under
+    memory-only the exception's type only."""
+    if _lens_exc_info(app):
+        log.warning(msg, *args, exc_info=True, stacklevel=2)
+    else:
+        log.warning(msg + ": %s", *args, type(sys.exc_info()[1]).__name__, stacklevel=2)
+
 
 # The only paths the runaway detector guards — the two streamable completion
 # endpoints. Every other proxied path is forwarded untouched even when armed.
@@ -313,7 +332,7 @@ def _extract_prompt_lens_media(body_json, store, settings) -> list[dict]:
         if overflow:
             media.append({"kind": "image", "dropped": "count", "count": overflow})
     except Exception:
-        logger.warning("prompt_lens media extraction failed", exc_info=True)
+        _lens_warn(logger, None, "prompt_lens media extraction failed")
     return media
 
 
@@ -524,7 +543,7 @@ def _gm_publish(hub: Any, event: dict[str, Any], *, keep: bool = True) -> None:
         else:
             hub.publish(event, keep=False)
     except Exception:
-        _gm_log.warning("prompt_lens publish failed for %s", event.get("type"), exc_info=True)
+        _lens_warn(_gm_log, None, "prompt_lens publish failed for %s", event.get("type"))
 
 
 def _gm_publish_tool_calls(
@@ -684,7 +703,7 @@ def _gm_end(
             **(extra or {}),
         }
     except Exception:  # noqa: BLE001 -- display only, never into _forward
-        _gm_log.warning("prompt_lens request_end failed", exc_info=True)
+        _lens_warn(_gm_log, None, "prompt_lens request_end failed")
         return
     _gm_publish(hub, event)
 
@@ -801,7 +820,7 @@ class _GmEnd:
             try:
                 self.progress.publish(completion_tokens)
             except Exception:  # noqa: BLE001 -- display only
-                _gm_log.warning("prompt_lens final progress failed", exc_info=True)
+                _lens_warn(_gm_log, None, "prompt_lens final progress failed")
         _gm_end(
             self.hub,
             req_id=self.req_id,
@@ -1607,11 +1626,7 @@ async def _record_blocked(
         history = getattr(request.app.state, "request_history", None)
         if history is None:
             return
-        prompt_tokens = await request.app.state.tokenizers.count(
-            model.hf_repo,
-            _extract_prompt(body_json),
-            fallback_repo=getattr(model, "tokenizer_repo", None),
-        )
+        prompt_tokens = await request.app.state.tokenizers.count(model, _extract_prompt(body_json))
         now = _monotonic()
         variant = running_variant(request.app.state, model)
         req = LiveRequest(
@@ -2069,22 +2084,17 @@ async def _forward_body(
     request_start = _monotonic()
 
     prompt_text = _extract_prompt(body_json)
-    # fallback_repo: a GGUF-only repo ships no tokenizer.json, so counting
-    # against it raises -- on the hot path, with no try/except above -- and
-    # 500s a request the engine could have served. tokenizer_repo (migration
-    # 0015) points at the sibling that does have one; count() also fails open
-    # to a character estimate when even that is unavailable.
+    # #369: the cache counts with the tokenizer the engine was launched with
+    # (--tokenizer in extra_args, else tokenizer_repo, else hf_repo), else the
+    # engine's own /tokenize, else a character estimate. It never raises: this is
+    # the hot path with no try/except above it.
     #
     # #264: the row's `trust_remote_code` is deliberately NOT passed. This call
     # runs in the warden's own process, on data-plane traffic, for accounting
     # only -- it was the one place in the product that executed a model repo's
-    # Python, and no engine ever received the flag. The cache now hard-codes
-    # False; a repo whose tokenizer needs custom code is estimated instead.
-    prompt_tokens = await tok_cache.count(
-        model.hf_repo,
-        prompt_text,
-        fallback_repo=getattr(model, "tokenizer_repo", None),
-    )
+    # Python, and no engine ever received the flag. The cache hard-codes False;
+    # a repo whose tokenizer needs custom code is counted by the engine instead.
+    prompt_tokens = await tok_cache.count(model, prompt_text)
 
     # Prompt Lens tap (off by default). The single cheap gate below is the ONLY
     # cost on the hot path when disabled: no hub call, byte-identical forward.
@@ -3451,9 +3461,9 @@ async def _forward_body(
             live_out = LiveOutCounter()
 
             async def _live_count(text: str) -> int:
-                n = await tok_cache.count(
-                    model.hf_repo, text, fallback_repo=getattr(model, "tokenizer_repo", None)
-                )
+                # live=True: every 0.5 s while streaming, so never the engine's
+                # /tokenize -- the local tokenizer or the estimate.
+                n = await tok_cache.count(model, text, live=True)
                 return int(n)
 
             last_live_update = 0.0
@@ -3481,11 +3491,7 @@ async def _forward_body(
                     # tokenizer estimate of the visible text cannot.
                     completion_tokens = stream_usage_completion
                 else:
-                    completion_tokens = await tok_cache.count(
-                        model.hf_repo,
-                        completion_text,
-                        fallback_repo=getattr(model, "tokenizer_repo", None),
-                    )
+                    completion_tokens = await tok_cache.count(model, completion_text)
                 # Same shape as the non-stream paths: reflect the final count
                 # for the brief window before deregister.
                 if live_req is not None:
@@ -3961,11 +3967,7 @@ async def _forward_body(
                 )
             completion_tokens = usage.get("completion_tokens")
             if completion_tokens is None:
-                completion_tokens = await tok_cache.count(
-                    model.hf_repo,
-                    completion,
-                    fallback_repo=getattr(model, "tokenizer_repo", None),
-                )
+                completion_tokens = await tok_cache.count(model, completion)
             if live_req is not None:
                 try:
                     live_req.completion_tokens = completion_tokens
@@ -4052,7 +4054,7 @@ async def _forward_body(
                     extra=agg_tc.end_fields(),
                 )
             except Exception:  # noqa: BLE001 -- display only
-                _gm_log.warning("prompt_lens re-aggregated end failed", exc_info=True)
+                _lens_warn(_gm_log, request.app, "prompt_lens re-aggregated end failed")
                 gm.fallback(None)
         if g_restore is not None and g_out is not None:
             raw_out, g_restored[0] = guard_proxy.restore_json(
@@ -4116,9 +4118,8 @@ async def _forward_body(
                 reply_cap.set_json(body_obj)
         if engine_completion is None:
             completion_tokens = await tok_cache.count(
-                model.hf_repo,
+                model,
                 _completion_text(body_obj, is_chat_path) if isinstance(body_obj, dict) else "",
-                fallback_repo=getattr(model, "tokenizer_repo", None),
             )
         else:
             completion_tokens = engine_completion
@@ -4176,7 +4177,7 @@ async def _forward_body(
             gm_ns_finish = choice0.get("finish_reason")
             gm_ns_reasoning = _reasoning_tokens_of(parsed)
         except Exception:
-            _gm_log.warning("prompt_lens non-stream tap failed", exc_info=True)
+            _lens_warn(_gm_log, request.app, "prompt_lens non-stream tap failed")
         gm.end(
             "error" if resp.status_code >= 400 else gm_ns_finish,
             prompt_tokens=_acct_prompt(),

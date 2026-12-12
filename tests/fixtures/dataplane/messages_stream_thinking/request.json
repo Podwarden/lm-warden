@@ -1,0 +1,28 @@
+{
+ "key": {},
+ "lens": false,
+ "server": "main",
+ "steps": [
+  {
+   "body": {
+    "max_tokens": 256,
+    "messages": [
+     {
+      "content": "case messages_stream_thinking: two plus two",
+      "role": "user"
+     }
+    ],
+    "model": "contract-v1",
+    "stream": true,
+    "thinking": {
+     "budget_tokens": 1024,
+     "type": "enabled"
+    }
+   },
+   "headers": {},
+   "method": "POST",
+   "path": "/v1/messages",
+   "stream_read": "all"
+  }
+ ]
+}

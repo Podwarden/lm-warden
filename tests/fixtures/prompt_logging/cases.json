@@ -1,0 +1,802 @@
+{
+ "_comment": "Cases for the memory-only prompt-logging check, read by both tests/unit/runtime/test_prompt_logging.py (prompt_logging_refusal) and lmw/src/engine/prompt_logging.rs (refusal), so the two refuse the same set. 'text' names the refusal: 'logging' is ENGINE_LOGGING_REFUSED, 'settings' SETTINGS_FILE_REFUSED. lmw does not know the engine, so it gets each case's args and env alone and must answer the same.",
+ "texts": {
+  "logging": "{what} is not allowed in this edition: it makes the engine write prompt text to its log; remove it from the model's {field}",
+  "settings": "{what} is not allowed in this edition: settings given this way cannot be checked for prompt logging; pass each one as its own flag in the model's {field} instead"
+ },
+ "refused": [
+  {
+   "backend": "vllm",
+   "args": [
+    "--enable-log-requests"
+   ],
+   "env": {},
+   "what": "--enable-log-requests",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--enable-log-requests=true"
+   ],
+   "env": {},
+   "what": "--enable-log-requests=true",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--enable-log-requests=false"
+   ],
+   "env": {},
+   "what": "--enable-log-requests=false",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--enable-log-requests",
+    "true"
+   ],
+   "env": {},
+   "what": "--enable-log-requests",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--enable-log-outputs"
+   ],
+   "env": {},
+   "what": "--enable-log-outputs",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--enable-log-outputs=true"
+   ],
+   "env": {},
+   "what": "--enable-log-outputs=true",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--enable-log-outputs",
+    "true"
+   ],
+   "env": {},
+   "what": "--enable-log-outputs",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--enable-log-req"
+   ],
+   "env": {},
+   "what": "--enable-log-req",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--enable-log-req=true"
+   ],
+   "env": {},
+   "what": "--enable-log-req=true",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--enable-log-o"
+   ],
+   "env": {},
+   "what": "--enable-log-o",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--ena"
+   ],
+   "env": {},
+   "what": "--ena",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--enable_log_requests"
+   ],
+   "env": {},
+   "what": "--enable_log_requests",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--enable-log-requests.x=1"
+   ],
+   "env": {},
+   "what": "--enable-log-requests.x=1",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--log-config-file",
+    "/data/l.json"
+   ],
+   "env": {},
+   "what": "--log-config-file",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--log-config-file=/data/l.json"
+   ],
+   "env": {},
+   "what": "--log-config-file=/data/l.json",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--log-config",
+    "/data/l.json"
+   ],
+   "env": {},
+   "what": "--log-config",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--log_config_file",
+    "/data/l.json"
+   ],
+   "env": {},
+   "what": "--log_config_file",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--config",
+    "/data/c.yaml"
+   ],
+   "env": {},
+   "what": "--config",
+   "field": "extra_args",
+   "text": "settings"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--config=/data/c.yaml"
+   ],
+   "env": {},
+   "what": "--config=/data/c.yaml",
+   "field": "extra_args",
+   "text": "settings"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--conf",
+    "/data/c.yaml"
+   ],
+   "env": {},
+   "what": "--conf",
+   "field": "extra_args",
+   "text": "settings"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--logging-config",
+    "{\"log_level\": \"DEBUG\"}"
+   ],
+   "env": {},
+   "what": "--logging-config",
+   "field": "extra_args",
+   "text": "settings"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--logging-config.log_level",
+    "DEBUG"
+   ],
+   "env": {},
+   "what": "--logging-config.log_level",
+   "field": "extra_args",
+   "text": "settings"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--logging-config.log_level=INFO"
+   ],
+   "env": {},
+   "what": "--logging-config.log_level=INFO",
+   "field": "extra_args",
+   "text": "settings"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--logging-c",
+    "{}"
+   ],
+   "env": {},
+   "what": "--logging-c",
+   "field": "extra_args",
+   "text": "settings"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--log-level",
+    "DEBUG"
+   ],
+   "env": {},
+   "what": "--log-level",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--log-level=NOTSET"
+   ],
+   "env": {},
+   "what": "--log-level=NOTSET",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--log-lev",
+    "debug"
+   ],
+   "env": {},
+   "what": "--log-lev",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--log-level"
+   ],
+   "env": {},
+   "what": "--log-level",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [],
+   "env": {
+    "VLLM_LOGGING_LEVEL": "DEBUG"
+   },
+   "what": "VLLM_LOGGING_LEVEL",
+   "field": "extra_env",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [],
+   "env": {
+    "VLLM_LOGGING_LEVEL": "debug"
+   },
+   "what": "VLLM_LOGGING_LEVEL",
+   "field": "extra_env",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [],
+   "env": {
+    "VLLM_LOGGING_LEVEL": "TRACE"
+   },
+   "what": "VLLM_LOGGING_LEVEL",
+   "field": "extra_env",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [],
+   "env": {
+    "VLLM_LOGGING_LEVEL": "NOTSET"
+   },
+   "what": "VLLM_LOGGING_LEVEL",
+   "field": "extra_env",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [],
+   "env": {
+    "VLLM_LOGGING_LEVEL": "10"
+   },
+   "what": "VLLM_LOGGING_LEVEL",
+   "field": "extra_env",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [],
+   "env": {
+    "VLLM_LOGGING_LEVEL": "19"
+   },
+   "what": "VLLM_LOGGING_LEVEL",
+   "field": "extra_env",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [],
+   "env": {
+    "VLLM_DEBUG_LOG_API_SERVER_RESPONSE": "true"
+   },
+   "what": "VLLM_DEBUG_LOG_API_SERVER_RESPONSE",
+   "field": "extra_env",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [],
+   "env": {
+    "VLLM_DEBUG_LOG_API_SERVER_RESPONSE": "1"
+   },
+   "what": "VLLM_DEBUG_LOG_API_SERVER_RESPONSE",
+   "field": "extra_env",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [],
+   "env": {
+    "VLLM_LOGGING_CONFIG_PATH": "/x.json"
+   },
+   "what": "VLLM_LOGGING_CONFIG_PATH",
+   "field": "extra_env",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [],
+   "env": {
+    "VLLM_DEBUG_DUMP_PATH": "/tmp/d"
+   },
+   "what": "VLLM_DEBUG_DUMP_PATH",
+   "field": "extra_env",
+   "text": "logging"
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--max-log-len",
+    "9",
+    "--enable-log-outputs"
+   ],
+   "env": {
+    "VLLM_LOGGING_LEVEL": "DEBUG"
+   },
+   "what": "--enable-log-outputs",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "llamacpp",
+   "args": [
+    "-v"
+   ],
+   "env": {},
+   "what": "-v",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "llamacpp",
+   "args": [
+    "--verbose"
+   ],
+   "env": {},
+   "what": "--verbose",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "llamacpp",
+   "args": [
+    "--log-verbose"
+   ],
+   "env": {},
+   "what": "--log-verbose",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "llamacpp",
+   "args": [
+    "--log-prompts-dir",
+    "/tmp/p"
+   ],
+   "env": {},
+   "what": "--log-prompts-dir",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "llamacpp",
+   "args": [
+    "--log-prompts-dir=/tmp/p"
+   ],
+   "env": {},
+   "what": "--log-prompts-dir=/tmp/p",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "llamacpp",
+   "args": [
+    "--log_prompts_dir",
+    "/tmp/p"
+   ],
+   "env": {},
+   "what": "--log_prompts_dir",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "llamacpp",
+   "args": [
+    "-lv",
+    "4"
+   ],
+   "env": {},
+   "what": "-lv",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "llamacpp",
+   "args": [
+    "-lv=4"
+   ],
+   "env": {},
+   "what": "-lv=4",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "llamacpp",
+   "args": [
+    "--verbosity",
+    "5"
+   ],
+   "env": {},
+   "what": "--verbosity",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "llamacpp",
+   "args": [
+    "--verbosity=5"
+   ],
+   "env": {},
+   "what": "--verbosity=5",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "llamacpp",
+   "args": [
+    "--log-verbosity=9"
+   ],
+   "env": {},
+   "what": "--log-verbosity=9",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "llamacpp",
+   "args": [
+    "--log-verbosity",
+    "9"
+   ],
+   "env": {},
+   "what": "--log-verbosity",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "llamacpp",
+   "args": [
+    "--log-verbosity",
+    "x"
+   ],
+   "env": {},
+   "what": "--log-verbosity",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "llamacpp",
+   "args": [
+    "--log-verbosity"
+   ],
+   "env": {},
+   "what": "--log-verbosity",
+   "field": "extra_args",
+   "text": "logging"
+  },
+  {
+   "backend": "llamacpp",
+   "args": [],
+   "env": {
+    "LLAMA_ARG_LOG_VERBOSITY": "9"
+   },
+   "what": "LLAMA_ARG_LOG_VERBOSITY",
+   "field": "extra_env",
+   "text": "logging"
+  },
+  {
+   "backend": "llamacpp",
+   "args": [],
+   "env": {
+    "LLAMA_ARG_LOG_VERBOSITY": "3"
+   },
+   "what": "LLAMA_ARG_LOG_VERBOSITY",
+   "field": "extra_env",
+   "text": "logging"
+  },
+  {
+   "backend": "llamacpp",
+   "args": [],
+   "env": {
+    "LLAMA_ARG_LOG_FILE": "/data/l.txt"
+   },
+   "what": "LLAMA_ARG_LOG_FILE",
+   "field": "extra_env",
+   "text": "logging"
+  },
+  {
+   "backend": "llamacpp",
+   "args": [],
+   "env": {
+    "GGML_CUDA_P2P": "1",
+    "llama_arg_log_colors": "off"
+   },
+   "what": "llama_arg_log_colors",
+   "field": "extra_env",
+   "text": "logging"
+  }
+ ],
+ "allowed": [
+  {
+   "backend": "vllm",
+   "args": [
+    "--no-enable-log-requests"
+   ],
+   "env": {}
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--no-enable-log-outputs"
+   ],
+   "env": {}
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--max-log-len",
+    "100"
+   ],
+   "env": {}
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--max-log-len=100"
+   ],
+   "env": {}
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--enable-chunked-prefill"
+   ],
+   "env": {}
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--config-format",
+    "auto"
+   ],
+   "env": {}
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--en"
+   ],
+   "env": {}
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--disable-log-requests"
+   ],
+   "env": {}
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--log-level",
+    "INFO"
+   ],
+   "env": {}
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--log-level=WARNING"
+   ],
+   "env": {}
+  },
+  {
+   "backend": "vllm",
+   "args": [
+    "--uvicorn-log-level",
+    "info"
+   ],
+   "env": {}
+  },
+  {
+   "backend": "vllm",
+   "args": [],
+   "env": {
+    "VLLM_LOGGING_LEVEL": "INFO"
+   }
+  },
+  {
+   "backend": "vllm",
+   "args": [],
+   "env": {
+    "VLLM_LOGGING_LEVEL": "WARNING"
+   }
+  },
+  {
+   "backend": "vllm",
+   "args": [],
+   "env": {
+    "VLLM_LOGGING_LEVEL": "error"
+   }
+  },
+  {
+   "backend": "vllm",
+   "args": [],
+   "env": {
+    "VLLM_LOGGING_LEVEL": "20"
+   }
+  },
+  {
+   "backend": "vllm",
+   "args": [],
+   "env": {
+    "VLLM_DEBUG_LOG_API_SERVER_RESPONSE": "false"
+   }
+  },
+  {
+   "backend": "vllm",
+   "args": [],
+   "env": {
+    "VLLM_DEBUG_LOG_API_SERVER_RESPONSE": "0"
+   }
+  },
+  {
+   "backend": "vllm",
+   "args": [],
+   "env": {
+    "NCCL_DEBUG": "INFO"
+   }
+  },
+  {
+   "backend": "llamacpp",
+   "args": [
+    "--log-verbosity",
+    "3"
+   ],
+   "env": {}
+  },
+  {
+   "backend": "llamacpp",
+   "args": [
+    "--log-verbosity=3"
+   ],
+   "env": {}
+  },
+  {
+   "backend": "llamacpp",
+   "args": [
+    "-lv",
+    "2"
+   ],
+   "env": {}
+  },
+  {
+   "backend": "llamacpp",
+   "args": [
+    "--verbosity",
+    "0"
+   ],
+   "env": {}
+  },
+  {
+   "backend": "llamacpp",
+   "args": [
+    "--log-colors",
+    "off"
+   ],
+   "env": {}
+  },
+  {
+   "backend": "llamacpp",
+   "args": [
+    "--log-file",
+    "/data/l.txt"
+   ],
+   "env": {}
+  },
+  {
+   "backend": "llamacpp",
+   "args": [
+    "--verb"
+   ],
+   "env": {}
+  },
+  {
+   "backend": "llamacpp",
+   "args": [
+    "--log-prompts"
+   ],
+   "env": {}
+  },
+  {
+   "backend": "llamacpp",
+   "args": [],
+   "env": {
+    "GGML_CUDA_P2P": "1"
+   }
+  }
+ ]
+}

@@ -1,0 +1,19 @@
+{
+ "key": {},
+ "lens": false,
+ "server": "main",
+ "steps": [
+  {
+   "body": {
+    "max_tokens": 8,
+    "model": "contract-v1",
+    "prompt": "case completions_stream: once upon",
+    "stream": true
+   },
+   "headers": {},
+   "method": "POST",
+   "path": "/v1/completions",
+   "stream_read": "all"
+  }
+ ]
+}

@@ -213,3 +213,19 @@ def test_no_cors_middleware_while_bearers_skip_the_csrf_layer(client):
         headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "POST"},
     )
     assert "access-control-allow-origin" not in r.headers
+
+
+def test_tls_edge_https_origin_passes_for_the_derived_http_origin(client, session):
+    """#372: behind a TLS edge LM Warden does not trust for X-Forwarded-Proto,
+    the browser sends Origin https://H and the request arrives as http with
+    Host H. Same host and port: allowed. An http Origin stays exact."""
+    headers = {**session, "Host": "lmw.example.com", "Origin": "https://lmw.example.com"}
+    r = client.post("/api/tokens", json={"name": "edge"}, headers=headers)
+    assert r.status_code == 201, r.text
+    for origin in ("https://evil.example", "https://lmw.example.com:8443", "null"):
+        refused = {**headers, "Origin": origin}
+        r = client.post("/api/tokens", json={"name": "e"}, headers=refused)
+        assert r.json() == ORIGIN_REFUSED, origin
+    other_port = {**headers, "Host": "lmw.example.com:8080"}
+    r = client.post("/api/tokens", json={"name": "e"}, headers=other_port)
+    assert r.json() == ORIGIN_REFUSED

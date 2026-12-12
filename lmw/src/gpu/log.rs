@@ -19,7 +19,7 @@ pub(crate) fn emit(level: Level, msg: String) {
     #[cfg(test)]
     capture::push(level, &msg);
     if level == Level::Warning {
-        eprintln!("lmw: {msg}");
+        crate::eprint_line(&msg);
     }
 }
 

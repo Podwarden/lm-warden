@@ -1,0 +1,33 @@
+{
+  "data_plane": "python",
+  "git_sha": "011a9dffcc0dfc5df1807b26db2d053970d9d8ee",
+  "provisional": true,
+  "host": {
+    "cpu": "aarch64 (no model name in /proc/cpuinfo)",
+    "nproc": 10,
+    "kernel": "7.2.12-orbstack-00394-gbecdd6130068",
+    "load_avg": [
+      2.71,
+      5.37,
+      6.69
+    ]
+  },
+  "requests": 200,
+  "prompt_kb": 300,
+  "reply_kb": 64,
+  "cpu_ms_per_request": 43.14999999999999,
+  "ttfb_ms": {
+    "via": {
+      "p50": 39.82343099778518,
+      "p99": 65.67469300352968
+    },
+    "direct": {
+      "p50": 0.9806389862205833,
+      "p99": 2.509037993149832
+    },
+    "overhead": {
+      "p50": 38.8427920115646,
+      "p99": 63.16565501037985
+    }
+  }
+}

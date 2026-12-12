@@ -99,7 +99,7 @@ def _prep(client, tmp_data_dir, **runaway):
     client.app.state.supervisor._ports["qwen"] = 19099
     tok = MagicMock()
     tok.count = AsyncMock(
-        side_effect=lambda repo, text, *, fallback_repo=None: len(text.split()) if text else 0
+        side_effect=lambda model, text, *, live=False: len(text.split()) if text else 0
     )
     client.app.state.tokenizers = tok
     client.app.state.settings = dataclasses.replace(client.app.state.settings, **runaway)

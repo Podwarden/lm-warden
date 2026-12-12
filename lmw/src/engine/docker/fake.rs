@@ -308,13 +308,13 @@ struct Rec {
     handler: Handler,
 }
 
-/// The TLS acceptor for `t`: ring, TLS 1.2 and 1.3, a client certificate required when
+/// The TLS acceptor for `t`: aws-lc-rs, TLS 1.2 and 1.3, a client certificate required when
 /// `client_ca` is set.
 fn acceptor(t: &TlsListen) -> TlsAcceptor {
     let provider = crate::tls::provider();
     let builder = rustls::ServerConfig::builder_with_provider(Arc::clone(&provider))
         .with_safe_default_protocol_versions()
-        .expect("ring supports the safe default protocol versions");
+        .expect("aws-lc-rs supports the safe default protocol versions");
     let builder = match &t.client_ca {
         Some(ca) => {
             let mut roots = RootCertStore::empty();

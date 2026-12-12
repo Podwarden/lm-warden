@@ -1,0 +1,8 @@
+# A multi-byte character split across two engine writes (write_hex), mid-sequence.
+{"status": 200, "headers": [["content-type", "text/event-stream; charset=utf-8"]]}
+{"write": "data: {\"id\":\"chatcmpl-fake-utf8\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"contract-v1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}]}\n\n"}
+{"write_hex": "646174613a207b226964223a2263686174636d706c2d66616b652d75746638222c226f626a656374223a22636861742e636f6d706c6574696f6e2e6368756e6b222c2263726561746564223a313730303030303030302c226d6f64656c223a22636f6e74726163742d7631222c2263686f69636573223a5b7b22696e646578223a302c2264656c7461223a7b22636f6e74656e74223a2270726963652035e2"}
+{"write_hex": "82ac20636166c3a9227d2c226c6f6770726f6273223a6e756c6c2c2266696e6973685f726561736f6e223a6e756c6c7d5d7d0a0a"}
+{"write": "data: {\"id\":\"chatcmpl-fake-utf8\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"contract-v1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null}]}\n\n"}
+{"write": "data: {\"id\":\"chatcmpl-fake-utf8\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"contract-v1\",\"choices\":[],\"usage\":{\"prompt_tokens\":11,\"total_tokens\":14,\"completion_tokens\":3}}\n\n"}
+{"write": "data: [DONE]\n\n"}

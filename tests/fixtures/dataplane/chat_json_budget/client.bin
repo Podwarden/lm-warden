@@ -1,0 +1,1 @@
+{"id":"chatcmpl-fake-budget","object":"chat.completion","created":1700000000,"model":"contract-v1","choices":[{"index":0,"message":{"role":"assistant","content":"","reasoning_content":"First second third fourth"},"logprobs":null,"finish_reason":"length"}],"lmw_stop_reason":"reasoning_budget","lmw_reasoning_budget":4}

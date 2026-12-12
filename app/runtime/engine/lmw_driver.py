@@ -70,11 +70,14 @@ HFCACHE_MOUNT = "/root/.cache/huggingface"
 # shm_broadcast message queue + custom-all-reduce CUDA-IPC handles). A
 # sibling engine container's default 64MB /dev/shm is far too small for
 # TP>1, and the workers hang at the distributed-init barrier with no crash
-# and no error — the model just sits in "loading" forever. The
-# control-plane compose override already sets ipc:host for the same reason;
-# mirror it on the engine siblings. Both knobs are env-overridable for
-# hosts that need an isolated IPC namespace (set VLLM_ENGINE_IPC_MODE="" to
-# fall back to a private but enlarged /dev/shm).
+# and no error — the model just sits in "loading" forever. The engine
+# container therefore gets an enlarged /dev/shm of its own
+# (VLLM_ENGINE_SHM_SIZE, default 16g) in a private IPC namespace
+# (VLLM_ENGINE_IPC_MODE, default "private"): all of an engine's
+# tensor-parallel workers run in the one container, so they share that
+# /dev/shm without sharing the host's. Both knobs are env-overridable:
+# VLLM_ENGINE_IPC_MODE=host restores the host IPC namespace, and an empty
+# value leaves the IPC mode to the Docker daemon's default.
 
 # A sibling engine container lands on the default bridge by default — a
 # DIFFERENT network from the control-plane's compose network, so the API
@@ -83,8 +86,12 @@ HFCACHE_MOUNT = "/root/.cache/huggingface"
 # Attach the engine to the control-plane's network instead; docker's
 # embedded DNS then resolves the engine by its container name
 # (``vllm-warden-engine-<model_id>``), which is exactly what engine_host()
-# hands the supervisor. Empty => leave the engine on the default bridge
-# (only correct when the control-plane itself runs on the host network).
+# hands the supervisor. Empty => no network is named: the engine lands on
+# the daemon's default bridge, where container names do not resolve, so the
+# warden cannot reach it by engine_host() unless something outside LM Warden
+# maps the name (the contract tests do, through a proxy). No shipped setup
+# sets it empty. The engine port is published on the host's loopback only
+# and is never how the warden reaches the engine.
 
 
 class EngineKnobs(NamedTuple):
@@ -102,7 +109,7 @@ def read_engine_knobs() -> EngineKnobs:
     it is built and sends them to ``lmw``."""
     return EngineKnobs(
         shm_size=os.environ.get("VLLM_ENGINE_SHM_SIZE", "16g"),
-        ipc_mode=os.environ.get("VLLM_ENGINE_IPC_MODE", "host"),
+        ipc_mode=os.environ.get("VLLM_ENGINE_IPC_MODE", "private"),
         network=os.environ.get("VW_ENGINE_NETWORK", "vllm-warden_default"),
     )
 

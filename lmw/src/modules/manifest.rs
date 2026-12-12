@@ -92,6 +92,15 @@ pub struct Manifest {
     pub readiness: Readiness,
     pub metrics: Metrics,
     pub behaviours: Vec<String>,
+    /// What the module signature covers, when the manifest says so.
+    pub payload: Option<Payload>,
+}
+
+/// What a module signature covers: a folder's tree digest, or an image's digest.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Payload {
+    Folder { tree_digest: String },
+    Image { image_digest: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -197,6 +206,15 @@ pub enum Telemetry {
     ProxyObserved,
 }
 
+/// The request shape of the engine's `POST /tokenize` (app/proxy/engine_tokenize.py). Absent:
+/// the engine has no usable route, and token counts fall back to an estimate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TokenizeDialect {
+    Vllm,
+    Llamacpp,
+}
+
 /// Mirrors the Python `BackendCapabilities` (app/runtime/backends/__init__.py) field for
 /// field. The frozensets are arrays of strings; `env_prefixes` is an array too.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -233,6 +251,8 @@ pub struct Capabilities {
     pub health_means_ready: bool,
     #[serde(default = "default_telemetry")]
     pub telemetry: Telemetry,
+    #[serde(default)]
+    pub tokenize_dialect: Option<TokenizeDialect>,
 }
 
 fn default_true() -> bool {
@@ -405,6 +425,14 @@ struct LaunchRaw {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct PayloadRaw {
+    kind: String,
+    tree_digest: Option<String>,
+    image_digest: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawManifest {
     format_version: u32,
     module: ModuleInfo,
@@ -421,6 +449,88 @@ struct RawManifest {
     metrics: Metrics,
     #[serde(default)]
     behaviours: Vec<String>,
+    payload: Option<PayloadRaw>,
+}
+
+/// `sha256:` followed by exactly 64 lowercase hex characters, checked byte by byte.
+fn is_digest(s: &str) -> bool {
+    match s.strip_prefix("sha256:") {
+        Some(h) => h.len() == 64 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+        None => false,
+    }
+}
+
+fn payload_digest(
+    path: &str,
+    other: &str,
+    own: Option<String>,
+    foreign: &Option<String>,
+) -> Result<String, ManifestError> {
+    if foreign.is_some() {
+        return err(
+            format!("payload.{other}"),
+            "does not belong to this payload kind",
+        );
+    }
+    let Some(d) = own else {
+        return err(path, "missing");
+    };
+    if !is_digest(&d) {
+        return err(
+            path,
+            "must be 'sha256:' followed by 64 lowercase hex characters",
+        );
+    }
+    Ok(d)
+}
+
+fn parse_payload(p: PayloadRaw) -> Result<Payload, ManifestError> {
+    match p.kind.as_str() {
+        "folder" => Ok(Payload::Folder {
+            tree_digest: payload_digest(
+                "payload.tree_digest",
+                "image_digest",
+                p.tree_digest,
+                &p.image_digest,
+            )?,
+        }),
+        "image" => Ok(Payload::Image {
+            image_digest: payload_digest(
+                "payload.image_digest",
+                "tree_digest",
+                p.image_digest,
+                &p.tree_digest,
+            )?,
+        }),
+        "pack" => err("payload.kind", "'pack' arrives in step 5"),
+        other => err(
+            "payload.kind",
+            format!("unknown kind '{other}' (folder or image)"),
+        ),
+    }
+}
+
+fn validate_payload(p: &Payload, launch: &Launch) -> Result<(), ManifestError> {
+    match (p, launch) {
+        (Payload::Folder { .. }, Launch::Behaviour(_)) => Ok(()),
+        (Payload::Folder { .. }, Launch::Template(t)) if t.program.is_some() => Ok(()),
+        (Payload::Folder { .. }, Launch::Template(_)) => err(
+            "payload.kind",
+            "'folder' needs launch.program (folder form) or a launch behaviour",
+        ),
+        (Payload::Image { image_digest }, Launch::Template(t)) => match t.image.as_deref() {
+            Some(img) if img.ends_with(&format!("@{image_digest}")) => Ok(()),
+            Some(_) => err(
+                "launch.image",
+                format!("must end in @{image_digest} (payload.image_digest)"),
+            ),
+            None => err("launch.image", "required when payload.kind is 'image'"),
+        },
+        (Payload::Image { .. }, Launch::Behaviour(_)) => err(
+            "launch.image",
+            "required when payload.kind is 'image'; a behaviour launch has none",
+        ),
+    }
 }
 
 /// Parses and validates an `engine.toml`.
@@ -473,35 +583,9 @@ pub fn parse(text: &str) -> Result<Manifest, ManifestError> {
             })
         }
     };
-    let version = semver::Version::parse(&raw.module.version).map_err(|_| {
-        ManifestError::new(
-            "module.version",
-            format!("not a SemVer version: '{}'", raw.module.version),
-        )
-    })?;
-    if raw.module.version.contains('+') {
-        return Err(ManifestError::new(
-            "module.version",
-            format!(
-                "build metadata ('+') is not allowed: '{}'",
-                raw.module.version
-            ),
-        ));
-    }
-    if !raw
-        .module
-        .version
-        .bytes()
-        .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'.' | b'-'))
-    {
-        return Err(ManifestError::new(
-            "module.version",
-            format!(
-                "only lowercase letters, digits, '.' and '-' are allowed: '{}'",
-                raw.module.version
-            ),
-        ));
-    }
+    let version = parse_version(&raw.module.version)
+        .map_err(|why| ManifestError::new("module.version", why))?;
+    let payload = raw.payload.map(parse_payload).transpose()?;
     let m = Manifest {
         module: raw.module,
         version,
@@ -513,8 +597,12 @@ pub fn parse(text: &str) -> Result<Manifest, ManifestError> {
         readiness: raw.readiness,
         metrics: raw.metrics,
         behaviours: raw.behaviours,
+        payload,
     };
     validate(&m)?;
+    if let Some(p) = &m.payload {
+        validate_payload(p, &m.launch)?;
+    }
     Ok(m)
 }
 
@@ -611,9 +699,32 @@ fn validate_template_only(m: &Manifest) -> Result<(), ManifestError> {
     Ok(())
 }
 
-fn validate_identity(m: &Manifest) -> Result<(), ManifestError> {
+/// Whether `id` is a valid module id: `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`, 2 to 32 characters.
+pub fn valid_id(id: &str) -> bool {
     let id_re = Regex::new(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$").expect("static regex");
-    if !(2..=32).contains(&m.module.id.len()) || !id_re.is_match(&m.module.id) {
+    (2..=32).contains(&id.len()) && id_re.is_match(id)
+}
+
+/// A module version as manifests spell it: SemVer without build metadata, in lowercase
+/// letters, digits, `.` and `-` only. The revocation list names versions by the same rule.
+pub fn parse_version(s: &str) -> Result<semver::Version, String> {
+    let v = semver::Version::parse(s).map_err(|_| format!("not a SemVer version: '{s}'"))?;
+    if s.contains('+') {
+        return Err(format!("build metadata ('+') is not allowed: '{s}'"));
+    }
+    if !s
+        .bytes()
+        .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'.' | b'-'))
+    {
+        return Err(format!(
+            "only lowercase letters, digits, '.' and '-' are allowed: '{s}'"
+        ));
+    }
+    Ok(v)
+}
+
+fn validate_identity(m: &Manifest) -> Result<(), ManifestError> {
+    if !valid_id(&m.module.id) {
         return err(
             "module.id",
             format!(
@@ -1090,6 +1201,124 @@ mod tests {
         }
     }
 
+    const DIGEST: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    fn with_payload(base: &str, body: &str) -> String {
+        format!("{base}\n[payload]\n{body}\n")
+    }
+
+    fn image_manifest(image: &str) -> String {
+        STRATA.replace(
+            "program = \"bin/strata-server\"",
+            &format!("image = \"{image}\""),
+        )
+    }
+
+    #[test]
+    fn parses_folder_payload() {
+        let body = format!("kind = \"folder\"\ntree_digest = \"{DIGEST}\"");
+        let m = parse(&with_payload(STRATA, &body)).unwrap();
+        assert_eq!(
+            m.payload,
+            Some(Payload::Folder {
+                tree_digest: DIGEST.to_string()
+            })
+        );
+        // A bundled behaviour launch is folder-compatible.
+        assert!(parse(&with_payload(BEHAVIOUR, &body))
+            .unwrap()
+            .payload
+            .is_some());
+        assert_eq!(parse(STRATA).unwrap().payload, None);
+    }
+
+    #[test]
+    fn parses_image_payload() {
+        let body = format!("kind = \"image\"\nimage_digest = \"{DIGEST}\"");
+        for img in [
+            format!("registry.invalid/x@{DIGEST}"),
+            format!("registry.invalid/x:1.0@{DIGEST}"),
+        ] {
+            let m = parse(&with_payload(&image_manifest(&img), &body)).unwrap();
+            assert_eq!(
+                m.payload,
+                Some(Payload::Image {
+                    image_digest: DIGEST.to_string()
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_pack_payload_until_step_5() {
+        let e = err(&with_payload(STRATA, "kind = \"pack\""));
+        assert_eq!(e, "payload.kind: 'pack' arrives in step 5");
+    }
+
+    #[test]
+    fn refuses_unknown_payload_key() {
+        let body = format!("kind = \"folder\"\ntree_digest = \"{DIGEST}\"\nroot_hash = \"x\"");
+        assert!(err(&with_payload(STRATA, &body)).contains("unknown field"));
+        let body =
+            format!("kind = \"folder\"\ntree_digest = \"{DIGEST}\"\nimage_digest = \"{DIGEST}\"");
+        assert!(err(&with_payload(STRATA, &body)).contains("payload.image_digest"));
+    }
+
+    #[test]
+    fn refuses_bad_digest_format() {
+        let hex = &DIGEST["sha256:".len()..];
+        let bad = [
+            format!("sha256:{}", hex.to_uppercase()),
+            format!("sha256:{}", &hex[..63]),
+            format!("sha256:{hex}0"),
+            hex.to_string(),
+            format!("{DIGEST}\\n"),
+            format!("{DIGEST} "),
+            format!("sha512:{hex}"),
+        ];
+        for d in bad {
+            let body = format!("kind = \"folder\"\ntree_digest = \"{d}\"");
+            let e = err(&with_payload(STRATA, &body));
+            assert!(e.starts_with("payload.tree_digest:"), "{d:?}: {e}");
+            let body = format!("kind = \"image\"\nimage_digest = \"{d}\"");
+            let e = err(&with_payload(&image_manifest(&format!("x@{d}")), &body));
+            assert!(e.starts_with("payload.image_digest:"), "{d:?}: {e}");
+        }
+        let e = err(&with_payload(STRATA, "kind = \"folder\""));
+        assert_eq!(e, "payload.tree_digest: missing");
+    }
+
+    #[test]
+    fn image_payload_needs_digest_ref() {
+        let body = format!("kind = \"image\"\nimage_digest = \"{DIGEST}\"");
+        let e = err(&with_payload(&image_manifest("x:1.0"), &body));
+        assert!(e.starts_with("launch.image:"), "{e}");
+        // No image at all (behaviour launch) is refused the same way.
+        let e = err(&with_payload(BEHAVIOUR, &body));
+        assert!(e.starts_with("launch.image:"), "{e}");
+    }
+
+    #[test]
+    fn image_payload_digest_must_match_ref() {
+        let other = format!("sha256:{}", "f".repeat(64));
+        let body = format!("kind = \"image\"\nimage_digest = \"{DIGEST}\"");
+        for img in [
+            format!("x@{other}"),
+            format!("x@{DIGEST}-extra"),
+            format!("x{DIGEST}"),
+        ] {
+            let e = err(&with_payload(&image_manifest(&img), &body));
+            assert!(e.starts_with("launch.image:"), "{img}: {e}");
+        }
+    }
+
+    #[test]
+    fn folder_payload_on_image_launch_refused() {
+        let body = format!("kind = \"folder\"\ntree_digest = \"{DIGEST}\"");
+        let e = err(&with_payload(&image_manifest("x:1.0"), &body));
+        assert!(e.starts_with("payload.kind:"), "{e}");
+    }
+
     #[test]
     fn refuses_bad_id() {
         let long = "a".repeat(33);
@@ -1349,6 +1578,21 @@ mod tests {
             "[[readiness.errors]]\npattern = \"oom\"\nmessage_key = \"oom\"\n\n[metrics]",
         );
         parse(&b).unwrap();
+    }
+
+    #[test]
+    fn tokenize_dialect_is_optional_and_closed() {
+        let vllm = include_str!("../../../modules/bundled/vllm/engine.toml");
+        let llamacpp = include_str!("../../../modules/bundled/llamacpp/engine.toml");
+        let dialect = |t: &str| parse(t).expect("parses").capabilities.tokenize_dialect;
+        assert_eq!(dialect(vllm), Some(TokenizeDialect::Vllm));
+        assert_eq!(dialect(llamacpp), Some(TokenizeDialect::Llamacpp));
+        assert_eq!(dialect(STRATA), None);
+        let bad = STRATA.replace(
+            "telemetry = \"proxy_observed\"\n",
+            "telemetry = \"proxy_observed\"\ntokenize_dialect = \"mlx\"\n",
+        );
+        assert!(parse(&bad).is_err());
     }
 
     #[test]

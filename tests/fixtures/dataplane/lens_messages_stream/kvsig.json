@@ -1,0 +1,49 @@
+{
+ "network_key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+ "steps": [
+  {
+   "columns": {
+    "kvsig_compaction_request": 0,
+    "kvsig_conv": "02cdaf94bddee296c801894fceb33e5bcd",
+    "kvsig_divergence_cause": null,
+    "kvsig_divergence_cause_own": null,
+    "kvsig_edge": "new",
+    "kvsig_head": "0259d9a9c260116d431845a4386c27da43",
+    "kvsig_node": "02153eef572768077e4f979bbdf25deceb",
+    "kvsig_parent_node": null,
+    "kvsig_parent_req": null,
+    "kvsig_reply_msg": "02b9a6e440c57b5bf9f8b98838e656ae54",
+    "kvsig_sess_ref": "<sessref:1>",
+    "kvsig_session": "f:<session:1>",
+    "kvsig_shape": "{\"brk\":null,\"chars\":82,\"dw\":{\"boil\":0,\"dup\":0,\"reason\":0},\"last_user\":35,\"msgs\":{\"assistant\":0,\"tool\":0,\"user\":1},\"sys\":47,\"tools\":0,\"tools_chars\":0}",
+    "kvsig_toolset": null
+   },
+   "engine_bodies": [
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 64,
+     "messages": [
+      {
+       "content": "case lens_messages_stream: Answer in two words.",
+       "role": "system"
+      },
+      {
+       "content": "case lens_messages_stream: greet me",
+       "role": "user"
+      }
+     ],
+     "model": "contract-v1",
+     "priority": -5,
+     "stream": true,
+     "stream_options": {
+      "continuous_usage_stats": true,
+      "include_usage": true
+     }
+    }
+   ],
+   "step": 1
+  }
+ ]
+}

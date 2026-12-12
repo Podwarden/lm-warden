@@ -670,6 +670,40 @@ async fn wait_times_out_while_ours_still_holds() {
     assert!(f.seen.killed().is_empty(), "the wait never kills");
 }
 
+/// Compute apps whose read answers only after `delay` (a slow nvidia-smi, a loaded host).
+struct SlowApps(Duration, Vec<(u32, u64)>);
+
+impl AppsSource for SlowApps {
+    fn apps(&self) -> BoxFuture<'_, Vec<(u32, u64)>> {
+        Box::pin(async move {
+            tokio::time::sleep(self.0).await;
+            self.1.clone()
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_wait_whose_classification_is_cut_short_is_not_released() {
+    // The apps read starts before the deadline and answers after it, so the
+    // classification looks at none of them: our holder is still there, not released.
+    let f = fake(
+        &[(801467, "VLLM::Worker_TP0")],
+        &[(801467, Ok(800137))],
+        &[(801467, 794190), (794190, 0)],
+        &[],
+    );
+    let apps = SlowApps(Duration::from_millis(150), vec![(801467, 10550)]);
+    let ok = wait_released(
+        &owned(&[800137], &[]),
+        &apps,
+        &f.host,
+        Duration::from_millis(100),
+        Duration::from_millis(10),
+    )
+    .await;
+    assert!(!ok, "a holder never looked at is not released");
+}
+
 #[tokio::test]
 async fn wait_ends_once_the_holder_lets_go() {
     let f = fake(

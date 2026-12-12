@@ -27,8 +27,8 @@ first run can be scripted end to end. Everything below runs against a freshly
 started stack on `http://127.0.0.1:8080` and needs nothing but `curl` and `jq`.
 
 A fresh install cannot be claimed by whoever reaches it first: every
-`POST /api/setup/*` needs the install's one-time **setup code** in an
-`X-Setup-Code` header. It is `LM_SETUP_CODE` in `.env` when that is set
+`/api/setup/*` call but `GET /api/setup/state` needs the install's one-time
+**setup code** in an `X-Setup-Code` header. It is `LM_SETUP_CODE` in `.env` when that is set
 (`install.sh` generates one and prints it at the end), otherwise the server
 generates one, keeps it in `/data/setup-code` and prints it in its log (on
 PodWarden Hub, it is `LM_SETUP_CODE` in the deployment's settings). It works
@@ -57,7 +57,7 @@ curl -s $W/api/setup/state
 curl -s -X POST $W/api/setup/welcome -H "$S"
 
 # 3. List the GPUs the container can see, with their indices.
-curl -s $W/api/setup/gpus
+curl -s $W/api/setup/gpus -H "$S"
 # [{"index":0,"name":"NVIDIA RTX A4000","memory_total_mib":16376,
 #   "memory_used_mib":0,"utilization_pct":0}, ...]
 
@@ -200,6 +200,13 @@ knowing:
   explicit integer is a deliberate partial CPU offload: it works, it is
   llama.cpp's real differentiator, and it is a performance cliff. It is never
   chosen for you.
+
+**How tokens are counted.** `GET /api/models` and `GET /api/models/{id}` (admin
+only) carry `token_counting: {mode, reason, source}`, or `null` until the model's
+first count since it was loaded. `mode` is `tokenizer` (counted with the model's
+own tokenizer), `engine` (the engine's `/tokenize` endpoint) or `estimate` (about
+4 characters per token); `reason` says why in one line; `source` is
+`repo:<id>@<rev>`, `path:<dir>` or `engine:<dialect>`, and `null` for `estimate`.
 
 A load refused because the card is already serving another model is refused
 **asynchronously** — the `POST` still answers `202`. Why, and what to do about
@@ -698,6 +705,43 @@ traffic after a deploy or a restart. Keep `/healthz` as the container's
 liveness probe. Do not make `/readyz` the api container's readiness probe
 either: a warden with no model loaded is correctly not ready, and the same
 container serves the UI and the API you would use to load one.
+
+---
+
+## Public compliance statement
+
+`<web base>/compliance` is a public, read-only page: no sign-in, nothing to change. It
+redirects (307) to the web UI page `/ui/compliance/`, which reads
+`GET /api/compliance/public`. LM Warden OS shows a QR code for this URL on its console and
+shows it only while the API answers `200`.
+
+The page shows, in this order:
+
+1. The LM Warden OS summary, read from `LM_COMPLIANCE_SUMMARY_PATH` (default
+   `/usr/share/doc/lm-warden-os/compliance/public/summary.json`, where LM Warden OS installs
+   it). The variable is an install setting: set it in the host environment, not in Settings.
+2. On Enterprise builds only, LM Warden's own public statements, which the Enterprise image
+   ships. A Community build never shows them.
+
+Both files use one format: `{"notice": "...", "statements": [{"id", "title", "text"}]}`.
+
+```bash
+curl -s http://localhost:8080/api/compliance/public
+```
+
+| Status | Body | Meaning |
+|---|---|---|
+| `200` | `{"sections": [{"source": "os" or "lmw", "available", "notice", "statements"}]}` | At least one statement can be shown. A section with `"available": false` is a file that is there but could not be read. |
+| `404` | `{"detail": {"error_code": "no_statement"}}` | No statement is published on this system. |
+| `503` | `{"detail": {"error_code": "statement_unavailable"}}` | A file is there, but none can be read. |
+
+A file is "unavailable" when it is not valid JSON, not UTF-8, larger than 256 KiB, not a
+regular file, or not exactly the format above. The answer holds the files' text and nothing
+about the install: no host name, address, path, version, key or model. The page shows the
+text as text; markup in a statement is displayed, never run. The route sets no cookie.
+
+On a Docker install the file is not on the host by default. To publish a statement, mount a
+`summary.json` into the container and point `LM_COMPLIANCE_SUMMARY_PATH` at it.
 
 ---
 
@@ -2519,9 +2563,21 @@ shared control-plane network, as any client on that network can. Both are left
 open deliberately: `POST /api/models` already accepts
 them, so fencing only the PATCH would move the power one route over rather
 than remove it — if engine start-up inputs are to become session-only, that
-decision belongs at the register route. `extra_env`, by contrast, *is* fenced:
-keys are allowlisted by prefix, and `LD_PRELOAD`, `PYTHONPATH`, `HF_TOKEN`,
-`PATH` and friends are refused at write time.
+decision belongs at the register route. `extra_env` is narrower: keys are
+allowlisted by prefix per backend (`VLLM_`, `NCCL_`,
+`TRITON_`, ... for vLLM), `LD_PRELOAD`, `PYTHONPATH`, `HF_TOKEN`, `PATH` and
+friends are refused, and so is any key that names a plugin, a path, a directory
+or a configuration file (a name ending in `_PLUGIN`, `_PATH`, `_DIR`, `_FILE`,
+`_HOME` or `_ROOT`, or containing `CONFIG`), switches on an engine development endpoint
+(`VLLM_SERVER_DEV_MODE`, `VLLM_ALLOW_RUNTIME_LORA_UPDATING`), or changes how the
+engine loads plugins or deserialises data (`VLLM_PLUGINS`,
+`VLLM_ALLOW_INSECURE_SERIALIZATION`). A key must be a
+plain environment variable name (`[A-Za-z_][A-Za-z0-9_]*`) and a value may not
+hold a NUL. Each refusal is a
+422 naming the key, on `POST /api/models`, `PATCH /api/models/{model_id}/settings`
+and `POST /api/models/templates`; a model stored with such a key before it was
+refused is refused at `POST /api/models/{model_id}/load` (422, before any GPU is
+claimed) until the key is removed from its `extra_env`.
 
 **Treat an admin token as equivalent to code execution in the warden
 container.** If a token leaks, revoke it immediately, then rotate

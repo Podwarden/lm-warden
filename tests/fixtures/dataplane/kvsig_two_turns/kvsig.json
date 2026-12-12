@@ -1,0 +1,75 @@
+{
+ "network_key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+ "steps": [
+  {
+   "columns": {
+    "kvsig_compaction_request": 0,
+    "kvsig_conv": "02b0e15f776699dd1d55ce5bcc84090c46",
+    "kvsig_divergence_cause": null,
+    "kvsig_divergence_cause_own": null,
+    "kvsig_edge": "new",
+    "kvsig_head": "026f6ee278952c6ff37f3e119d378e6aa1",
+    "kvsig_node": "02e597903a743879b77d7d6d29a2e38bdc",
+    "kvsig_parent_node": null,
+    "kvsig_parent_req": null,
+    "kvsig_reply_msg": "02ea7a598db260f8e225c5478f3b9dbaee",
+    "kvsig_sess_ref": "<sessref:1>",
+    "kvsig_session": "f:<session:1>",
+    "kvsig_shape": "{\"brk\":null,\"chars\":35,\"dw\":{\"boil\":0,\"dup\":0,\"reason\":0},\"last_user\":35,\"msgs\":{\"assistant\":0,\"tool\":0,\"user\":1},\"sys\":0,\"tools\":0,\"tools_chars\":0}",
+    "kvsig_toolset": null
+   },
+   "engine_bodies": [
+    {
+     "messages": [
+      {
+       "content": "case kvsig_two_turns: name a colour",
+       "role": "user"
+      }
+     ],
+     "model": "contract-v1",
+     "priority": -5
+    }
+   ],
+   "step": 1
+  },
+  {
+   "columns": {
+    "kvsig_compaction_request": 0,
+    "kvsig_conv": "02b0e15f776699dd1d55ce5bcc84090c46",
+    "kvsig_divergence_cause": null,
+    "kvsig_divergence_cause_own": null,
+    "kvsig_edge": "continue",
+    "kvsig_head": "026f6ee278952c6ff37f3e119d378e6aa1",
+    "kvsig_node": "02a04dc14f323f58dc3580436a6857617b",
+    "kvsig_parent_node": "02e597903a743879b77d7d6d29a2e38bdc",
+    "kvsig_parent_req": "<req:1>",
+    "kvsig_reply_msg": "02c5bcf141c5edb0b9c23d8971c1b68fbe",
+    "kvsig_sess_ref": "<sessref:1>",
+    "kvsig_session": "f:<session:1>",
+    "kvsig_shape": "{\"brk\":null,\"chars\":54,\"dw\":{\"boil\":0,\"dup\":0,\"reason\":0},\"last_user\":15,\"msgs\":{\"assistant\":1,\"tool\":0,\"user\":2},\"sys\":0,\"tools\":0,\"tools_chars\":0}",
+    "kvsig_toolset": null
+   },
+   "engine_bodies": [
+    {
+     "messages": [
+      {
+       "content": "case kvsig_two_turns: name a colour",
+       "role": "user"
+      },
+      {
+       "content": "Blue",
+       "role": "assistant"
+      },
+      {
+       "content": "and another one",
+       "role": "user"
+      }
+     ],
+     "model": "contract-v1",
+     "priority": -5
+    }
+   ],
+   "step": 2
+  }
+ ]
+}

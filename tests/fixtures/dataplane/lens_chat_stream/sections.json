@@ -1,0 +1,105 @@
+{
+ "prompt": {
+  "body": {
+   "calls": null,
+   "dropped_calls": 0,
+   "dropped_chars": 0,
+   "kept": false,
+   "kind": "prompt",
+   "live": false,
+   "messages": [
+    {
+     "chars": 0,
+     "count": 0,
+     "names": [],
+     "role": "tools"
+    },
+    {
+     "chars": 36,
+     "elided": false,
+     "i": 0,
+     "role": "user",
+     "text": "case lens_chat_stream: name a colour"
+    }
+   ],
+   "offset": 0,
+   "older": {
+    "collapsed": 0,
+    "older": {
+     "chars": [],
+     "from": 0,
+     "roles": ""
+    },
+    "omitted": 0,
+    "total_chars": 36
+   },
+   "seq": null,
+   "text": null
+  },
+  "status": 200
+ },
+ "reply": {
+  "body": {
+   "calls": null,
+   "dropped_calls": 0,
+   "dropped_chars": 0,
+   "kept": false,
+   "kind": "reply",
+   "live": false,
+   "messages": null,
+   "offset": 0,
+   "older": null,
+   "seq": null,
+   "text": "Blue it is."
+  },
+  "status": 200
+ },
+ "thinking": {
+  "body": {
+   "calls": null,
+   "dropped_calls": 0,
+   "dropped_chars": 0,
+   "kept": false,
+   "kind": "thinking",
+   "live": false,
+   "messages": null,
+   "offset": 0,
+   "older": null,
+   "seq": null,
+   "text": "Pick one colour."
+  },
+  "status": 200
+ },
+ "tool_calls": {
+  "body": {
+   "calls": [],
+   "dropped_calls": 0,
+   "dropped_chars": 0,
+   "kept": false,
+   "kind": "tool_calls",
+   "live": false,
+   "messages": null,
+   "offset": 0,
+   "older": null,
+   "seq": null,
+   "text": null
+  },
+  "status": 200
+ },
+ "tool_results": {
+  "body": {
+   "calls": null,
+   "dropped_calls": 0,
+   "dropped_chars": 0,
+   "kept": false,
+   "kind": "tool_results",
+   "live": false,
+   "messages": [],
+   "offset": 0,
+   "older": null,
+   "seq": null,
+   "text": null
+  },
+  "status": 200
+ }
+}

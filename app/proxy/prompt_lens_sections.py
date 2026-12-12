@@ -355,6 +355,12 @@ class PromptLensSections:
         self._ends: deque[tuple[float, str]] = deque()
         self._total = 0
 
+    @property
+    def ttl_s(self) -> float:
+        """How long a request's sections stay after its ``request_end``, in seconds
+        (under memory-only, the policy's window)."""
+        return self._ttl
+
     # -- feed (sync, never raises: called from PromptLensHub.publish) --
 
     def feed(self, event: dict[str, Any]) -> None:
@@ -607,6 +613,12 @@ class PromptLensSections:
             if v is not None:
                 return v
         return None
+
+    def sweep(self) -> None:
+        """Forget every request whose TTL has passed since its ``request_end`` now,
+        without a feed or a read (the lifespan sweeper under memory-only). A live
+        request stays."""
+        self._expire()
 
     def _expire(self) -> None:
         now = self._clock()

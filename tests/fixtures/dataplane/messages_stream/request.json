@@ -1,0 +1,33 @@
+{
+ "key": {},
+ "lens": false,
+ "server": "main",
+ "steps": [
+  {
+   "body": {
+    "max_tokens": 64,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "case messages_stream: say hello",
+        "type": "text"
+       },
+       {
+        "text": "in two words",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "contract-v1",
+    "stream": true
+   },
+   "headers": {},
+   "method": "POST",
+   "path": "/v1/messages",
+   "stream_read": "all"
+  }
+ ]
+}

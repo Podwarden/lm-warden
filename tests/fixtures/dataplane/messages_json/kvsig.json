@@ -1,0 +1,49 @@
+{
+ "network_key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+ "steps": [
+  {
+   "columns": {
+    "kvsig_compaction_request": 0,
+    "kvsig_conv": "021c6cbd0c732ba3f7106c8779e4f17ec1",
+    "kvsig_divergence_cause": null,
+    "kvsig_divergence_cause_own": null,
+    "kvsig_edge": "new",
+    "kvsig_head": "02eae605c4ceb759e04e9c0811c8f22e93",
+    "kvsig_node": "0227031b5c2bf4218537667fe8d5507187",
+    "kvsig_parent_node": null,
+    "kvsig_parent_req": null,
+    "kvsig_reply_msg": "02d6b83e4ff5cb585295bc3d3267c53919",
+    "kvsig_sess_ref": "<sessref:1>",
+    "kvsig_session": "<sesskey:1>",
+    "kvsig_shape": "{\"brk\":null,\"chars\":60,\"dw\":{\"boil\":0,\"dup\":0,\"reason\":0},\"last_user\":26,\"msgs\":{\"assistant\":0,\"tool\":0,\"user\":1},\"sys\":34,\"tools\":0,\"tools_chars\":0}",
+    "kvsig_toolset": null
+   },
+   "engine_bodies": [
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 64,
+     "messages": [
+      {
+       "content": "case messages_json: You are terse.",
+       "role": "system"
+      },
+      {
+       "content": "case messages_json: say hi",
+       "role": "user"
+      }
+     ],
+     "model": "contract-v1",
+     "priority": -5,
+     "stop": [
+      "END"
+     ],
+     "temperature": 0.2,
+     "top_k": 5
+    }
+   ],
+   "step": 1
+  }
+ ]
+}

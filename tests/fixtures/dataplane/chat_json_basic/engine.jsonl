@@ -1,0 +1,3 @@
+# A non-stream vLLM chat reply, usage present.
+{"status": 200, "headers": [["content-type", "application/json"]]}
+{"write": "{\"id\":\"chatcmpl-fake-json\",\"object\":\"chat.completion\",\"created\":1700000000,\"model\":\"contract-v1\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"Hi, how can I help?\",\"refusal\":null,\"annotations\":null,\"audio\":null,\"function_call\":null,\"tool_calls\":[],\"reasoning_content\":null},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null}],\"usage\":{\"prompt_tokens\":14,\"total_tokens\":19,\"completion_tokens\":5,\"prompt_tokens_details\":null},\"prompt_logprobs\":null,\"kv_transfer_params\":null}"}

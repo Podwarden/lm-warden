@@ -1,0 +1,45 @@
+{
+ "key": {},
+ "lens": false,
+ "server": "main",
+ "steps": [
+  {
+   "body": {
+    "messages": [
+     {
+      "content": "case kvsig_two_turns: name a colour",
+      "role": "user"
+     }
+    ],
+    "model": "contract-v1"
+   },
+   "headers": {},
+   "method": "POST",
+   "path": "/v1/chat/completions",
+   "stream_read": "all"
+  },
+  {
+   "body": {
+    "messages": [
+     {
+      "content": "case kvsig_two_turns: name a colour",
+      "role": "user"
+     },
+     {
+      "content": "Blue",
+      "role": "assistant"
+     },
+     {
+      "content": "and another one",
+      "role": "user"
+     }
+    ],
+    "model": "contract-v1"
+   },
+   "headers": {},
+   "method": "POST",
+   "path": "/v1/chat/completions",
+   "stream_read": "all"
+  }
+ ]
+}

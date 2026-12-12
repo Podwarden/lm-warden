@@ -3,15 +3,19 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use semver::Version;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use super::manifest::{parse, Accelerator, Launch, Manifest, Target};
+use super::digest::DigestCache;
+use super::manifest::{parse, Accelerator, Launch, Manifest, Payload, Target};
+use super::revocation::{self, Revocations};
+use super::signing::{trusted_keys, verify, SigError, TrustedKey, BLOCK_LEN, MODULE_DOMAIN};
 
-/// Where modules live. The bundled root is always trusted; the data root only with
-/// `allow_unsigned` (until signatures arrive).
+/// Where modules live. The bundled root is always trusted; a data-root module needs a valid
+/// `engine.sig` from a trusted key, or `allow_unsigned` when it has no `engine.sig` at all.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModuleRoots {
     pub bundled: PathBuf,
@@ -80,14 +84,28 @@ pub enum Source {
     Data,
 }
 
+/// Why a module is trusted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Trust {
+    /// From the bundled root.
+    Bundled,
+    /// A data-root module whose `engine.sig` verified against this trusted key.
+    Signed { key_id: [u8; 8], key_name: String },
+    /// A data-root module without `engine.sig`, allowed by `VW_MODULES_ALLOW_UNSIGNED=1`.
+    Unsigned,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Module {
     pub manifest: Manifest,
     pub dir: PathBuf,
     pub source: Source,
-    /// `sha256:<hex>` of the `engine.toml` bytes as read at scan time. Until signing (step 2)
-    /// it covers the manifest only, not the folder's other files or an image's layers.
+    /// `sha256:<hex>` of the `engine.toml` bytes as read at scan time. The manifest names its
+    /// payload in `[payload]` (a folder's tree digest, checked at scan time, or an image
+    /// digest bound to `launch.image`), so for a module with `[payload]` this hash covers the
+    /// payload too; without `[payload]` it covers the manifest only.
     pub content_hash: String,
+    pub trust: Trust,
 }
 
 /// Why a module was refused, for clients that branch on it. The wire form is snake_case.
@@ -102,12 +120,22 @@ pub enum InvalidCode {
     ParseError,
     IoError,
     UnsupportedFormat,
+    /// `engine.sig` is malformed, unreadable, a symlink, or does not match.
+    BadSignature,
+    /// `engine.sig` names a key this build does not trust.
+    UnknownKey,
+    /// `[payload]` is missing on a signed module, or does not match the folder.
+    PayloadMismatch,
+    /// The signed revocation list names this module version.
+    Revoked,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Invalid {
     pub dir: PathBuf,
     pub id: Option<String>,
+    /// The manifest's `module.version` text, when the manifest parsed.
+    pub version: Option<String>,
     pub code: InvalidCode,
     pub reason: String,
 }
@@ -121,11 +149,15 @@ fn key(id: &str, v: &Version) -> Key {
     (id.to_string(), v)
 }
 
-/// The scan result, with the roots and host it came from so [`Registry::rescan`] can redo it.
+/// The scan result, with the roots, host and keys it came from so [`Registry::rescan`] can
+/// redo it, and the folder digest cache carried across rescans.
 #[derive(Debug, Clone, Default)]
 pub struct Registry {
     roots: ModuleRoots,
     host: HostFacts,
+    keys: Vec<TrustedKey>,
+    cache: Arc<Mutex<DigestCache>>,
+    revocations: Revocations,
     valid: BTreeMap<Key, Module>,
     invalid: Vec<Invalid>,
     generation: u64,
@@ -133,8 +165,17 @@ pub struct Registry {
 }
 
 impl Registry {
+    /// Scans with the keys this build trusts ([`trusted_keys`]).
     pub fn new(roots: ModuleRoots, host: HostFacts) -> Registry {
-        let mut r = scan(&roots, &host);
+        Registry::with_keys(roots, host, trusted_keys())
+    }
+
+    /// Scans with `keys` as the trusted module keys; rescans reuse them.
+    pub fn with_keys(roots: ModuleRoots, host: HostFacts, keys: Vec<TrustedKey>) -> Registry {
+        let cache = Arc::new(Mutex::new(DigestCache::default()));
+        let mut r = scan_with(&roots, &host, &keys, &cache);
+        r.keys = keys;
+        r.cache = cache;
         r.generation = 1;
         r.instance = random_hex();
         r
@@ -152,27 +193,50 @@ impl Registry {
         &self.instance
     }
 
-    /// The roots and host a scan needs, so the caller can scan without holding the lock
-    /// and then [`Registry::install`] the result.
-    pub fn scan_inputs(&self) -> (ModuleRoots, HostFacts) {
-        (self.roots.clone(), self.host.clone())
+    /// What a scan needs (roots, host, trusted keys and the shared digest cache), so the
+    /// caller can [`scan_with`] without holding the lock and then [`Registry::install`] the
+    /// result.
+    pub fn scan_inputs(
+        &self,
+    ) -> (
+        ModuleRoots,
+        HostFacts,
+        Vec<TrustedKey>,
+        Arc<Mutex<DigestCache>>,
+    ) {
+        (
+            self.roots.clone(),
+            self.host.clone(),
+            self.keys.clone(),
+            Arc::clone(&self.cache),
+        )
+    }
+
+    /// The folder digest cache shared by scans and the plan-time payload check.
+    pub fn digest_cache(&self) -> Arc<Mutex<DigestCache>> {
+        Arc::clone(&self.cache)
     }
 
     /// Swaps in a scan result, bumping the generation when it differs from what is held.
+    /// The held keys and digest cache stay.
     pub fn install(&mut self, scanned: Registry) {
         let changed =
             self.valid_signature() != scanned.valid_signature() || self.invalid != scanned.invalid;
+        let changed = changed
+            || (self.revocations.serial, self.revocations.source)
+                != (scanned.revocations.serial, scanned.revocations.source);
         self.valid = scanned.valid;
         self.invalid = scanned.invalid;
+        self.revocations = scanned.revocations;
         if changed {
             self.generation += 1;
         }
     }
 
-    fn valid_signature(&self) -> Vec<(&Key, &str)> {
+    fn valid_signature(&self) -> Vec<(&Key, &str, &Trust)> {
         self.valid
             .iter()
-            .map(|(k, m)| (k, m.content_hash.as_str()))
+            .map(|(k, m)| (k, m.content_hash.as_str(), &m.trust))
             .collect()
     }
 
@@ -199,6 +263,11 @@ impl Registry {
 
     pub fn valid(&self) -> &BTreeMap<Key, Module> {
         &self.valid
+    }
+
+    /// The revocation list in force, as of the last scan.
+    pub fn revocations(&self) -> &Revocations {
+        &self.revocations
     }
 
     pub fn invalid(&self) -> &[Invalid] {
@@ -239,7 +308,7 @@ impl Registry {
 
     /// Reads both roots again and replaces what is held.
     pub fn rescan(&mut self) {
-        let scanned = scan(&self.roots, &self.host);
+        let scanned = scan_with(&self.roots, &self.host, &self.keys, &self.cache);
         self.install(scanned);
     }
 }
@@ -268,19 +337,68 @@ fn hex(bytes: &[u8]) -> String {
     })
 }
 
+/// What a data-root dir holds as `engine.sig`.
+/// pub for the lmw-module bin
+pub enum Sig {
+    Absent,
+    Block(Vec<u8>),
+    /// Present but not readable as a plain file (a symlink, a dir, an I/O error).
+    Unreadable(String),
+}
+
 /// A candidate read from one directory, before duplicate and host checks.
 struct Found {
     dir: PathBuf,
     manifest: Manifest,
     content_hash: String,
+    /// The `engine.toml` bytes exactly as read: what the signature is checked over.
+    bytes: Vec<u8>,
+    sig: Sig,
 }
 
-/// Scans the bundled root, then the data root.
+/// Scans the bundled root, then the data root, with the keys this build trusts and a fresh
+/// digest cache.
 pub fn scan(roots: &ModuleRoots, host: &HostFacts) -> Registry {
+    scan_with(
+        roots,
+        host,
+        &trusted_keys(),
+        &Mutex::new(DigestCache::default()),
+    )
+}
+
+/// Scans the bundled root, then the data root, verifying data-root signatures against
+/// `keys`. `cache` is locked only while one folder digest is computed.
+pub fn scan_with(
+    roots: &ModuleRoots,
+    host: &HostFacts,
+    keys: &[TrustedKey],
+    cache: &Mutex<DigestCache>,
+) -> Registry {
     let mut reg = Registry {
         roots: roots.clone(),
         host: host.clone(),
         ..Registry::default()
+    };
+    let (revocations, issues) = revocation::load_with_issues(roots, keys);
+    for i in &issues {
+        crate::eprint_line(&format!(
+            "revocation list at {} ignored ({}): {}",
+            i.dir.display(),
+            serde_json::to_value(i.code)
+                .ok()
+                .and_then(|c| c.as_str().map(str::to_owned))
+                .unwrap_or_default(),
+            i.reason
+        ));
+    }
+    reg.invalid.extend(issues);
+    let checks = Checks {
+        roots,
+        host,
+        keys,
+        cache,
+        revocations: &revocations,
     };
 
     let (bundled, held_ids) = read_root(&roots.bundled, true, &mut reg.invalid);
@@ -295,14 +413,68 @@ pub fn scan(roots: &ModuleRoots, host: &HostFacts) -> Registry {
         bundled,
         Source::Bundled,
         &Held::default(),
-        roots,
-        host,
+        &checks,
         &mut reg,
     );
 
     let (data, _) = read_root(&roots.data, false, &mut reg.invalid);
-    settle(data, Source::Data, &held, roots, host, &mut reg);
+    settle(data, Source::Data, &held, &checks, &mut reg);
+    reg.revocations = revocations;
     reg
+}
+
+/// What [`settle`] checks candidates against.
+struct Checks<'a> {
+    revocations: &'a Revocations,
+    roots: &'a ModuleRoots,
+    host: &'a HostFacts,
+    keys: &'a [TrustedKey],
+    cache: &'a Mutex<DigestCache>,
+}
+
+/// `engine.sig` in `dir`, read without following a symlink. A FIFO or other non-file is
+/// refused from its metadata and never opened.
+fn read_sig(dir: &Path) -> Sig {
+    // One byte past a block is enough to call it malformed.
+    read_plain_file(&dir.join("engine.sig"), BLOCK_LEN + 1)
+}
+
+/// The file at `path`, at most `max` bytes of it, without following a symlink: checked with
+/// `symlink_metadata` first (a FIFO or other non-file is never opened), then opened with
+/// `O_NOFOLLOW | O_NONBLOCK` and checked again with `fstat`. A caller that needs to tell an
+/// oversized file apart passes its limit plus one. (pub for the lmw-module bin)
+pub fn read_plain_file(path: &Path, max: usize) -> Sig {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Sig::Absent,
+        Err(e) => return Sig::Unreadable(e.to_string()),
+    };
+    if meta.file_type().is_symlink() {
+        return Sig::Unreadable("must not be a symlink".into());
+    }
+    if !meta.is_file() {
+        return Sig::Unreadable("not a regular file".into());
+    }
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path);
+    let file = match file {
+        Ok(f) => f,
+        Err(e) => return Sig::Unreadable(e.to_string()),
+    };
+    match file.metadata() {
+        Ok(m) if m.is_file() => {}
+        Ok(_) => return Sig::Unreadable("not a regular file".into()),
+        Err(e) => return Sig::Unreadable(e.to_string()),
+    }
+    let mut bytes = Vec::with_capacity(max.min(1 << 16));
+    match file.take(max as u64).read_to_end(&mut bytes) {
+        Ok(_) => Sig::Block(bytes),
+        Err(e) => Sig::Unreadable(e.to_string()),
+    }
 }
 
 /// What a more trusted root already owns: whole modules, and ids whose manifest did not
@@ -334,6 +506,7 @@ fn read_root(
             invalid.push(Invalid {
                 dir: root.to_path_buf(),
                 id: None,
+                version: None,
                 code: InvalidCode::IoError,
                 reason: format!("cannot read module root: {e}"),
             });
@@ -354,6 +527,7 @@ fn read_root(
             invalid.push(Invalid {
                 dir,
                 id: None,
+                version: None,
                 code: InvalidCode::ParseError,
                 reason: "module dir must not be a symlink".into(),
             });
@@ -370,6 +544,7 @@ fn read_root(
                 invalid.push(Invalid {
                     dir,
                     id: None,
+                    version: None,
                     code: InvalidCode::IoError,
                     reason: e.to_string(),
                 });
@@ -391,6 +566,7 @@ fn read_root(
         // Refusals after parsing name the id, and the id stays held (as the dir name is).
         let parsed = parsed.map_err(|(c, r)| (c, r, None)).and_then(|m| {
             let id = m.module.id.clone();
+            let version = m.module.version.clone();
             let checked = if bundled && id != dir_name {
                 Err((
                     InvalidCode::ParseError,
@@ -406,21 +582,26 @@ fn read_root(
                 Ok(()) => Ok(m),
                 Err((c, r)) => {
                     failed.insert(id.clone());
-                    Err((c, r, Some(id)))
+                    Err((c, r, Some((id, version))))
                 }
             }
         });
         match parsed {
             Ok(manifest) => found.push(Found {
+                // The bundled root is trusted as shipped: its `engine.sig` is not read.
+                sig: if bundled { Sig::Absent } else { read_sig(&dir) },
                 dir,
                 manifest,
                 content_hash: format!("sha256:{}", hex(&Sha256::digest(&bytes))),
+                bytes,
             }),
-            Err((code, reason, id)) => {
+            Err((code, reason, named)) => {
                 failed.insert(dir_name);
+                let (id, version) = named.unzip();
                 invalid.push(Invalid {
                     dir,
                     id,
+                    version,
                     code,
                     reason,
                 });
@@ -432,7 +613,8 @@ fn read_root(
 
 /// A folder-form template's program: a file, which, resolved (symlinks followed), stays
 /// inside the module dir. The manifest already refused an absolute path and `..`.
-fn check_program(dir: &Path, m: &Manifest) -> Result<(), (InvalidCode, String)> {
+/// (pub for the lmw-module bin)
+pub fn check_program(dir: &Path, m: &Manifest) -> Result<(), (InvalidCode, String)> {
     let Launch::Template(t) = &m.launch else {
         return Ok(());
     };
@@ -460,16 +642,9 @@ fn check_program(dir: &Path, m: &Manifest) -> Result<(), (InvalidCode, String)> 
 }
 
 /// Decides each candidate of one root, in this order: duplicate id (counted across all the
-/// root's candidates before any other check, or held by a more trusted root), then
-/// unsigned, then host compatibility.
-fn settle(
-    found: Vec<Found>,
-    source: Source,
-    held: &Held,
-    roots: &ModuleRoots,
-    host: &HostFacts,
-    reg: &mut Registry,
-) {
+/// root's candidates before any other check, or held by a more trusted root), then the
+/// revocation list, then the signature (data root only), then the payload, then host compatibility.
+fn settle(found: Vec<Found>, source: Source, held: &Held, checks: &Checks, reg: &mut Registry) {
     let mut count: BTreeMap<Key, usize> = BTreeMap::new();
     for f in &found {
         *count
@@ -480,43 +655,50 @@ fn settle(
         let id = f.manifest.module.id.clone();
         let k = key(&id, &f.manifest.version);
         let v = &f.manifest.module.version;
-        let refusal = if held.keys.contains(&k) || held.ids.contains(&id) {
-            Some((
+        let decided = if held.keys.contains(&k) || held.ids.contains(&id) {
+            Err((
                 InvalidCode::DuplicateId,
                 format!("duplicate module '{id}' {v}: the bundled module wins"),
             ))
         } else if count[&k] > 1 {
-            Some((
+            Err((
                 InvalidCode::DuplicateId,
                 format!("duplicate module '{id}' {v}"),
             ))
-        } else if source == Source::Data && !roots.allow_unsigned {
-            Some((
-                InvalidCode::Unsigned,
-                "unsigned modules need VW_MODULES_ALLOW_UNSIGNED=1".to_string(),
+        } else if let Some(reason) = checks.revocations.is_revoked(&id, &f.manifest.version) {
+            Err((
+                InvalidCode::Revoked,
+                format!("module {id} {v} is revoked: {reason}"),
             ))
         } else {
-            incompatible(&f.manifest, host)
+            trust(&f, source, checks).and_then(|trust| {
+                check_payload(&f, checks.cache)?;
+                match incompatible(&f.manifest, checks.host) {
+                    Some(refusal) => Err(refusal),
+                    None => Ok(trust),
+                }
+            })
         };
-        match refusal {
-            Some((code, reason)) => {
-                eprintln!(
-                    "lmw: module {} {v} at {} refused ({}): {reason}",
+        match decided {
+            Err((code, reason)) => {
+                crate::eprint_line(&format!(
+                    "module {} {v} at {} refused ({}): {reason}",
                     id,
                     f.dir.display(),
                     serde_json::to_value(code)
                         .ok()
                         .and_then(|c| c.as_str().map(str::to_owned))
                         .unwrap_or_default()
-                );
+                ));
                 reg.invalid.push(Invalid {
                     dir: f.dir,
                     id: Some(id),
+                    version: Some(f.manifest.module.version.clone()),
                     code,
                     reason,
                 })
             }
-            None => {
+            Ok(trust) => {
                 reg.valid.insert(
                     k,
                     Module {
@@ -524,11 +706,86 @@ fn settle(
                         dir: f.dir,
                         source,
                         content_hash: f.content_hash,
+                        trust,
                     },
                 );
             }
         }
     }
+}
+
+type Refusal = (InvalidCode, String);
+
+/// The signature step. A bundled module is trusted as shipped. A data-root module with an
+/// `engine.sig` must verify over the exact `engine.toml` bytes read and declare `[payload]`;
+/// one that fails is refused even with `allow_unsigned`. Without `engine.sig` it needs
+/// `allow_unsigned`.
+fn trust(f: &Found, source: Source, checks: &Checks) -> Result<Trust, Refusal> {
+    if source == Source::Bundled {
+        return Ok(Trust::Bundled);
+    }
+    let block = match &f.sig {
+        Sig::Absent if checks.roots.allow_unsigned => return Ok(Trust::Unsigned),
+        Sig::Absent => {
+            return Err((
+                InvalidCode::Unsigned,
+                "unsigned modules need VW_MODULES_ALLOW_UNSIGNED=1".to_string(),
+            ))
+        }
+        Sig::Unreadable(why) => {
+            return Err((InvalidCode::BadSignature, format!("engine.sig: {why}")))
+        }
+        Sig::Block(b) => b,
+    };
+    let key_id = verify(MODULE_DOMAIN, &f.bytes, block, checks.keys).map_err(|e| match e {
+        SigError::UnknownKey(_) => (InvalidCode::UnknownKey, e.to_string()),
+        SigError::Malformed | SigError::Invalid(_) => {
+            (InvalidCode::BadSignature, format!("engine.sig: {e}"))
+        }
+    })?;
+    if f.manifest.payload.is_none() {
+        return Err((
+            InvalidCode::PayloadMismatch,
+            "a signed module must declare [payload]".to_string(),
+        ));
+    }
+    let key_name = checks
+        .keys
+        .iter()
+        .find(|k| k.id == key_id)
+        .map_or_else(String::new, |k| k.name.to_string());
+    Ok(Trust::Signed { key_id, key_name })
+}
+
+/// The payload step, for every module that declares `[payload]`: a folder must hash to its
+/// `tree_digest`. An image digest is already bound to `launch.image` by the manifest parser.
+fn check_payload(f: &Found, cache: &Mutex<DigestCache>) -> Result<(), Refusal> {
+    check_folder_payload(&f.manifest, &f.dir, cache)
+}
+
+/// A folder `[payload]` must hash to its `tree_digest` (no-op for an image payload or none).
+/// Used by the scan and again by each plan, so an engine swapped after the scan is refused
+/// at load time. Code `payload_mismatch`; the reasons are the same in both places.
+pub(crate) fn check_folder_payload(
+    manifest: &Manifest,
+    dir: &Path,
+    cache: &Mutex<DigestCache>,
+) -> Result<(), (InvalidCode, String)> {
+    let Some(Payload::Folder { tree_digest }) = &manifest.payload else {
+        return Ok(());
+    };
+    let actual = cache
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .digest(dir)
+        .map_err(|e| (InvalidCode::PayloadMismatch, format!("folder digest: {e}")))?;
+    if actual != *tree_digest {
+        return Err((
+            InvalidCode::PayloadMismatch,
+            format!("folder digest {actual} does not match the signed {tree_digest}"),
+        ));
+    }
+    Ok(())
 }
 
 /// Why this host cannot run `m`, or `None`.
@@ -647,6 +904,8 @@ fn calver(tag: &str) -> Option<(u32, u32, u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::modules::manifest::Payload;
+    use crate::modules::signing::{SigError, REVOCATION_DOMAIN};
     use std::fs;
 
     const BASE: &str = include_str!("../../tests/fixtures/modules/behaviour_only/engine.toml");
@@ -1429,6 +1688,457 @@ mod tests {
         a.rescan();
         assert_eq!(a.instance(), id);
         assert_ne!(a.instance(), b.instance());
+    }
+
+    // ---- signatures and payloads ----
+
+    use crate::modules::digest::{tree_digest, DigestCache};
+    use crate::modules::signing::{key_id, sign, TrustedKey, MODULE_DOMAIN};
+    use aws_lc_rs::rand::SystemRandom;
+    use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
+    use std::sync::Mutex;
+
+    fn new_key(name: &'static str) -> (Vec<u8>, TrustedKey) {
+        let pkcs8 = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
+        let pair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
+        let public: [u8; 32] = pair.public_key().as_ref().try_into().unwrap();
+        let key = TrustedKey {
+            id: key_id(&public),
+            public,
+            name,
+        };
+        (pkcs8.as_ref().to_vec(), key)
+    }
+
+    /// The template fixture with a `[payload]` naming `digest`.
+    fn with_folder_payload(digest: &str) -> String {
+        format!("{STRATA}\n[payload]\nkind = \"folder\"\ntree_digest = \"{digest}\"\n")
+    }
+
+    /// The template fixture under `root/<dir>` with its program, the manifest `text(digest)`
+    /// (given the folder's real tree digest) and, with `pkcs8`, an `engine.sig` over it.
+    fn put_module(
+        root: &Path,
+        dir: &str,
+        text: impl Fn(&str) -> String,
+        pkcs8: Option<&[u8]>,
+    ) -> (PathBuf, String) {
+        let d = root.join(dir);
+        fs::create_dir_all(d.join("bin")).unwrap();
+        fs::write(d.join("bin/strata-server"), "#!/bin/sh\n").unwrap();
+        let text = text(&tree_digest(&d).unwrap());
+        fs::write(d.join("engine.toml"), &text).unwrap();
+        if let Some(pkcs8) = pkcs8 {
+            let block = sign(MODULE_DOMAIN, text.as_bytes(), pkcs8).unwrap();
+            fs::write(d.join("engine.sig"), block).unwrap();
+        }
+        (d, text)
+    }
+
+    fn put_signed(root: &Path, dir: &str, pkcs8: &[u8]) -> (PathBuf, String) {
+        put_module(root, dir, with_folder_payload, Some(pkcs8))
+    }
+
+    fn scan_keys(roots: &ModuleRoots, keys: &[TrustedKey]) -> Registry {
+        scan_with(
+            roots,
+            &host("dev"),
+            keys,
+            &Mutex::new(DigestCache::default()),
+        )
+    }
+
+    fn refusals(r: &Registry) -> Vec<(InvalidCode, String)> {
+        r.invalid()
+            .iter()
+            .map(|i| (i.code, i.reason.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn signed_data_module_loads_without_switch() {
+        let (pkcs8, key) = new_key("test");
+        let f = fx(false);
+        put_signed(&f.roots.data, "strata", &pkcs8);
+        let r = scan_keys(&f.roots, &[key]);
+        assert!(r.invalid().is_empty(), "{:?}", r.invalid());
+        let m = r.get("strata-like", None).unwrap();
+        assert_eq!(m.source, Source::Data);
+        assert_eq!(
+            m.trust,
+            Trust::Signed {
+                key_id: key.id,
+                key_name: "test".into()
+            }
+        );
+    }
+
+    #[test]
+    fn tampered_manifest_refused() {
+        let (pkcs8, key) = new_key("test");
+        for allow in [false, true] {
+            let f = fx(allow);
+            let (d, text) = put_signed(&f.roots.data, "strata", &pkcs8);
+            // One byte flipped after signing.
+            fs::write(
+                d.join("engine.toml"),
+                text.replace("STRATA_LOG = \"info\"", "STRATA_LOG = \"infp\""),
+            )
+            .unwrap();
+            let r = scan_keys(&f.roots, &[key]);
+            assert!(r.valid().is_empty(), "allow_unsigned={allow}");
+            assert_eq!(
+                refusals(&r),
+                [(
+                    InvalidCode::BadSignature,
+                    format!("engine.sig: {}", SigError::Invalid(key.id))
+                )],
+                "allow_unsigned={allow}"
+            );
+            assert_eq!(r.invalid()[0].id.as_deref(), Some("strata-like"));
+        }
+    }
+
+    #[test]
+    fn malformed_or_symlinked_signature_refused_even_with_switch() {
+        let (pkcs8, key) = new_key("test");
+        let f = fx(true);
+        let (d, _) = put_signed(&f.roots.data, "strata", &pkcs8);
+        fs::write(d.join("engine.sig"), b"short").unwrap();
+        let r = scan_keys(&f.roots, &[key]);
+        assert_eq!(
+            refusals(&r),
+            [(
+                InvalidCode::BadSignature,
+                "engine.sig: signature block must be 72 bytes".to_string()
+            )]
+        );
+
+        // A symlinked engine.sig is not followed, even to a valid block.
+        let f = fx(true);
+        let (d, text) = put_signed(&f.roots.data, "strata", &pkcs8);
+        let real = f._t.path().join("real.sig");
+        fs::write(&real, sign(MODULE_DOMAIN, text.as_bytes(), &pkcs8).unwrap()).unwrap();
+        fs::remove_file(d.join("engine.sig")).unwrap();
+        std::os::unix::fs::symlink(&real, d.join("engine.sig")).unwrap();
+        let r = scan_keys(&f.roots, &[key]);
+        assert!(r.valid().is_empty());
+        assert_eq!(codes(&r), [InvalidCode::BadSignature]);
+        assert!(r.invalid()[0].reason.starts_with("engine.sig: "));
+    }
+
+    #[test]
+    fn tampered_folder_refused() {
+        let (pkcs8, key) = new_key("test");
+        let f = fx(false);
+        let (d, text) = put_signed(&f.roots.data, "strata", &pkcs8);
+        let signed = parse(&text).unwrap();
+        let Some(Payload::Folder { tree_digest: want }) = signed.payload else {
+            panic!("folder payload");
+        };
+        fs::write(d.join("bin/strata-server"), "#!/bin/sh\necho evil\n").unwrap();
+        let have = tree_digest(&d).unwrap();
+        let r = scan_keys(&f.roots, &[key]);
+        assert!(r.valid().is_empty());
+        assert_eq!(
+            refusals(&r),
+            [(
+                InvalidCode::PayloadMismatch,
+                format!("folder digest {have} does not match the signed {want}")
+            )]
+        );
+    }
+
+    #[test]
+    fn folder_digest_error_is_payload_mismatch() {
+        let (pkcs8, key) = new_key("test");
+        let f = fx(false);
+        let (d, _) = put_signed(&f.roots.data, "strata", &pkcs8);
+        std::os::unix::fs::symlink("/etc/passwd", d.join("escape")).unwrap();
+        let r = scan_keys(&f.roots, &[key]);
+        assert_eq!(codes(&r), [InvalidCode::PayloadMismatch]);
+        assert!(
+            r.invalid()[0].reason.starts_with("folder digest: escape: "),
+            "{}",
+            r.invalid()[0].reason
+        );
+    }
+
+    #[test]
+    fn unknown_key_refused() {
+        let (pkcs8, key) = new_key("test");
+        let (_, other) = new_key("other");
+        for allow in [false, true] {
+            let f = fx(allow);
+            put_signed(&f.roots.data, "strata", &pkcs8);
+            let r = scan_keys(&f.roots, &[other]);
+            assert!(r.valid().is_empty());
+            assert_eq!(
+                refusals(&r),
+                [(
+                    InvalidCode::UnknownKey,
+                    SigError::UnknownKey(key.id).to_string()
+                )]
+            );
+        }
+    }
+
+    #[test]
+    fn signed_without_payload_refused() {
+        let (pkcs8, key) = new_key("test");
+        let f = fx(true);
+        put_module(
+            &f.roots.data,
+            "strata",
+            |_| STRATA.to_string(),
+            Some(&pkcs8),
+        );
+        let r = scan_keys(&f.roots, &[key]);
+        assert!(r.valid().is_empty());
+        assert_eq!(
+            refusals(&r),
+            [(
+                InvalidCode::PayloadMismatch,
+                "a signed module must declare [payload]".to_string()
+            )]
+        );
+    }
+
+    #[test]
+    fn unsigned_still_needs_switch() {
+        let f = fx(false);
+        put_module(&f.roots.data, "strata", with_folder_payload, None);
+        let r = scan_keys(&f.roots, &[]);
+        assert_eq!(codes(&r), [InvalidCode::Unsigned]);
+
+        let f = fx(true);
+        put_module(&f.roots.data, "strata", with_folder_payload, None);
+        put(&f.roots.bundled, "vllm", &manifest("vllm", "nvidia", ""));
+        let r = scan_keys(&f.roots, &[]);
+        assert!(r.invalid().is_empty(), "{:?}", r.invalid());
+        assert_eq!(r.get("strata-like", None).unwrap().trust, Trust::Unsigned);
+        assert_eq!(r.get("vllm", None).unwrap().trust, Trust::Bundled);
+    }
+
+    #[test]
+    fn payload_checked_on_unsigned_and_bundled_modules() {
+        let wrong = |_: &str| with_folder_payload(&format!("sha256:{}", "0".repeat(64)));
+        let f = fx(true);
+        put_module(&f.roots.data, "strata", wrong, None);
+        let r = scan_keys(&f.roots, &[]);
+        assert_eq!(codes(&r), [InvalidCode::PayloadMismatch]);
+
+        let f = fx(true);
+        put_module(&f.roots.bundled, "strata-like", wrong, None);
+        let r = scan_keys(&f.roots, &[]);
+        assert_eq!(codes(&r), [InvalidCode::PayloadMismatch]);
+
+        // A matching payload on a bundled module loads; bundled never needs a signature.
+        let f = fx(false);
+        put_module(&f.roots.bundled, "strata-like", with_folder_payload, None);
+        let r = scan_keys(&f.roots, &[]);
+        assert!(r.invalid().is_empty(), "{:?}", r.invalid());
+        assert_eq!(r.get("strata-like", None).unwrap().trust, Trust::Bundled);
+    }
+
+    #[test]
+    fn signature_checked_after_duplicates_and_before_payload_and_host() {
+        let (pkcs8, key) = new_key("test");
+        // Duplicate of a bundled module, with a bad signature: duplicate wins.
+        let f = fx(true);
+        put_module(&f.roots.bundled, "strata-like", with_folder_payload, None);
+        let (d, _) = put_signed(&f.roots.data, "strata", &pkcs8);
+        fs::write(d.join("engine.sig"), b"bad").unwrap();
+        let r = scan_keys(&f.roots, &[key]);
+        assert_eq!(codes(&r), [InvalidCode::DuplicateId]);
+
+        // Bad signature on a module for another host, with a tampered folder: the signature
+        // is reported.
+        let f = fx(true);
+        let (d, text) = put_signed(&f.roots.data, "strata", &pkcs8);
+        fs::write(
+            d.join("engine.toml"),
+            text.replace("arch = \"x86_64\"", "arch = \"aarch64\""),
+        )
+        .unwrap();
+        fs::write(d.join("bin/strata-server"), "changed").unwrap();
+        let r = scan_keys(&f.roots, &[key]);
+        assert_eq!(codes(&r), [InvalidCode::BadSignature]);
+
+        // A valid signature, a tampered folder and a wrong host: the payload is reported.
+        let f = fx(true);
+        let (d, _) = put_module(
+            &f.roots.data,
+            "strata",
+            |dg| with_folder_payload(dg).replace("arch = \"x86_64\"", "arch = \"aarch64\""),
+            Some(&pkcs8),
+        );
+        let r = scan_keys(&f.roots, &[key]);
+        assert_eq!(codes(&r), [InvalidCode::WrongArch], "the host check alone");
+        fs::write(d.join("bin/strata-server"), "changed").unwrap();
+        let r = scan_keys(&f.roots, &[key]);
+        assert_eq!(codes(&r), [InvalidCode::PayloadMismatch]);
+    }
+
+    fn revoke(root: &Path, serial: u64, id: &str, version: &str, why: &str) -> String {
+        let text = format!(
+            "format_version = 1\nserial = {serial}\nissued = \"2026-12-09\"\n\
+             [[revoked]]\nid = \"{id}\"\nversion = \"{version}\"\nreason = \"{why}\"\n"
+        );
+        fs::write(root.join("revoked.toml"), &text).unwrap();
+        text
+    }
+
+    #[test]
+    fn revoked_bundled_module_refused() {
+        let f = fx(false);
+        put_module(&f.roots.bundled, "strata-like", with_folder_payload, None);
+        revoke(
+            &f.roots.bundled,
+            1,
+            "strata-like",
+            "0.1.0",
+            "crashes under load",
+        );
+        let r = scan_keys(&f.roots, &[]);
+        assert!(r.valid().is_empty());
+        assert_eq!(codes(&r), [InvalidCode::Revoked]);
+        assert_eq!(r.invalid()[0].id.as_deref(), Some("strata-like"));
+        assert_eq!(
+            (r.revocations().serial, r.revocations().source),
+            (1, Source::Bundled)
+        );
+        // Another version of the same id is not named, and loads.
+        let f = fx(false);
+        put_module(
+            &f.roots.bundled,
+            "strata-like",
+            |d| with_folder_payload(d).replace("version = \"0.1.0\"", "version = \"0.1.1\""),
+            None,
+        );
+        revoke(&f.roots.bundled, 1, "strata-like", "0.1.0", "x");
+        let r = scan_keys(&f.roots, &[]);
+        assert!(r.invalid().is_empty(), "{:?}", r.invalid());
+        assert_eq!(r.valid().len(), 1);
+    }
+
+    #[test]
+    fn revoked_reason_in_refusal() {
+        let f = fx(false);
+        put_module(&f.roots.bundled, "strata-like", with_folder_payload, None);
+        revoke(
+            &f.roots.bundled,
+            1,
+            "strata-like",
+            "0.1.0",
+            "crashes under load",
+        );
+        let r = scan_keys(&f.roots, &[]);
+        assert_eq!(
+            refusals(&r),
+            [(
+                InvalidCode::Revoked,
+                "module strata-like 0.1.0 is revoked: crashes under load".to_string()
+            )]
+        );
+    }
+
+    #[test]
+    fn signed_data_list_revokes_a_signed_data_module() {
+        let (pkcs8, key) = new_key("test");
+        let f = fx(false);
+        put_signed(&f.roots.data, "strata", &pkcs8);
+        let list = revoke(&f.roots.data, 4, "strata-like", "0.1.0", "bad build");
+        let block = sign(REVOCATION_DOMAIN, list.as_bytes(), &pkcs8).unwrap();
+        fs::write(f.roots.data.join("revoked.sig"), block).unwrap();
+        let r = scan_keys(&f.roots, &[key]);
+        assert_eq!(codes(&r), [InvalidCode::Revoked]);
+        assert_eq!(
+            (r.revocations().serial, r.revocations().source),
+            (4, Source::Data)
+        );
+    }
+
+    #[test]
+    fn unsigned_data_list_is_listed_and_revokes_nothing() {
+        let f = fx(true);
+        put_module(&f.roots.bundled, "strata-like", with_folder_payload, None);
+        revoke(&f.roots.data, 9, "strata-like", "0.1.0", "forged");
+        let r = scan_keys(&f.roots, &[]);
+        assert_eq!(r.valid().len(), 1);
+        assert_eq!(codes(&r), [InvalidCode::BadSignature]);
+        assert_eq!(r.invalid()[0].dir, f.roots.data);
+        assert_eq!(r.invalid()[0].id, None);
+        assert_eq!(r.revocations().serial, 0);
+    }
+
+    #[test]
+    fn revocation_checked_after_duplicates_and_before_signature() {
+        // An unsigned data module that is revoked reports the revocation, not "unsigned".
+        let f = fx(false);
+        put_module(&f.roots.data, "strata", with_folder_payload, None);
+        revoke(&f.roots.bundled, 1, "strata-like", "0.1.0", "no");
+        let r = scan_keys(&f.roots, &[]);
+        assert_eq!(codes(&r), [InvalidCode::Revoked]);
+        // A duplicate of a bundled module reports the duplicate.
+        let f = fx(false);
+        put_module(&f.roots.bundled, "strata-like", with_folder_payload, None);
+        put_module(&f.roots.data, "strata", with_folder_payload, None);
+        revoke(&f.roots.bundled, 1, "strata-like", "0.1.0", "no");
+        let r = scan_keys(&f.roots, &[]);
+        let mut c = codes(&r);
+        c.sort_by_key(|c| format!("{c:?}"));
+        assert_eq!(c, [InvalidCode::DuplicateId, InvalidCode::Revoked]);
+    }
+
+    #[test]
+    fn revoked_toml_is_not_a_module_and_rescan_refreshes_it() {
+        let f = fx(false);
+        put_module(&f.roots.bundled, "strata-like", with_folder_payload, None);
+        let mut r = Registry::with_keys(f.roots.clone(), host("dev"), vec![]);
+        assert!(r.invalid().is_empty());
+        assert_eq!(r.revocations().serial, 0);
+        let gen = r.generation();
+        revoke(&f.roots.bundled, 2, "strata-like", "0.1.0", "late");
+        r.rescan();
+        assert_eq!(codes(&r), [InvalidCode::Revoked]);
+        assert_eq!(r.revocations().serial, 2);
+        assert!(r.generation() > gen);
+        fs::remove_file(f.roots.bundled.join("revoked.toml")).unwrap();
+        r.rescan();
+        assert!(r.invalid().is_empty());
+        assert_eq!(r.valid().len(), 1);
+    }
+
+    #[test]
+    fn invalid_codes_wire_names() {
+        for (code, wire) in [
+            (InvalidCode::BadSignature, "bad_signature"),
+            (InvalidCode::UnknownKey, "unknown_key"),
+            (InvalidCode::PayloadMismatch, "payload_mismatch"),
+            (InvalidCode::Revoked, "revoked"),
+        ] {
+            assert_eq!(serde_json::to_value(code).unwrap(), wire);
+        }
+    }
+
+    #[test]
+    fn rescan_reuses_digest_cache() {
+        let (pkcs8, key) = new_key("test");
+        let f = fx(false);
+        put_signed(&f.roots.data, "strata", &pkcs8);
+        let mut r = Registry::with_keys(f.roots.clone(), host("dev"), vec![key]);
+        assert!(r.get("strata-like", None).is_some(), "{:?}", r.invalid());
+        assert_eq!(r.cache.lock().unwrap().computed(), 1);
+        r.rescan();
+        assert!(r.get("strata-like", None).is_some());
+        assert_eq!(r.cache.lock().unwrap().computed(), 1, "rescan re-hashed");
+        // The off-lock path: scan_inputs hands out the same cache and keys.
+        let (roots, h, keys, cache) = r.scan_inputs();
+        let scanned = scan_with(&roots, &h, &keys, &cache);
+        r.install(scanned);
+        assert!(r.get("strata-like", None).is_some());
+        assert_eq!(r.cache.lock().unwrap().computed(), 1);
     }
 
     #[test]

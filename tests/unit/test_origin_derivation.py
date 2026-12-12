@@ -214,3 +214,123 @@ def test_one_attached_domain_does_not_authorise_another():
     with pytest.raises(HTTPException) as exc:
         require_matching_origin(req, (), derive_from_request=True)
     assert exc.value.status_code == 403
+
+
+# --------------------------------------------------------------------------
+# #372: a TLS edge LM Warden does not trust for X-Forwarded-Proto
+# --------------------------------------------------------------------------
+#
+# The edge (LM Warden OS's own Caddy, a load balancer, Cloudflare) speaks https
+# to the browser and plain http to LM Warden, and sends no X-Forwarded-Proto
+# LM Warden believes. The derived origin is then http://H while the browser's
+# Origin is https://H. Same host, same port as sent: accepted. Upgrade only.
+
+H = "lmw.example.com"
+
+
+def _allowed(origin: str, host: str, *, configured=(), derive=True, trust=False, **extra) -> bool:
+    from app.auth.origin import origin_allowed
+
+    headers = {"origin": origin, "host": host, **extra}
+    return origin_allowed(
+        _Req(headers, scheme="http"),
+        origin,
+        configured,
+        trust_proxy_origin=trust,
+        derive_from_request=derive,
+    )
+
+
+def test_https_origin_matches_the_derived_http_origin_of_the_same_host():
+    assert _allowed(f"https://{H}", H)
+
+
+def test_https_origin_matches_under_trust_proxy_origin_without_forwarded_proto():
+    # The forwarded host alone, no X-Forwarded-Proto: the derived origin is http.
+    assert _allowed(
+        f"https://{H}", "10.0.0.5:8080", derive=False, trust=True, **{"x-forwarded-host": H}
+    )
+
+
+def test_http_origin_against_a_derived_https_origin_is_refused():
+    # A downgrade, never an upgrade.
+    assert not _allowed(f"http://{H}", H, **{"x-forwarded-proto": "https"})
+
+
+def test_https_origin_for_another_host_is_refused():
+    assert not _allowed("https://evil.example", H)
+    assert not _allowed(f"https://{H}.evil.example", H)
+    assert not _allowed(f"https://sub.{H}", H)
+
+
+@pytest.mark.parametrize("origin", ["null", "", "garbage", "https://", "https:///", "file://x"])
+def test_null_or_garbage_origin_is_refused(origin):
+    assert not _allowed(origin, H)
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        f"https://user@{H}",
+        f"https://user:pw@{H}",
+        f"https://{H}/path",
+        f"https://{H}?q=1",
+        f"https://{H}#f",
+        f"https://{H}:notaport",
+        f"https://{H}:99999",
+        f"wss://{H}",
+        "https://lmw.ex\tample.com",
+        f"https://{H}\n",
+        f"https://{H}\r",
+        f"https://{H} ",
+    ],
+)
+def test_an_origin_that_is_not_scheme_host_port_is_refused(origin):
+    assert not _allowed(origin, H)
+
+
+def test_configured_frontend_origin_is_unchanged():
+    # VW_FRONTEND_ORIGIN set: derivation is off, and the upgrade with it.
+    assert not _allowed(f"https://{H}", H, configured=("https://other.example",), derive=False)
+    assert _allowed("https://other.example", H, configured=("https://other.example",), derive=False)
+
+
+def test_derivation_off_refuses_the_upgrade():
+    assert not _allowed(f"https://{H}", H, derive=False, trust=False)
+
+
+# Ports: compared by effective value. No port in Origin means 443 (https).
+# On the derived side, a bare Host means the port the browser sent to, which
+# for an https page is 443.
+
+
+def test_host_with_port_443_matches_https_origin_without_port():
+    assert _allowed(f"https://{H}", f"{H}:443")
+
+
+def test_host_with_another_port_does_not_match_https_origin_without_port():
+    assert not _allowed(f"https://{H}", f"{H}:8080")
+    assert not _allowed(f"https://{H}", f"{H}:80")
+
+
+def test_same_explicit_port_on_both_sides_matches():
+    assert _allowed(f"https://{H}:8443", f"{H}:8443")
+
+
+def test_explicit_origin_port_against_a_bare_host_is_refused():
+    assert not _allowed(f"https://{H}:8443", H)
+    assert not _allowed(f"https://{H}:8443", f"{H}:8444")
+
+
+def test_explicit_default_port_in_origin_matches_a_bare_host():
+    assert _allowed(f"https://{H}:443", H)
+
+
+def test_ip_literal_hosts_upgrade_too():
+    assert _allowed("https://10.0.0.5", "10.0.0.5")
+    assert _allowed("https://[fd00::5]", "[fd00::5]")
+    assert not _allowed("https://[fd00::5]", "[fd00::6]")
+
+
+def test_host_names_compare_case_insensitively():
+    assert _allowed(f"https://{H}", H.upper())

@@ -1,0 +1,8 @@
+data: {"id":"chatcmpl-fake-errframe","object":"chat.completion.chunk","created":1700000000,"model":"contract-v1","choices":[{"index":0,"delta":{"role":"assistant","content":""},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fake-errframe","object":"chat.completion.chunk","created":1700000000,"model":"contract-v1","choices":[{"index":0,"delta":{"content":"partial"},"logprobs":null,"finish_reason":null}]}
+
+data: {"error":{"object":"error","message":"engine failed mid-stream","type":"InternalServerError","param":null,"code":500}}
+
+data: [DONE]
+

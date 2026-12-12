@@ -1,0 +1,14 @@
+[
+ {
+  "body": "{\"messages\": [{\"content\": \"case chat_json_engine_500: engine error\", \"role\": \"user\"}], \"model\": \"contract-v1\", \"priority\": -5}",
+  "headers": [
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "method": "POST",
+  "path": "/v1/chat/completions",
+  "step": 1
+ }
+]

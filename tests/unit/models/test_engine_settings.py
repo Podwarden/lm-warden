@@ -486,6 +486,24 @@ def test_backends_route_says_whether_unsigned_modules_are_allowed(
     assert body["modules_allow_unsigned"] is True
 
 
+def test_backends_route_carries_module_trust_and_the_revocation_serial(
+    db_path, client, auth, monkeypatch
+):
+    trust = {"state": "signed", "key_id": "0123456789abcdef", "key_name": "ci"}
+    f = FakeModules([entry("strata-like", "1.2.0", trust=trust)])
+    use_listing(monkeypatch, f)
+    install(monkeypatch, f)
+    monkeypatch.setattr(registry, "_REVOCATION_SERIAL", 5)
+    body = client.get("/api/system/backends", headers=auth).json()
+    assert body["modules_revocation_serial"] == 5
+    by_name = {b["name"]: b for b in body["backends"]}
+    assert by_name["strata-like"]["module_trust"] == trust
+    assert by_name["vllm"]["module_trust"] is None
+    monkeypatch.setattr(registry, "_REVOCATION_SERIAL", None)
+    body = client.get("/api/system/backends", headers=auth).json()
+    assert body["modules_revocation_serial"] is None
+
+
 def test_load_of_a_module_the_driver_cannot_run_is_refused_before_the_claim(
     db_path, auth, client, monkeypatch
 ):

@@ -38,7 +38,7 @@ RUN_DEPS = set -e; . ./scripts/ci-deps-image.sh; \
 	  -v "$(PWD)":/app -w /app "$$VW_RUN_IMAGE" \
 	  sh -c 'eval "$$VW_PIP" && export PATH=/tmp/.local/bin:$$PATH && '
 
-.PHONY: install test test-unit test-unit-kvsig-python test-unit-kvsig-native test-integration test-contract lmw-build lint typecheck typecheck-baseline format deps-image docker-build docker-run shell generate-api-types sync-shared-docs check-shared-docs smoke conformance
+.PHONY: install test test-unit test-unit-kvsig-python test-unit-kvsig-native test-integration test-contract dataplane-goldens lmw-build lint typecheck typecheck-baseline format deps-image docker-build docker-run shell generate-api-types sync-shared-docs check-shared-docs smoke conformance
 
 # Pull the prebuilt dependency image for the current requirements pair, build
 # it locally if the registry does not have it, and push what we built so the
@@ -110,9 +110,22 @@ lmw-build:
 # runs it against today's app; LMW_CONTRACT_TARGET=lmw runs it against the lmw binary
 # (LMW_BIN). The migration parity tests use lmw-migrate (LMW_MIGRATE_BIN) under either target.
 # RUN_DEPS forwards only VW_PIP and KVSIG_IMPL, so the binary paths are set inline.
+# CONTRACT_PATHS narrows the run (one file, say). Locally the default runs everything; CI
+# splits it: contract:lmw runs tests/contract minus v1 (both targets), and contract:lmw-v1
+# is `make test-contract LMW_CONTRACT_TARGET=lmw CONTRACT_PATHS=tests/contract/v1`.
 LMW_CONTRACT_TARGET ?= python
+CONTRACT_PATHS ?= tests/contract
+CONTRACT_ENV = LMW_CONTRACT_TARGET=$(LMW_CONTRACT_TARGET) LMW_BIN=/app/lmw/target/release/lmw LMW_MIGRATE_BIN=/app/lmw/target/release/lmw-migrate LMW_TEST_BIN=/app/lmw/target/test-helpers/release/lmw
 test-contract: lmw-build
-	@$(RUN_DEPS)"LMW_CONTRACT_TARGET=$(LMW_CONTRACT_TARGET) LMW_BIN=/app/lmw/target/release/lmw LMW_MIGRATE_BIN=/app/lmw/target/release/lmw-migrate LMW_TEST_BIN=/app/lmw/target/test-helpers/release/lmw pytest -v -n 0 -m contract tests/contract"
+	@$(RUN_DEPS)"$(CONTRACT_ENV) pytest -v -n 0 -m contract $(CONTRACT_PATHS)"
+
+# Records the /v1 data-plane goldens (tests/fixtures/dataplane/) from today's Python behind
+# lmw, with the contract suite's variables (the lmw target: the cases load an engine).
+# GEN_ARGS: --check (exit 1 on a diff), --case NAME, --twice (two recordings must agree).
+GEN_ARGS ?=
+dataplane-goldens: LMW_CONTRACT_TARGET = lmw
+dataplane-goldens: lmw-build
+	@$(RUN_DEPS)"$(CONTRACT_ENV) python tests/fixtures/dataplane/generate.py $(GEN_ARGS)"
 
 lint:
 	# Uses the pinned ruff from requirements-dev.txt rather than `pip install ruff`

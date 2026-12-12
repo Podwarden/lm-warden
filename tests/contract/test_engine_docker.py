@@ -165,9 +165,13 @@ def test_docker_load_and_unload(engines: DockerEngines) -> None:
     assert "NetworkingConfig" not in body
     host = body["HostConfig"]
     assert host["Binds"] == [HF_CACHE_BIND]
-    assert host["PortBindings"] == {f"{port}/tcp": [{"HostIp": "", "HostPort": str(port)}]}
+    # Published on loopback only; the warden reaches the engine by its container name.
+    assert host["PortBindings"] == {f"{port}/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(port)}]}
     assert host["ShmSize"] == SHM_16G
-    assert host["IpcMode"] == "host"
+    assert host["IpcMode"] == "private"
+    assert host["CapDrop"] == ["ALL"]
+    assert host["SecurityOpt"] == ["no-new-privileges"]
+    assert "CapAdd" not in host and "Privileged" not in host
     assert host["NetworkMode"] == "default"
     assert host["DeviceRequests"] == [
         {"Driver": "", "Count": 0, "DeviceIDs": ["0"], "Capabilities": [["gpu"]], "Options": {}}

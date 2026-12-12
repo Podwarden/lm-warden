@@ -38,6 +38,7 @@ def test_secrets_paths_and_security_boundaries_are_never_editable() -> None:
         "VW_COOKIE_SECRET",
         "VW_JWT_SECRET",
         "LM_SETUP_CODE",
+        "LM_SETUP_CODE_WHERE",
         "LM_BOOTSTRAP_ADMIN_PASSWORD",
         "VW_DATA_DIR",
         "VW_HF_CACHE_DIR",
@@ -110,3 +111,20 @@ def test_storage_keys_round_trip() -> None:
     assert ec.storage_key("LMW_KV_PREFETCH") == "env:LMW_KV_PREFETCH"
     assert ec.name_of("env:LMW_KV_PREFETCH") == "LMW_KV_PREFETCH"
     assert ec.name_of("kv_store_ram_gib") is None
+
+
+def test_the_public_compliance_summary_path_is_an_install_setting() -> None:
+    # The file it names is served to anyone (issue #376): only the installation may choose it.
+    s = ec.BY_NAME["LM_COMPLIANCE_SUMMARY_PATH"]
+    assert s.group == ec.GROUP_INSTALL
+    assert not s.editable and s.locked_reason == ec._LOCK_INSTALL
+    assert s.default == "/usr/share/doc/lm-warden-os/compliance/public/summary.json"
+    assert not s.secret
+
+
+def test_setup_code_where_sits_next_to_the_setup_code() -> None:
+    names = [s.name for s in ec.CATALOGUE]
+    where = ec.BY_NAME["LM_SETUP_CODE_WHERE"]
+    assert where.group == ec.GROUP_INSTALL
+    assert not where.editable and not where.secret
+    assert names.index("LM_SETUP_CODE_WHERE") == names.index("LM_SETUP_CODE") + 1

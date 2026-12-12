@@ -18,11 +18,11 @@ use std::process::exit;
 use std::sync::{Arc, RwLock};
 
 use crate::app::{build_router, check_webui};
-use crate::child::{stopped_exit_code, Child};
+use crate::child::{stopped_exit_code, Child, ENV_LENS_POLICY};
 use crate::config::{Config, ProbeMode, Profile};
 use crate::db::open_db;
 use crate::edition::{Edition, EnvOverrides, PrepareError, StartContext};
-use crate::edition_context::EditionContext;
+use crate::edition_context::{EditionContext, LensPolicy};
 use crate::engine::supervisor::models::ModelTable;
 use crate::engine::sweep::{run_sweeps, SweepConfig};
 use crate::engine::table::EngineTable;
@@ -54,7 +54,7 @@ fn version() -> String {
 }
 
 fn fail(msg: impl Display) -> ! {
-    eprintln!("lmw: {msg}");
+    crate::eprint_line(&msg.to_string());
     exit(1)
 }
 
@@ -78,7 +78,7 @@ fn migrate(cfg: &Config) {
     match apply_migrations(&mut conn, &cfg.sql_dir) {
         Ok(applied) => {
             for name in applied {
-                eprintln!("lmw: applied migration {name}");
+                crate::eprint_line(&format!("applied migration {name}"));
             }
         }
         Err(e) => fail(format_args!("migrating {}: {e}", db_path.display())),
@@ -154,14 +154,28 @@ async fn prepare_edition(edition: Arc<dyn Edition>, cfg: &Config) -> Result<EnvO
 }
 
 /// The app's environment: `base`, then the variables the edition set, which win (the
-/// child's command applies them in order).
-fn with_overrides<'a>(
+/// child's command applies them in order), then the edition's Lens policy, which nothing
+/// can override.
+fn app_env<'a>(
     base: &[(&'a str, String)],
     overrides: &'a EnvOverrides,
+    lens: &LensPolicy,
 ) -> Vec<(&'a str, String)> {
     let mut env = base.to_vec();
     env.extend(overrides.0.iter().map(|(k, v)| (k.as_str(), v.clone())));
+    env.push((ENV_LENS_POLICY, lens.env_value()));
     env
+}
+
+/// What a command line argument asks `lmw` to print before it starts anything, if it is
+/// one of `--version`, `--edition` and `--lens-policy`.
+fn cli_answer(arg: Option<&str>, edition: &dyn Edition) -> Option<String> {
+    match arg {
+        Some("--version") => Some(version()),
+        Some("--edition") => Some(edition.name().to_string()),
+        Some("--lens-policy") => Some(edition.lens_policy().env_value()),
+        _ => None,
+    }
 }
 
 /// The edition's context for the router, opened with `open` now that the app is ready (the
@@ -178,7 +192,9 @@ where
     match opened {
         Ok(ctx) => Some(ctx),
         Err(e) => {
-            eprintln!("lmw: serving without the edition's routes: opening the verifier: {e}");
+            crate::eprint_line(&format!(
+                "serving without the edition's routes: opening the verifier: {e}"
+            ));
             None
         }
     }
@@ -200,19 +216,21 @@ where
     build_router(cfg, upstream, edition, ctx.as_ref())
 }
 
-/// The whole of `lmw` (module doc), for `edition`. `--version` and `--edition` print and
-/// exit 0 before anything is read or started.
+/// The engine table for `policy`: one that refuses prompt logging under memory-only.
+fn engine_table(policy: &LensPolicy) -> EngineTable {
+    if policy.is_memory_only() {
+        EngineTable::with_prompt_logging_refused()
+    } else {
+        EngineTable::new()
+    }
+}
+
+/// The whole of `lmw` (module doc), for `edition`. `--version`, `--edition` and
+/// `--lens-policy` print and exit 0 before anything is read or started.
 pub async fn run(edition: Arc<dyn Edition>) -> ! {
-    match std::env::args().nth(1).as_deref() {
-        Some("--version") => {
-            println!("{}", version());
-            exit(0);
-        }
-        Some("--edition") => {
-            println!("{}", edition.name());
-            exit(0);
-        }
-        _ => {}
+    if let Some(answer) = cli_answer(std::env::args().nth(1).as_deref(), edition.as_ref()) {
+        println!("{answer}");
+        exit(0);
     }
 
     let cfg = Config::from_env(|k| std::env::var(k).ok()).unwrap_or_else(|e| fail(e));
@@ -241,7 +259,9 @@ pub async fn run(edition: Arc<dyn Edition>) -> ! {
         ))
     });
     let probe = GpuProbe::new(cfg.profile, probe_mode, TokioRunner, SystemNvml::default());
-    let engines = EngineTable::new();
+    // Under a memory-only Lens policy no engine may log prompt text: the table refuses
+    // such an argv or env at spawn, whichever driver or launch path it came from.
+    let engines = engine_table(&edition.lens_policy());
     let models = ModelTable::new(engines.clone());
     // `nvidia` for the module registry: the startup probe saw at least one card; with the
     // cards' compute capabilities (a module may need a minimum).
@@ -274,14 +294,14 @@ pub async fn run(edition: Arc<dyn Edition>) -> ! {
     let (internal_addr, internal) = serve_internal(internal_router(Arc::clone(&state)))
         .await
         .unwrap_or_else(|e| fail(format_args!("starting the internal API: {e}")));
-    eprintln!("lmw: internal API on {internal_addr}");
+    crate::eprint_line(&format!("internal API on {internal_addr}"));
 
     let child_env = child_env(internal_addr, &state.secret);
-    let child_env = with_overrides(&child_env, &overrides);
+    let child_env = app_env(&child_env, &overrides, &edition.lens_policy());
     let mut child = Child::spawn(&cfg.python_cmd, port, &child_env)
         .await
         .unwrap_or_else(|e| fail(format_args!("starting {:?}: {e}", cfg.python_cmd)));
-    eprintln!("lmw: python app on 127.0.0.1:{port}");
+    crate::eprint_line(&format!("python app on 127.0.0.1:{port}"));
 
     match unless_signalled(
         child.wait_ready(port, cfg.child_ready_timeout),
@@ -291,7 +311,7 @@ pub async fn run(edition: Arc<dyn Edition>) -> ! {
     {
         Some(Ok(())) => {}
         Some(Err(e)) => {
-            eprintln!("lmw: {e}");
+            crate::eprint_line(&format!("{e}"));
             stop_child(child, STOP_GRACE, &mut signals).await;
             exit(engines_stopped(&state.engines, 1).await);
         }
@@ -310,7 +330,7 @@ pub async fn run(edition: Arc<dyn Edition>) -> ! {
     let router = match public_router(&cfg, upstream, &*edition, open).await {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("lmw: {e}");
+            crate::eprint_line(&format!("{e}"));
             stop_child(child, STOP_GRACE, &mut signals).await;
             exit(engines_stopped(&state.engines, 1).await);
         }
@@ -319,12 +339,12 @@ pub async fn run(edition: Arc<dyn Edition>) -> ! {
     let listener = match TcpListener::bind(cfg.listen).await {
         Ok(l) => l,
         Err(e) => {
-            eprintln!("lmw: listening on {}: {e}", cfg.listen);
+            crate::eprint_line(&format!("listening on {}: {e}", cfg.listen));
             stop_child(child, STOP_GRACE, &mut signals).await;
             exit(engines_stopped(&state.engines, 1).await);
         }
     };
-    eprintln!("lmw: serving on {}", cfg.listen);
+    crate::eprint_line(&format!("serving on {}", cfg.listen));
 
     exit(
         serve(
@@ -352,6 +372,7 @@ mod tests {
     use tower::ServiceExt;
 
     use super::*;
+    use crate::edition::Community;
 
     /// An edition with one route, which answers `edition`.
     struct WithRoute;
@@ -528,13 +549,72 @@ mod tests {
         ];
         let overrides = EnvOverrides(vec![("VW_JWT_SECRET".into(), "prepared".into())]);
         assert_eq!(
-            with_overrides(&base, &overrides),
+            app_env(&base, &overrides, &LensPolicy::stored()),
             vec![
                 ("A", "1".to_string()),
                 ("VW_JWT_SECRET", "base".to_string()),
                 ("VW_JWT_SECRET", "prepared".to_string()),
+                (ENV_LENS_POLICY, "stored".to_string()),
             ]
         );
+    }
+
+    #[test]
+    fn app_env_puts_the_edition_policy_last() {
+        let overrides = EnvOverrides(vec![(ENV_LENS_POLICY.into(), "stored".into())]);
+        let env = app_env(&[], &overrides, &LensPolicy::holder_memory(900));
+        let last = env.iter().rev().find(|(k, _)| *k == ENV_LENS_POLICY);
+        assert_eq!(last.unwrap().1, "holder-memory:900");
+        assert_eq!(env.last().unwrap().0, ENV_LENS_POLICY);
+        let cmd = crate::child::command(&["sh".into()], 1, &env).unwrap();
+        let set: Vec<_> = cmd
+            .as_std()
+            .get_envs()
+            .filter(|(k, _)| *k == ENV_LENS_POLICY)
+            .collect();
+        assert_eq!(
+            set,
+            vec![(
+                std::ffi::OsStr::new(ENV_LENS_POLICY),
+                Some(std::ffi::OsStr::new("holder-memory:900"))
+            )]
+        );
+    }
+
+    #[test]
+    fn community_app_env_says_stored() {
+        assert_eq!(
+            app_env(&[], &EnvOverrides::default(), &Community.lens_policy()),
+            vec![(ENV_LENS_POLICY, "stored".to_string())]
+        );
+    }
+
+    #[tokio::test]
+    async fn child_sees_the_policy() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("policy");
+        let script = format!(r#"printf %s "$LMW_LENS_POLICY" > {}"#, out.display());
+        let cmd: Vec<String> = vec!["sh".into(), "-c".into(), script, "sh".into()];
+        let overrides = EnvOverrides::default();
+        let env = app_env(&[], &overrides, &Community.lens_policy());
+        let mut child = Child::spawn(&cmd, 1, &env).await.unwrap();
+        assert!(child.wait().await.success());
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "stored");
+    }
+
+    #[test]
+    fn cli_answers_lens_policy() {
+        assert_eq!(
+            cli_answer(Some("--lens-policy"), &Community),
+            Some("stored".into())
+        );
+        assert_eq!(
+            cli_answer(Some("--edition"), &Community),
+            Some("community".into())
+        );
+        assert_eq!(cli_answer(Some("--version"), &Community), Some(version()));
+        assert_eq!(cli_answer(None, &Community), None);
+        assert_eq!(cli_answer(Some("--other"), &Community), None);
     }
 
     #[tokio::test]
@@ -546,9 +626,40 @@ mod tests {
         let script = format!(r#"printf '%s' "$HOME" > {}"#, out.display());
         let cmd: Vec<String> = vec!["sh".into(), "-c".into(), script, "sh".into()];
         let overrides = EnvOverrides(vec![("HOME".into(), "/prepared".into())]);
-        let env = with_overrides(&[], &overrides);
+        let env = app_env(&[], &overrides, &LensPolicy::stored());
         let mut child = Child::spawn(&cmd, 1, &env).await.unwrap();
         assert!(child.wait().await.success());
         assert_eq!(std::fs::read_to_string(&out).unwrap(), "/prepared");
+    }
+
+    #[tokio::test]
+    async fn the_engine_table_refuses_prompt_logging_only_under_memory_only() {
+        use crate::engine::table::{SpawnError, SpawnRequest, WaitOutcome};
+        let dir = tempfile::tempdir().unwrap();
+        let req = || SpawnRequest {
+            model_id: "m".into(),
+            argv: vec![
+                "sh".into(),
+                "-c".into(),
+                "exit 0".into(),
+                "--verbose".into(),
+            ],
+            env: Default::default(),
+            log_dir: dir.path().to_path_buf(),
+            log_max_bytes: 0,
+        };
+        let memory = engine_table(&LensPolicy::holder_memory(900));
+        assert!(matches!(
+            memory.spawn(req()).await,
+            Err(SpawnError::PromptLogging(_))
+        ));
+        let stored = engine_table(&LensPolicy::stored());
+        let s = stored.spawn(req()).await.unwrap();
+        assert_eq!(
+            stored
+                .wait(&s.run_id, std::time::Duration::from_secs(30))
+                .await,
+            Some(WaitOutcome::Exited(0))
+        );
     }
 }

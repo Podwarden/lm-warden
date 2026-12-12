@@ -34,6 +34,11 @@ def _get(server: Server, path: str, headers: dict[str, str] | None = None) -> ht
     return httpx.get(f"{server.base_url}{path}", headers=headers, timeout=TIMEOUT_S)
 
 
+def _setup_code(server: Server) -> dict[str, str]:
+    """The wizard's GPU list needs the setup code, like every setup route but /state."""
+    return {"X-Setup-Code": server.setup_code or ""}
+
+
 def _healthz_gpu(server: Server) -> dict[str, Any]:
     r = _get(server, "/healthz")
     assert r.status_code == 200, r.text
@@ -94,7 +99,7 @@ def _system_gpus_from_snapshot(snapshot: dict[str, Any], allowed: list[int]) -> 
 
 def test_setup_gpus_two_cards(gpu_server: GpuServerFactory) -> None:
     server = gpu_server(TWO_CARDS)
-    r = _get(server, "/api/setup/gpus")
+    r = _get(server, "/api/setup/gpus", _setup_code(server))
     assert r.status_code == 200, r.text
     # The route's response_model (GpuInfoOut) drops the fields it does not declare
     # (power_w), so the body is gpu/gpus cut down to its fields.
@@ -111,7 +116,7 @@ def test_setup_gpus_two_cards(gpu_server: GpuServerFactory) -> None:
 def test_healthz_gpu_after_probe(gpu_server: GpuServerFactory) -> None:
     server = gpu_server(TWO_CARDS)
     # The probe that records the health (and what the test above already ran).
-    assert _get(server, "/api/setup/gpus").status_code == 200
+    assert _get(server, "/api/setup/gpus", _setup_code(server)).status_code == 200
     gpu = _healthz_gpu(server)
     assert gpu["state"] == "ok"
     assert gpu["error"] is None
@@ -185,7 +190,7 @@ def test_starts_and_reports_absent_without_nvidia(gpu_server: GpuServerFactory) 
     """Review Focus 1: no nvidia-smi on PATH and no libnvidia-ml (VW_GPU_PROBE=auto, so NVML
     is tried first): the server is up and says so instead of failing."""
     fresh = gpu_server("smi_absent")
-    r = _get(fresh, "/api/setup/gpus")
+    r = _get(fresh, "/api/setup/gpus", _setup_code(fresh))
     assert r.status_code == 200, r.text
     assert r.json() == []
     gpu = _healthz_gpu(fresh)

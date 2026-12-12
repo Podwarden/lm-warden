@@ -3,7 +3,7 @@
 //!
 //! | Call | 200 body |
 //! |---|---|
-//! | `GET {PREFIX}/modules` | `{"content_hash", "generation", "instance", "allow_unsigned", "valid": [...], "invalid": [...]}` |
+//! | `GET {PREFIX}/modules` | `{"content_hash", "generation", "instance", "allow_unsigned", "revocation", "valid": [...], "invalid": [...]}` |
 //! | `POST {PREFIX}/modules/rescan` | the same body, after reading both roots again |
 //! | `POST {PREFIX}/modules/{id}/validate-settings[?version=<semver>]` (`{"engine_settings"}`) | `{"engine_settings": <defaults filled>}` |
 //! | `POST {PREFIX}/modules/{id}/plan[?version=<semver>]` (`{"context", "engine_settings", "model_settings"?}`) | `{"argv", "env", "image"}` |
@@ -12,17 +12,36 @@
 //! `id`, `display_name`, `version`, `prerelease`, `source` (`bundled` or `data`),
 //! `content_hash` (`sha256:<hex>` of the `engine.toml` bytes), `launch` (`template` or
 //! `behaviour:<name>`), `form` (`folder` or `image` for a template, else null),
-//! `capabilities`, `settings`, `behaviours`, `metrics` (the dialect). `allow_unsigned` is
-//! `VW_MODULES_ALLOW_UNSIGNED`.
-//! `invalid` entries are `dir`, `id` (or null), `code` and `reason`.
+//! `capabilities`, `settings`, `behaviours`, `metrics` (the dialect), and `trust`:
+//!
+//! | `trust` key | value |
+//! |---|---|
+//! | `state` | `bundled` (bundled root), `signed` (data root, valid `engine.sig`) or `unsigned` (data root, no `engine.sig`, allowed by `VW_MODULES_ALLOW_UNSIGNED=1`) |
+//! | `key_id` | the signing key's id as 16 lowercase hex characters, or null unless `signed` |
+//! | `key_name` | the signing key's name, or null unless `signed` |
+//!
+//! `allow_unsigned` is `VW_MODULES_ALLOW_UNSIGNED`.
+//!
+//! `revocation` is the signed revocation list in force: `serial` (0 when there is none) and
+//! `source` (`bundled` or `data`; `bundled` with serial 0 when there is no list). A module
+//! version it names is refused with code `revoked` and the reason
+//! `module <id> <version> is revoked: <why>`. A data-root list that is unsigned, badly signed,
+//! signed by an unknown key or unparsable is ignored and shown in `invalid` with `dir` set to
+//! the data root, no `id`, and code `bad_signature`, `unknown_key` or `parse_error`; a bundled
+//! list that does not parse is shown the same way, with `dir` the bundled root.
+//! `invalid` entries are `dir`, `id` (or null), `version` (the manifest's `module.version`, or
+//! null when the manifest did not parse), `code` and `reason`. The signature codes are
+//! `bad_signature` (malformed, unreadable, symlinked or not matching `engine.sig`; refused even
+//! with `allow_unsigned`), `unknown_key` and `payload_mismatch` (a signed module without
+//! `[payload]`, or a folder whose tree digest differs from `[payload]`).
 //!
 //! For cluster peers: the top-level `content_hash` is the value to compare. Equal on two
 //! boxes means the same valid (id, version, manifest) set; the recipe is on
 //! [`Registry::content_hash`]. `generation` is only a local hint that a rescan changed
 //! something (two boxes' generations mean nothing to each other), and `instance` only tells a
-//! peer that lmw restarted. Until signing (step 2) an entry's `content_hash` covers its
-//! `engine.toml` only, not a folder's other files or an image's layers; from step 2 it will
-//! cover what the signature covers (the manifest plus the payload digest).
+//! peer that lmw restarted. An entry's `content_hash` is the sha256 of its `engine.toml`; for a
+//! module with `[payload]` that manifest names the payload digest (checked at scan time), so
+//! the hash covers the folder or image too. Without `[payload]` it covers the manifest only.
 //!
 //! The plan's `context` is `port`, `host`, `model_path`, `model_id`, `served_name`,
 //! `gpu_indices` and `base_env` (keys from `BASE_ENV_KEYS` only). The rendered env is the
@@ -36,7 +55,10 @@
 //! refuses and a GPU or template failure are `422`; an id or version not held is `404`
 //! (`unknown module`, `unknown module version`, or `no released version of this module; pin
 //! a version` when only prereleases exist); a plan for a behaviour launch is
-//! `409 {"detail": "launch is a behaviour", "behaviour"}`. Auth, the `404` for other paths
+//! `409 {"detail": "launch is a behaviour", "behaviour"}`. A module with a folder
+//! `[payload]` has its folder digest checked again at each plan (start, rescan and each load):
+//! a folder that no longer matches, or cannot be digested, is
+//! `422 {"detail", "code": "payload_mismatch", "reason"}` with the scan's reason text. Auth, the `404` for other paths
 //! and the `405` shape are the internal router's and [`crate::engine::api::only`]'s.
 
 use std::sync::{Arc, RwLock};
@@ -51,8 +73,8 @@ use semver::Version;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
-use super::manifest::{Launch, RESERVED_SETTINGS};
-use super::registry::{Module, Registry, Source};
+use super::manifest::{Launch, Payload, RESERVED_SETTINGS};
+use super::registry::{check_folder_payload, Module, Registry, Source, Trust};
 use super::settings::{default_json, validate_settings, SettingError};
 use super::template::{render, PlanContext};
 use crate::engine::api::{only, parse_body, unprocessable};
@@ -102,7 +124,7 @@ pub fn router(modules: Shared) -> Router {
         "POST",
         move |Path(id): Path<String>, uri: Uri, body: Bytes| {
             let r = r.clone();
-            async move { plan_route(&r, &id, uri.query(), &body) }
+            async move { plan_route(&r, &id, uri.query(), &body).await }
         },
     );
     Router::new()
@@ -122,8 +144,11 @@ fn read(r: &Shared) -> std::sync::RwLockReadGuard<'_, Registry> {
 /// Scans off the lock (it is filesystem I/O, on a blocking thread) and takes the write lock
 /// only to swap the result in.
 async fn rescan_route(r: Shared) -> Response {
-    let (roots, host) = read(&r).scan_inputs();
-    let scanned = tokio::task::spawn_blocking(move || super::registry::scan(&roots, &host)).await;
+    let (roots, host, keys, cache) = read(&r).scan_inputs();
+    let scanned = tokio::task::spawn_blocking(move || {
+        super::registry::scan_with(&roots, &host, &keys, &cache)
+    })
+    .await;
     let Ok(scanned) = scanned else {
         return detail(StatusCode::INTERNAL_SERVER_ERROR, "rescan failed");
     };
@@ -147,6 +172,7 @@ fn listing(reg: &Registry) -> Value {
             json!({
                 "dir": i.dir.display().to_string(),
                 "id": i.id,
+                "version": i.version,
                 "code": i.code,
                 "reason": i.reason,
             })
@@ -157,6 +183,13 @@ fn listing(reg: &Registry) -> Value {
         "generation": reg.generation(),
         "instance": reg.instance(),
         "allow_unsigned": reg.allow_unsigned(),
+        "revocation": {
+            "serial": reg.revocations().serial,
+            "source": match reg.revocations().source {
+                Source::Bundled => "bundled",
+                Source::Data => "data",
+            },
+        },
         "valid": valid,
         "invalid": invalid,
     })
@@ -203,7 +236,19 @@ fn entry(m: &Module) -> Value {
         "settings": settings,
         "behaviours": man.behaviours,
         "metrics": man.metrics.dialect,
+        "trust": trust(&m.trust),
     })
+}
+
+fn trust(t: &Trust) -> Value {
+    match t {
+        Trust::Bundled => json!({"state": "bundled", "key_id": null, "key_name": null}),
+        Trust::Unsigned => json!({"state": "unsigned", "key_id": null, "key_name": null}),
+        Trust::Signed { key_id, key_name } => {
+            let hex: String = key_id.iter().map(|b| format!("{b:02x}")).collect();
+            json!({"state": "signed", "key_id": hex, "key_name": key_name})
+        }
+    }
 }
 
 /// `?version=<semver>`, the only query these routes take. `Ok(None)` when absent.
@@ -283,7 +328,31 @@ fn validate_route(reg: &Shared, id: &str, query: Option<&str>, body: &[u8]) -> R
     }
 }
 
-fn plan_route(reg: &Shared, id: &str, query: Option<&str>, body: &[u8]) -> Response {
+/// Re-checks a folder `[payload]` against its signed digest before a plan uses the folder,
+/// so an engine swapped after the scan is refused at load time. Runs on a blocking thread
+/// with no registry lock held: a metadata walk, plus a rehash only if the folder changed.
+async fn recheck_payload(reg: &Shared, m: &Module) -> Result<(), Response> {
+    if !matches!(m.manifest.payload, Some(Payload::Folder { .. })) {
+        return Ok(());
+    }
+    let cache = read(reg).digest_cache();
+    let (manifest, dir) = (m.manifest.clone(), m.dir.clone());
+    let checked =
+        tokio::task::spawn_blocking(move || check_folder_payload(&manifest, &dir, &cache)).await;
+    match checked {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err((code, reason))) => Err(json_response(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!({"detail": format!("module refused: {reason}"), "code": code, "reason": reason}),
+        )),
+        Err(_) => Err(detail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "payload check failed",
+        )),
+    }
+}
+
+async fn plan_route(reg: &Shared, id: &str, query: Option<&str>, body: &[u8]) -> Response {
     let m = match lookup(reg, id, query) {
         Ok(m) => m,
         Err(resp) => return resp,
@@ -293,6 +362,9 @@ fn plan_route(reg: &Shared, id: &str, query: Option<&str>, body: &[u8]) -> Respo
             StatusCode::CONFLICT,
             &json!({"detail": "launch is a behaviour", "behaviour": b}),
         );
+    }
+    if let Err(resp) = recheck_payload(reg, &m).await {
+        return resp;
     }
     let req: PlanRequest = match parse_body(body) {
         Ok(r) => r,
@@ -485,7 +557,7 @@ mod tests {
     #[tokio::test]
     async fn list_says_whether_unsigned_modules_are_allowed() {
         let f = fx(&[]);
-        let (roots, host) = read(&f.registry).scan_inputs();
+        let (roots, host, _, _) = read(&f.registry).scan_inputs();
         let strict = Arc::new(RwLock::new(Registry::new(
             ModuleRoots {
                 allow_unsigned: false,
@@ -503,6 +575,68 @@ mod tests {
             .unwrap();
         let body: Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(body["allow_unsigned"], false);
+    }
+
+    #[tokio::test]
+    async fn api_entry_reports_trust() {
+        use crate::modules::signing::{key_id, sign, TrustedKey, MODULE_DOMAIN};
+        use aws_lc_rs::rand::SystemRandom;
+        use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
+
+        let pkcs8 = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
+        let pair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
+        let public: [u8; 32] = pair.public_key().as_ref().try_into().unwrap();
+        let key = TrustedKey {
+            id: key_id(&public),
+            public,
+            name: "test-key",
+        };
+        let f = fx(&[("old", strata_version("0.0.9"))]);
+        // A signed data module next to the unsigned one.
+        let dir = f.data.join("signed");
+        put(&dir, "");
+        let digest = crate::modules::digest::tree_digest(&dir).unwrap();
+        let text = format!(
+            "{}\n[payload]\nkind = \"folder\"\ntree_digest = \"{digest}\"\n",
+            strata_version("0.0.8")
+        );
+        std::fs::write(dir.join("engine.toml"), &text).unwrap();
+        std::fs::write(
+            dir.join("engine.sig"),
+            sign(MODULE_DOMAIN, text.as_bytes(), pkcs8.as_ref()).unwrap(),
+        )
+        .unwrap();
+        let (roots, host, _, _) = read(&f.registry).scan_inputs();
+        let g = Fx {
+            registry: Arc::new(RwLock::new(Registry::with_keys(roots, host, vec![key]))),
+            data: f.data.clone(),
+            _t: tempfile::tempdir().unwrap(),
+        };
+        let (_, body) = call(&g, Method::GET, "/modules", None).await;
+        assert_eq!(body["invalid"], json!([]));
+        let ver = |v: &str| {
+            body["valid"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|e| e["version"] == v)
+                .unwrap()["trust"]
+                .clone()
+        };
+        assert_eq!(
+            ver("0.1.0"),
+            json!({"state": "bundled", "key_id": null, "key_name": null})
+        );
+        assert_eq!(
+            ver("0.0.9"),
+            json!({"state": "unsigned", "key_id": null, "key_name": null})
+        );
+        let hex: String = key.id.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(hex.len(), 16);
+        assert_eq!(
+            ver("0.0.8"),
+            json!({"state": "signed", "key_id": hex, "key_name": "test-key"})
+        );
     }
 
     #[tokio::test]
@@ -543,7 +677,57 @@ mod tests {
         assert_eq!(inv["code"], "parse_error");
         assert!(inv["dir"].as_str().unwrap().ends_with("broken"));
         assert!(inv["id"].is_null());
+        assert!(
+            inv["version"].is_null(),
+            "no version when the manifest did not parse"
+        );
         assert!(!inv["reason"].as_str().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn invalid_entry_names_the_version_when_the_manifest_parsed() {
+        // A data copy of the bundled strata-like 0.1.0 is refused as a duplicate.
+        let f = fx(&[("dup", strata_version("0.1.0"))]);
+        let (_, body) = call(&f, Method::GET, "/modules", None).await;
+        let inv = body["invalid"].as_array().unwrap();
+        assert_eq!(inv.len(), 1, "{body}");
+        assert_eq!(inv[0]["code"], "duplicate_id");
+        assert_eq!(inv[0]["id"], "strata-like");
+        assert_eq!(inv[0]["version"], "0.1.0");
+        let mut keys: Vec<&str> = inv[0]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["code", "dir", "id", "reason", "version"]);
+    }
+
+    #[tokio::test]
+    async fn listing_reports_serial() {
+        let f = fx(&[]);
+        let (_, body) = call(&f, Method::GET, "/modules", None).await;
+        assert_eq!(
+            body["revocation"],
+            json!({"serial": 0, "source": "bundled"})
+        );
+        let (roots, _, _, _) = read(&f.registry).scan_inputs();
+        std::fs::write(
+            roots.bundled.join("revoked.toml"),
+            "format_version = 1\nserial = 7\nissued = \"2026-12-09\"\n\
+             [[revoked]]\nid = \"strata-like\"\nversion = \"0.1.0\"\nreason = \"bad\"\n",
+        )
+        .unwrap();
+        let (_, body) = call(&f, Method::POST, "/modules/rescan", None).await;
+        assert_eq!(
+            body["revocation"],
+            json!({"serial": 7, "source": "bundled"})
+        );
+        let inv = body["invalid"].as_array().unwrap();
+        assert_eq!(inv.len(), 1);
+        assert_eq!(inv[0]["code"], "revoked");
+        assert_eq!(inv[0]["reason"], "module strata-like 0.1.0 is revoked: bad");
     }
 
     #[tokio::test]
@@ -744,6 +928,111 @@ mod tests {
             })
         );
         assert!(body["image"].is_null());
+    }
+
+    /// A registry trusting one fresh key, holding the bundled fixtures and a data module
+    /// `signed` at 0.0.8 whose folder `[payload]` is signed. Returns the fixture and its dir.
+    fn signed_fx() -> (Fx, PathBuf) {
+        use crate::modules::signing::{key_id, sign, TrustedKey, MODULE_DOMAIN};
+        use aws_lc_rs::rand::SystemRandom;
+        use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
+
+        let pkcs8 = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
+        let pair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
+        let public: [u8; 32] = pair.public_key().as_ref().try_into().unwrap();
+        let key = TrustedKey {
+            id: key_id(&public),
+            public,
+            name: "test-key",
+        };
+        let f = fx(&[]);
+        let dir = f.data.join("signed");
+        put(&dir, "");
+        let digest = crate::modules::digest::tree_digest(&dir).unwrap();
+        let text = format!(
+            "{}\n[payload]\nkind = \"folder\"\ntree_digest = \"{digest}\"\n",
+            strata_version("0.0.8")
+        );
+        std::fs::write(dir.join("engine.toml"), &text).unwrap();
+        std::fs::write(
+            dir.join("engine.sig"),
+            sign(MODULE_DOMAIN, text.as_bytes(), pkcs8.as_ref()).unwrap(),
+        )
+        .unwrap();
+        let (mut roots, host, _, _) = read(&f.registry).scan_inputs();
+        roots.allow_unsigned = false;
+        let g = Fx {
+            registry: Arc::new(RwLock::new(Registry::with_keys(roots, host, vec![key]))),
+            data: f.data.clone(),
+            _t: f._t,
+        };
+        (g, dir)
+    }
+
+    fn plan_body() -> Value {
+        json!({"context": ctx(&[0]), "engine_settings": {}})
+    }
+
+    #[tokio::test]
+    async fn plan_rechecks_the_signed_folder_and_uses_the_cache() {
+        let (f, _dir) = signed_fx();
+        assert_eq!(
+            read(&f.registry).valid().len(),
+            3,
+            "{:?}",
+            read(&f.registry).invalid()
+        );
+        let computed = || read(&f.registry).digest_cache().lock().unwrap().computed();
+        let after_scan = computed();
+        let path = "/modules/strata-like/plan?version=0.0.8";
+        let (st, body) = call(&f, Method::POST, path, Some(plan_body())).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        let (st, body) = call(&f, Method::POST, path, Some(plan_body())).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(
+            computed(),
+            after_scan,
+            "an unchanged folder is not re-hashed at plan time"
+        );
+    }
+
+    #[tokio::test]
+    async fn plan_refuses_a_folder_changed_after_the_scan() {
+        let (f, dir) = signed_fx();
+        let path = "/modules/strata-like/plan?version=0.0.8";
+        // One byte of the engine changes after the scan accepted the module.
+        std::fs::write(dir.join("bin/strata-server"), "#!/bin/sH\n").unwrap();
+        let (st, body) = call(&f, Method::POST, path, Some(plan_body())).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["code"], "payload_mismatch");
+        let reason = body["reason"].as_str().unwrap();
+        assert!(
+            reason.starts_with("folder digest sha256:")
+                && reason.contains("does not match the signed"),
+            "{reason}"
+        );
+        assert_eq!(body["detail"], format!("module refused: {reason}"));
+        // The untouched bundled module still plans.
+        let (st, body) = call(
+            &f,
+            Method::POST,
+            "/modules/strata-like/plan",
+            Some(plan_body()),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        // A folder that can no longer be digested is refused the same way.
+        std::fs::remove_dir_all(&dir).unwrap();
+        let (st, body) = call(&f, Method::POST, path, Some(plan_body())).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["code"], "payload_mismatch");
+        assert!(
+            body["reason"]
+                .as_str()
+                .unwrap()
+                .starts_with("folder digest: "),
+            "{body}"
+        );
     }
 
     #[tokio::test]

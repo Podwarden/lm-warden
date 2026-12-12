@@ -148,6 +148,11 @@
     # to the Next.js icon that the UI already ships.
     redir /favicon.ico  /ui/icon.svg      301
 
+    # The public compliance page (issue #376): the LM Warden OS console's QR
+    # code points at <web base>/compliance. 307, so no browser pins the target.
+    redir /compliance   /ui/compliance/   307
+    redir /compliance/* /ui{uri}          307
+
     # Everything no handler above claims goes to the api: the public
     # website's pages (/faq, /coding-agents/..., gated by
     # the home page mode) and its 404. New pages need no Caddy change.

@@ -1,0 +1,14 @@
+[
+ {
+  "body": "{\"model\": \"contract-v1\", \"messages\": [{\"role\": \"system\", \"content\": \"Be brief.\"}, {\"role\": \"user\", \"content\": \"case responses_json: capital of Norway\"}], \"max_tokens\": 64, \"temperature\": 0.3, \"chat_template_kwargs\": {\"enable_thinking\": false}, \"priority\": -5}",
+  "headers": [
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "method": "POST",
+  "path": "/v1/chat/completions",
+  "step": 1
+ }
+]

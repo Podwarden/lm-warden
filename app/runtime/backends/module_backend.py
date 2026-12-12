@@ -150,6 +150,7 @@ def _capabilities(entry: dict[str, Any]) -> BackendCapabilities:
         honours_cache_salt=bool(c.get("honours_cache_salt", False)),
         health_means_ready=bool(c.get("health_means_ready", True)),
         telemetry=c.get("telemetry", "engine_prometheus"),
+        tokenize_dialect=c.get("tokenize_dialect"),
     )
 
 
@@ -201,6 +202,10 @@ class ModuleBackend:
         self.version: str = entry["version"]
         self.source: str = entry.get("source", "")
         self.content_hash: str = entry.get("content_hash", "")
+        #: lmw's verdict on the manifest: ``{state: bundled|signed|unsigned, key_id, key_name}``;
+        #: ``None`` when lmw did not say (an older lmw).
+        trust = entry.get("trust")
+        self.trust: dict[str, Any] | None = dict(trust) if isinstance(trust, dict) else None
         self.settings: list[dict[str, Any]] = list(entry.get("settings") or [])
         #: ``folder`` (a program: the subprocess driver) or ``image`` (the Docker driver);
         #: ``None`` when lmw did not say, which no driver accepts.

@@ -263,6 +263,17 @@ pub fn classify_until(
     host: &Host,
     deadline: Option<Instant>,
 ) -> (Vec<(u32, String)>, Vec<String>) {
+    let (reapable, declined, _) = classify_checked(owned, apps, host, deadline);
+    (reapable, declined)
+}
+
+/// [`classify_until`], and whether every app was looked at (`false`: cut short).
+fn classify_checked(
+    owned: &Ownership,
+    apps: &[(u32, u64)],
+    host: &Host,
+    deadline: Option<Instant>,
+) -> (Vec<(u32, String)>, Vec<String>, bool) {
     let mut reapable = Vec::new();
     let mut declined = Vec::new();
     for (i, &(pid, used)) in apps.iter().enumerate() {
@@ -271,7 +282,7 @@ pub fn classify_until(
                 "watchdog: orphan reap cut short at its deadline; {} GPU process(es) not looked at",
                 apps.len() - i
             ));
-            break;
+            return (reapable, declined, false);
         }
         let cmd = host.cmdline(pid);
         // Beyond Python's guards: never init (or a pid that is no pid), never lmw, never
@@ -327,7 +338,7 @@ pub fn classify_until(
         }
         reapable.push((pid, cmd));
     }
-    (reapable, declined)
+    (reapable, declined, true)
 }
 
 /// What one [`reap`] did.
@@ -406,7 +417,9 @@ impl<R: Runner, N: NvmlSource> AppsSource for GpuProbe<R, N> {
     }
 }
 
-/// Classifies off the async workers (/proc reads and `getsid`).
+/// Classifies off the async workers (/proc reads and `getsid`): `true` only when every
+/// app was looked at and none is reapable. A classification cut short at `deadline`
+/// (the apps read answered after it) has not seen the holders it skipped: not released.
 async fn classify_blocking(
     owned: &Ownership,
     apps: Vec<(u32, u64)>,
@@ -415,9 +428,8 @@ async fn classify_blocking(
 ) -> bool {
     let (owned, host) = (owned.clone(), Arc::clone(host));
     tokio::task::spawn_blocking(move || {
-        classify_until(&owned, &apps, &host, Some(deadline))
-            .0
-            .is_empty()
+        let (reapable, _, complete) = classify_checked(&owned, &apps, &host, Some(deadline));
+        complete && reapable.is_empty()
     })
     .await
     .unwrap_or(false)

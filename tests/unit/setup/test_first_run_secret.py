@@ -61,7 +61,7 @@ def one_gpu(monkeypatch):
     async def fake_query():
         return [GpuInfo(0, "A4000", 16376, 0, 0)]
 
-    monkeypatch.setattr(gpu_mod, "query_gpus", fake_query)
+    monkeypatch.setattr(gpu_mod, "detect_gpus", fake_query)
 
 
 @pytest.fixture
@@ -174,6 +174,65 @@ def test_operator_code_from_env(tmp_data_dir, boot, monkeypatch, one_gpu):
         == 403
     )
     assert _walk(client, "0f3a9c2e7b1d4a6f8e0c2b4d6f8a0c2e") == [200, 200, 200, 200]
+
+
+# ---------------------------------------------------------------------------
+# LM_SETUP_CODE_WHERE: where the setup page says the code is (#370)
+# ---------------------------------------------------------------------------
+
+ENV_CODE = "0f3a9c2e7b1d4a6f8e0c2b4d6f8a0c2e"
+
+
+@pytest.mark.parametrize(
+    "env,source",
+    [
+        ({}, "file"),  # generated here: the log and <data dir>/setup-code
+        ({"LM_SETUP_CODE": ENV_CODE}, "env"),  # install.sh or the Hub
+        ({"LM_SETUP_CODE": ENV_CODE, "LM_SETUP_CODE_WHERE": "env"}, "env"),
+        # LM Warden OS writes both and shows the code on its console.
+        ({"LM_SETUP_CODE": ENV_CODE, "LM_SETUP_CODE_WHERE": "os-console"}, "os-console"),
+    ],
+)
+def test_the_state_endpoint_names_where_the_code_is(tmp_data_dir, boot, monkeypatch, env, source):
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    client = boot()
+    assert client.app.state.setup_lock.source == source
+    state = client.get("/api/setup/state").json()
+    assert state == {
+        "step": "welcome",
+        "done": False,
+        "code_required": True,
+        "code_source": source,
+    }
+
+
+def test_the_os_console_code_still_has_to_be_sent(tmp_data_dir, boot, monkeypatch, one_gpu):
+    monkeypatch.setenv("LM_SETUP_CODE", ENV_CODE)
+    monkeypatch.setenv("LM_SETUP_CODE_WHERE", "os-console")
+    client = boot()
+    assert client.post("/api/setup/welcome").status_code == 403
+    assert _walk(client, ENV_CODE) == [200, 200, 200, 200]
+
+
+def test_an_unknown_where_is_logged_and_treated_as_env(tmp_data_dir, boot, monkeypatch, caplog):
+    monkeypatch.setenv("LM_SETUP_CODE", ENV_CODE)
+    monkeypatch.setenv("LM_SETUP_CODE_WHERE", "billboard")
+    caplog.set_level(logging.WARNING)
+    client = boot()
+    assert client.get("/api/setup/state").json()["code_source"] == "env"
+    assert "LM_SETUP_CODE_WHERE" in caplog.text
+    assert "'billboard'" in caplog.text
+
+
+def test_where_without_a_code_is_logged_and_the_code_is_generated(
+    tmp_data_dir, boot, monkeypatch, caplog
+):
+    monkeypatch.setenv("LM_SETUP_CODE_WHERE", "os-console")
+    caplog.set_level(logging.WARNING)
+    client = boot()
+    assert client.get("/api/setup/state").json()["code_source"] == "file"
+    assert "LM_SETUP_CODE_WHERE" in caplog.text
 
 
 def test_a_short_env_code_refuses_to_boot(tmp_data_dir, monkeypatch):

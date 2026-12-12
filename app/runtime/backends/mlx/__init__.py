@@ -86,6 +86,8 @@ CAPABILITIES = BackendCapabilities(
     # pool whatever the machine has, so 1 is the honest answer -- advertising
     # more would present it as a multi-card engine it is not.
     max_gpus=1,
+    # mlx_lm.server serves no tokenize endpoint, so there is nothing to ask.
+    tokenize_dialect=None,
     # No parallelism modes at all: weights and KV share one pool, so there is
     # nothing to split tensor- or pipeline- or data-ways.
     supports_tensor_parallel=False,

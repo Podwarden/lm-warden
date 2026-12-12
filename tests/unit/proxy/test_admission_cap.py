@@ -201,7 +201,7 @@ def _seed_dp_model(db_path: Path) -> str:
 
 def _fake_tokenizer():
     cache = MagicMock()
-    cache.count = AsyncMock(side_effect=lambda repo, text, *, fallback_repo=None: 5)
+    cache.count = AsyncMock(side_effect=lambda model, text, *, live=False: 5)
     return cache
 
 

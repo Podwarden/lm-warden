@@ -1,0 +1,3 @@
+# vLLM's 500 error body; the model row has no last_error, so enrich_5xx_from_db adds nothing.
+{"status": 500, "headers": [["content-type", "application/json"]]}
+{"write": "{\"object\":\"error\",\"message\":\"EngineCore encountered an issue.\",\"type\":\"InternalServerError\",\"param\":null,\"code\":500}"}

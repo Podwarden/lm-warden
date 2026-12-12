@@ -311,6 +311,45 @@ def test_capture_note_says_so_when_the_key_keeps_captures_on_disk(client, key):
     assert "not on disk" not in CAPTURE_NOTE_KEPT and "admins can see them" in CAPTURE_NOTE_KEPT
 
 
+def test_capture_note_under_memory_only(client, key):
+    """Memory-only Lens policy: the holder's note says the text is in memory for the window
+    only, never on disk, and that admins do not see it, whatever keep_captures said; the
+    holder's key page carries the same line. Under stored there is no ``capture_note``."""
+    from app.lens import text_policy
+    from app.tokens.routes_me_stats import CAPTURE_NOTE_KEPT
+
+    k = key["k"]
+    assert "capture_note" not in client.get("/api/me/key", headers=k).json()
+
+    hub = client.app.state.prompt_lens_hub
+    client.app.state.settings = dataclasses.replace(
+        client.app.state.settings, prompt_lens_enabled=True
+    )
+    for t, kind in ((time.time(), "request_start"), (time.time(), "request_end")):
+        ev = {"type": kind, "req_id": "gm-m1", "ts": t, "token_id": "tok1"}
+        if kind == "request_start":
+            ev.update(request_id="m1", model="qwen", served_name="qwen", stream=True, prompt="p")
+        else:
+            ev.update(finish_reason="stop", prompt_tokens=1, completion_tokens=1)
+        hub.publish(ev)
+    with sqlite3.connect(client.app.state.settings.db_path) as db:
+        db.execute("UPDATE api_tokens SET keep_captures = 7 WHERE id = 'tok1'")
+        db.commit()
+    assert client.get("/api/me/requests/m1/capture", headers=k).json()["note"] == (
+        CAPTURE_NOTE_KEPT
+    )
+
+    client.app.state.lens_policy = text_policy.parse("holder-memory:900")
+    note = client.get("/api/me/requests/m1/capture", headers=k).json()["note"]
+    assert note == text_policy.HOLDER_NOTE.format(window="15 minutes")
+    assert "in server memory for 15 minutes only" in note
+    assert "Nothing is written to disk" in note and "admins do not see the text" in note
+    assert "admins can see" not in note and "kept on disk" not in note
+    me = client.get("/api/me/key", headers=k).json()
+    assert me["capture_note"] == note
+    assert me["keep_captures"] is False and me["capture_until"] is None
+
+
 def test_capture_survives_ring_eviction_of_its_start(client, key):
     """Review finding 18: on a busy box the ring evicts by size, oldest first, so
     a long request's big request_start left memory while it still ran and the

@@ -8,13 +8,15 @@ subprocess MUST have CUDA_VISIBLE_DEVICES restricted to exactly that model's
 gpu_indices, in the order specified, so vLLM's logical device 0 == gpu_indices[0].
 
 extra_env keys are filtered through an allowlist and cannot override CUDA_VISIBLE_DEVICES,
-HF_HUB_CACHE, the HF token, or PATH.
+HF_HUB_CACHE, the HF token, or PATH; keys that name a plugin, a path, a directory or a
+configuration file are refused whatever the allowlist says.
 """
 
 from __future__ import annotations
 
 import logging
 import os
+import re
 
 from app.runtime.kv_store import kv_enabled
 
@@ -34,8 +36,8 @@ log = logging.getLogger(__name__)
 # inside shm_broadcast.enqueue 78s-3min into serving.
 #
 # The docker driver sidesteps this by giving the engine container its own
-# large /dev/shm (lmw_driver.ENGINE_SHM_SIZE, default 16g, plus
-# ipc_mode=host). The local-subprocess driver has no equivalent lever: the
+# large /dev/shm (lmw_driver.ENGINE_SHM_SIZE, default 16g, in a private
+# IPC namespace). The local-subprocess driver has no equivalent lever: the
 # engine is a child of the warden process and inherits the warden POD's
 # /dev/shm, which on Kubernetes is the 64 MiB default unless the pod spec
 # asks for an emptyDir with `medium: Memory`.
@@ -194,6 +196,91 @@ ALLOWED_ENV_EXACT: frozenset[str] = frozenset(
 )
 
 
+# extra_env keys refused even when an allowlist (a prefix above, or a backend's
+# own) admits them. A per-model setting may tune the engine; it may not name a
+# plugin, a file, a directory or a configuration file for the engine to load,
+# nor turn on the engine's development switches or plugin loading, nor relax
+# how the engine deserialises its messages. Matched case-insensitively,
+# checked after HARD_LOCKED_ENV_KEYS and before any allowlist, on every write
+# path (app/models/schemas.py) and again before a load claims anything.
+DENIED_ENV_SUFFIXES: tuple[str, ...] = ("_PLUGIN", "_PATH", "_DIR", "_FILE", "_HOME", "_ROOT")
+DENIED_ENV_SUBSTRINGS: tuple[str, ...] = ("CONFIG",)
+# Names the CONFIG rule lets through. Deliberately empty: no shipped preset or
+# template needs one, and a switch such as VLLM_CONFIGURE_LOGGING (0 or 1) is
+# refused along with the configuration path it pairs with. Add a name here
+# only with a test showing it cannot point the engine at anything.
+DENIED_ENV_SUBSTRING_EXCEPTIONS: frozenset[str] = frozenset()
+DENIED_ENV_EXACT: frozenset[str] = frozenset(
+    {
+        "VLLM_SERVER_DEV_MODE",
+        "VLLM_ALLOW_RUNTIME_LORA_UPDATING",
+        # Loads the plugin entry points it names into the engine.
+        "VLLM_PLUGINS",
+        "VLLM_ALLOW_INSECURE_SERIALIZATION",
+    }
+)
+
+
+#: An environment variable name: ASCII letters, digits and underscores, not starting with
+#: a digit. Anything else (an ``=``, a newline, a NUL, a non-ASCII letter, the empty
+#: string) is refused, because the engine's environment is built as ``KEY=value`` text.
+ENV_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def env_entry_problem(key: object, value: object) -> str | None:
+    """Why ``key``/``value`` cannot be an environment entry at all, naming the key with
+    its escapes shown; ``None`` when the name is valid and the value has no NUL."""
+    if not isinstance(key, str) or ENV_NAME_RE.fullmatch(key) is None:
+        return (
+            f"extra_env key {key!r} is not a valid environment variable name "
+            f"(letters, digits and underscores, not starting with a digit)"
+        )
+    if isinstance(value, str) and "\x00" in value:
+        return f"extra_env value of {key!r} contains a NUL character"
+    return None
+
+
+def is_denied_env_key(key: str) -> bool:
+    """Whether ``key`` is refused in extra_env whatever the allowlist says."""
+    k = key.upper()
+    return (
+        k in DENIED_ENV_EXACT
+        or k.endswith(DENIED_ENV_SUFFIXES)
+        or (
+            k not in DENIED_ENV_SUBSTRING_EXCEPTIONS
+            and any(part in k for part in DENIED_ENV_SUBSTRINGS)
+        )
+    )
+
+
+def denied_env_message(key: str) -> str:
+    """The refusal for a denied ``key``, naming it."""
+    return (
+        f"extra_env key '{key}' is not allowed: extra_env cannot name a plugin, a "
+        f"path, a directory or a configuration file, or change how the engine loads "
+        f"plugins or deserialises data, or turn on an engine development switch; "
+        f"remove it from the model's extra_env"
+    )
+
+
+def extra_env_refusal(extra_env: dict[str, str]) -> str | None:
+    """Why a model with this extra_env cannot be loaded, naming the first refused key
+    (hard-locked or denied); ``None`` when every key may be set. The allowlist is
+    not checked here: a key it does not admit is dropped at launch, not refused."""
+    for key, value in extra_env.items():
+        problem = env_entry_problem(key, value)
+        if problem is not None:
+            return f"{problem}; remove it from the model's extra_env"
+        if key in HARD_LOCKED_ENV_KEYS:
+            return (
+                f"extra_env key '{key}' is hard-locked and cannot be overridden; "
+                f"remove it from the model's extra_env"
+            )
+        if is_denied_env_key(key):
+            return denied_env_message(key)
+    return None
+
+
 # Directory under the HF cache root that holds the engines' compile caches
 # (see build_subprocess_env). A dot-dir so the cache scanner, which only
 # reads ``models--*`` entries, never lists it as a model.
@@ -225,7 +312,10 @@ def filter_extra_env(
 ) -> dict[str, str]:
     """Validate and filter extra_env before merging into the subprocess env.
 
-    Raises ValueError if any hard-locked key is present in extra_env.
+    Raises ValueError if any key is not a valid environment variable name or a value
+    holds a NUL (``env_entry_problem``), or if any hard-locked or denied key
+    (``is_denied_env_key``) is present in extra_env: the deny rule wins over the
+    allowlist.
     Silently drops keys that don't match the allowlist.
 
     ``prefixes`` / ``exact`` come from the backend's BackendCapabilities. They
@@ -234,9 +324,14 @@ def filter_extra_env(
     inert VLLM_* keys -- and the hard-locked set below is checked FIRST and is
     global, so no per-backend allowlist can unlock one.
     """
-    for key in extra_env:
+    for key, value in extra_env.items():
+        problem = env_entry_problem(key, value)
+        if problem is not None:
+            raise ValueError(problem)
         if key in HARD_LOCKED_ENV_KEYS:
             raise ValueError(f"extra_env key '{key}' is hard-locked and cannot be overridden")
+        if is_denied_env_key(key):
+            raise ValueError(denied_env_message(key))
 
     filtered = {
         key: value
@@ -279,7 +374,7 @@ def warn_if_shm_undersized(
 
     Only the local-subprocess driver is checked: it hands the engine whatever
     /dev/shm the warden process itself has. The docker driver gives each engine
-    container its own (``lmw_driver.ENGINE_SHM_SIZE`` / ``ipc_mode=host``),
+    container its own (``lmw_driver.ENGINE_SHM_SIZE`` in a private IPC namespace),
     so the warden's own figure says nothing about it.
 
     This exists so an operator reads about the problem in the startup log
@@ -422,8 +517,8 @@ def build_subprocess_env(
     # scratch. hf_cache_dir is the one directory every install keeps (compose
     # volume, k8s PVC, the docker driver's engine mount), so they live under
     # it. The entries are keyed by vLLM version and model config, so an
-    # upgrade never reuses a stale one. Set before the extra_env merge: an
-    # operator can still point a model elsewhere.
+    # upgrade never reuses a stale one. extra_env cannot move them: a key
+    # naming a directory is refused (is_denied_env_key).
     if hf_cache_dir:
         cache_base = f"{hf_cache_dir.rstrip('/')}/{ENGINE_CACHE_DIRNAME}"
         env["VLLM_CACHE_ROOT"] = f"{cache_base}/vllm"

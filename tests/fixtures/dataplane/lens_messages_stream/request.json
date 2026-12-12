@@ -1,0 +1,30 @@
+{
+ "key": {},
+ "lens": true,
+ "server": "main",
+ "steps": [
+  {
+   "body": {
+    "max_tokens": 64,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "case lens_messages_stream: greet me",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "model": "contract-v1",
+    "stream": true,
+    "system": "case lens_messages_stream: Answer in two words."
+   },
+   "headers": {},
+   "method": "POST",
+   "path": "/v1/messages",
+   "stream_read": "all"
+  }
+ ]
+}

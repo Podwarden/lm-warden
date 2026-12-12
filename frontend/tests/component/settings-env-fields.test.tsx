@@ -74,6 +74,7 @@ function mount(
   patch: (body: unknown) => Response = () => new Response(JSON.stringify({ ok: true, requires_restart_kinds: [] })),
   settings: unknown[] = SETTINGS,
   runtimePatch: (body: unknown) => Response = () => new Response(JSON.stringify({ ok: true, requires_restart: [], requires_restart_kinds: [] })),
+  lensStatus: Record<string, unknown> | null = null,
 ) {
   const calls: { method: string; url: string; body?: Record<string, unknown> }[] = [];
   vi.stubGlobal(
@@ -85,6 +86,9 @@ function mount(
       calls.push({ method, url, body });
       if (url.startsWith('/api/settings/env')) {
         return method === 'PATCH' ? patch(body) : new Response(JSON.stringify({ settings }));
+      }
+      if (lensStatus && url.startsWith('/api/admin/prompt-lens/status')) {
+        return new Response(JSON.stringify(lensStatus));
       }
       if (url.startsWith('/api/settings/runtime')) {
         if (method === 'PATCH') return runtimePatch(body);
@@ -498,5 +502,28 @@ describe('Prompt cache: Advanced tuning', () => {
     saveBottom();
     await waitFor(() => expect(envPatches(calls)).toHaveLength(1));
     expect(envPatches(calls)[0].body).toEqual({ LMW_KV_LOOKUP_TIMEOUT_S: null });
+  });
+});
+
+describe('Privacy & data: the Prompt Lens hint', () => {
+  const STATUS = { enabled: true, source: 'default', setting: null, env_var: null, env_value: null, last_change: null };
+
+  it('says nothing goes to disk unless a key keeps captures', async () => {
+    mount(<PrivacyTab />, undefined, undefined, undefined, STATUS);
+    expect(await screen.findByText('Watch requests live. Nothing goes to disk unless a key keeps captures.')).toBeTruthy();
+  });
+
+  it('under memory-only shows the server note instead', async () => {
+    const note = 'This edition keeps Prompt Lens in memory only.';
+    mount(<PrivacyTab />, undefined, undefined, undefined, { ...STATUS, memory_note: note });
+    expect(await screen.findByText(`Watch requests live. ${note}`)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/unless a key keeps captures/);
+    expect(screen.getByText('The content log is off in this edition: no prompts or answers are written to disk.')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Writes full prompts and answers to disk/);
+  });
+
+  it('describes the content log as today without the note', async () => {
+    mount(<PrivacyTab />, undefined, undefined, undefined, STATUS);
+    expect(await screen.findByText('Writes full prompts and answers to disk. Set on the host, on purpose.')).toBeTruthy();
   });
 });

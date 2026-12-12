@@ -141,11 +141,24 @@ def _check(
     exact: frozenset[str],
     allowlist: str,
 ) -> None:
-    from app.runtime.backends.vllm.env import HARD_LOCKED_ENV_KEYS
+    from app.runtime.backends.vllm.env import (
+        HARD_LOCKED_ENV_KEYS,
+        denied_env_message,
+        env_entry_problem,
+        is_denied_env_key,
+    )
 
-    for key in extra_env:
+    for key, value in extra_env.items():
+        # First: a name that is not a plain environment variable name could carry its
+        # own "=" or line break into the engine's environment.
+        problem = env_entry_problem(key, value)
+        if problem is not None:
+            raise ValueError(problem)
         if key in HARD_LOCKED_ENV_KEYS:
             raise ValueError(f"extra_env key '{key}' is hard-locked and cannot be set via API")
+        # Before the allowlist: a denied key is refused even under an allowed prefix.
+        if is_denied_env_key(key):
+            raise ValueError(denied_env_message(key))
         if not (any(key.startswith(p) for p in prefixes) or key in exact):
             raise ValueError(
                 f"extra_env key '{key}' is not in the allowlist for {allowlist} "
@@ -548,6 +561,39 @@ class ModelSpec(BaseModel):
         return self
 
     @model_validator(mode="after")
+    def _no_prompt_logging_in_extra_args(self, info: ValidationInfo) -> "ModelSpec":
+        """Under memory-only, no setting may turn the engine's request logging on.
+
+        The engine log is on disk, and memory-only keeps prompt text off disk
+        (``app/runtime/backends/prompt_logging.py``). The same context rules as
+        :meth:`_no_model_id_flag_in_extra_args`: ``extra_args`` is checked when it is
+        written or the backend is, ``extra_env`` when it is written or the backend is,
+        so a row stored before the upgrade stays editable for every other field (its
+        load is refused until the entry goes). Nothing is checked under ``stored``.
+        """
+        from app.runtime.backends.prompt_logging import memory_only, prompt_logging_refusal
+
+        if not memory_only():
+            return self
+        ctx = info.context or {}
+        backend_written = ctx.get("backend_written", False)
+        args_checked = ctx.get("extra_args_written", True) or backend_written
+        env_checked = ctx.get("extra_env_written", True) or backend_written
+        if not (args_checked or env_checked):
+            return self
+        b = self.backend or registry.DEFAULT_BACKEND
+        if not registry.is_builtin(b):
+            return self  # a module takes no extra_args or extra_env (checked above)
+        why = prompt_logging_refusal(
+            b,
+            self.extra_args if args_checked else [],
+            self.extra_env if env_checked else {},
+        )
+        if why is not None:
+            raise ValueError(why)
+        return self
+
+    @model_validator(mode="after")
     def _engine_vllm_version_valid(self) -> "ModelSpec":
         """A bare ``engine_vllm_version`` names a bundled install (see
         ``engines.bundled_pin``): it must be a safe version id, never a path,
@@ -736,6 +782,15 @@ class LayoutNotice(BaseModel):
     message: str
 
 
+class TokenCountingOut(BaseModel):
+    """How a model's tokens are counted (#369). Admin-only; never on a key-holder view."""
+
+    mode: Literal["tokenizer", "engine", "estimate"]
+    reason: str
+    # ``<kind>:<ref>``: ``repo:<id>@<rev>``, ``path:<dir>`` or ``engine:<dialect>``; null for estimate.
+    source: str | None = None
+
+
 class ModelOut(BaseModel):
     """One model as GET /api/models and GET /api/models/{id} return it.
 
@@ -798,6 +853,8 @@ class ModelOut(BaseModel):
     engine_vllm_version: str | None
     # The values for the engine module's own settings; null for a built-in engine.
     engine_settings: dict[str, Any] | None
+    # #369: null until the model's first count since it was loaded.
+    token_counting: TokenCountingOut | None = None
     # The engine module version this model is pinned to; null = the module's newest release
     # (and always null for a built-in engine).
     engine_module_version: str | None

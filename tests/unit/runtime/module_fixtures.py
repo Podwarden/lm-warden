@@ -44,6 +44,7 @@ def entry(
     prerelease: bool = False,
     source: str = "data",
     form: str | None = "folder",
+    trust: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return {
         "id": mid,
@@ -58,6 +59,12 @@ def entry(
         "settings": [{"name": "slots", "kind": "int", "default": 4}],
         "behaviours": [],
         "metrics": None,
+        "trust": trust
+        or {
+            "state": "bundled" if source == "bundled" else "unsigned",
+            "key_id": None,
+            "key_name": None,
+        },
     }
 
 
@@ -70,12 +77,14 @@ class FakeModules:
         self.requests: list[tuple[str, str, Any]] = []
         self.down = False
         self.allow_unsigned = False
+        self.revocation: dict[str, Any] = {"serial": 0, "source": "bundled"}
 
     def listing(self) -> dict[str, Any]:
         return {
             "generation": 1,
             "instance": "x",
             "allow_unsigned": self.allow_unsigned,
+            "revocation": self.revocation,
             "valid": self.valid,
             "invalid": self.invalid,
         }

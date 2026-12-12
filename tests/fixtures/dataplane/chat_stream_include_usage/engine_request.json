@@ -1,0 +1,14 @@
+[
+ {
+  "body": "{\"messages\": [{\"content\": \"case chat_stream_include_usage: count to two\", \"role\": \"user\"}], \"model\": \"contract-v1\", \"stream\": true, \"stream_options\": {\"include_usage\": true}, \"priority\": -5}",
+  "headers": [
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "method": "POST",
+  "path": "/v1/chat/completions",
+  "step": 1
+ }
+]

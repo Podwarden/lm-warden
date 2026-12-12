@@ -3,7 +3,9 @@
 // Prompt Lens "keep captures" (ruling G-R4): an admin-only switch per key.
 // On, the key's last 50 finished requests -- prompts included -- are written to
 // this server's database, so they outlive memory and a restart. Off deletes
-// them (app/proxy/prompt_lens_kept.py).
+// them (app/proxy/prompt_lens_kept.py). When the server keeps Prompt Lens in
+// memory only (`memoryNote`), nothing is kept: the switch is disabled and the
+// server's note replaces the on-disk text.
 
 import Link from "next/link";
 import { useId } from "react";
@@ -20,6 +22,9 @@ export interface KeepCapturesCardProps {
   /** The Prompt Lens page with this key (and its earlier keys) preset, when
    *  there is something to see there (Prompt Lens on, or captures kept). */
   lensHref?: string | null;
+  /** The server's note when it keeps Prompt Lens in memory only (GET
+   *  /api/admin/prompt-lens/status `memory_note`); then nothing can be kept. */
+  memoryNote?: string | null;
 }
 
 export function KeepCapturesCard({
@@ -29,6 +34,7 @@ export function KeepCapturesCard({
   error,
   platformOn = true,
   lensHref = null,
+  memoryNote = null,
 }: KeepCapturesCardProps) {
   const labelId = useId();
   return (
@@ -52,21 +58,27 @@ export function KeepCapturesCard({
           role="switch"
           aria-checked={on}
           aria-label="Keep captures"
-          disabled={!onToggle || busy}
+          disabled={!onToggle || busy || !!memoryNote}
           onClick={() => void onToggle?.(!on)}
           className={btn(on ? "primary" : "default")}
         >
           {on ? "Turn off" : "Turn on"}
         </button>
       </div>
-      <div data-testid="keep-captures-note" className="mt-1.5 text-[12px] leading-[1.45] text-chat-dim">
-        When on, Prompt Lens keeps this key&apos;s last 50 finished requests on disk: their
-        prompts, replies and tool calls are stored in this server&apos;s database, so they
-        survive a restart. The key&apos;s holder sees them in their own Prompt Lens. Turning
-        this off deletes what was kept, for this key and the keys it was rotated from;
-        deleting the key deletes it too.
-      </div>
-      {!platformOn && (
+      {memoryNote ? (
+        <div data-testid="keep-captures-memory" className="mt-1.5 text-[12px] leading-[1.45] text-chat-dim">
+          {memoryNote}
+        </div>
+      ) : (
+        <div data-testid="keep-captures-note" className="mt-1.5 text-[12px] leading-[1.45] text-chat-dim">
+          When on, Prompt Lens keeps this key&apos;s last 50 finished requests on disk: their
+          prompts, replies and tool calls are stored in this server&apos;s database, so they
+          survive a restart. The key&apos;s holder sees them in their own Prompt Lens. Turning
+          this off deletes what was kept, for this key and the keys it was rotated from;
+          deleting the key deletes it too.
+        </div>
+      )}
+      {!platformOn && !memoryNote && (
         <div data-testid="keep-captures-off" className="mt-1.5 text-[12px] leading-[1.45] text-chat-accent">
           Prompt Lens is off on this server (Settings, Privacy & data), so nothing is captured or
           kept now. Captures already kept stay on disk: you can still open them in Prompt Lens

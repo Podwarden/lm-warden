@@ -65,6 +65,10 @@ const UNAUTH_EXACT_PATHS: ReadonlySet<string> = new Set([
   '/setup/',
   '/sessions/login',
   '/sessions/login/',
+  // The public compliance statement (issue #376): chromeless, and none of the nav's
+  // admin-only requests may fire for a visitor with no account.
+  '/compliance',
+  '/compliance/',
 ]);
 
 /** POST an extension's console-link endpoint and open the one-time URL it

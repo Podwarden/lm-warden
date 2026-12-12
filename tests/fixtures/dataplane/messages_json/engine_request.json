@@ -1,0 +1,14 @@
+[
+ {
+  "body": "{\"model\": \"contract-v1\", \"messages\": [{\"role\": \"system\", \"content\": \"case messages_json: You are terse.\"}, {\"role\": \"user\", \"content\": \"case messages_json: say hi\"}], \"max_tokens\": 64, \"stop\": [\"END\"], \"temperature\": 0.2, \"top_k\": 5, \"chat_template_kwargs\": {\"enable_thinking\": false}, \"priority\": -5}",
+  "headers": [
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "method": "POST",
+  "path": "/v1/chat/completions",
+  "step": 1
+ }
+]

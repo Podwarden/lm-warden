@@ -1,0 +1,14 @@
+[
+ {
+  "body": "{\"messages\": [{\"content\": \"case lens_chat_stream: name a colour\", \"role\": \"user\"}], \"model\": \"contract-v1\", \"stream\": true, \"stream_options\": {\"include_usage\": true}, \"priority\": -5}",
+  "headers": [
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "method": "POST",
+  "path": "/v1/chat/completions",
+  "step": 1
+ }
+]

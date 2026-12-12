@@ -52,7 +52,7 @@ def _ready(client, tmp_data_dir, **kw) -> None:
     _seed(tmp_data_dir / "vllm-warden.db", **kw)
     client.app.state.supervisor._ports["qwen"] = 19099
     cache = MagicMock()
-    cache.count = AsyncMock(side_effect=lambda repo, text, *, fallback_repo=None: len(text))
+    cache.count = AsyncMock(side_effect=lambda model, text, *, live=False: len(text))
     client.app.state.tokenizers = cache
 
 

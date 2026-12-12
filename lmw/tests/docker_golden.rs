@@ -5,6 +5,9 @@
 //! (method, path, query pairs in order, the `Content-Type` and `X-Registry-Auth` headers,
 //! the JSON body) must equal the trace's, and the results (`pid`, `host`, `returncode`,
 //! `stats`, `log`, and of `error` its status and the daemon's message) the trace's results.
+//! The traces are edited by hand since the generator was removed: the engine port is
+//! published on loopback, the container drops its capabilities (`CapDrop`, `SecurityOpt`),
+//! and the IPC mode defaults to `private`.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -72,7 +75,7 @@ fn spawn_request(case: &Value, log_dir: &Path) -> DockerSpawn {
         "backend": spec["backend"],
         "log_dir": log_dir,
         "shm_size": knob("VLLM_ENGINE_SHM_SIZE", "16g"),
-        "ipc_mode": knob("VLLM_ENGINE_IPC_MODE", "host"),
+        "ipc_mode": knob("VLLM_ENGINE_IPC_MODE", "private"),
         "network": knob("VW_ENGINE_NETWORK", "vllm-warden_default"),
     }))
     .unwrap()

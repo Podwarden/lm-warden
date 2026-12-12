@@ -41,16 +41,20 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import json
 import os
 import re
 import signal
+import socket
 import subprocess
 import sys
 import time
+from collections import deque
 from dataclasses import asdict, dataclass, field, fields
 
 from aiohttp import web
+from multidict import CIMultiDict
 
 # ---------------------------------------------------------------------------
 # knobs
@@ -184,6 +188,19 @@ class Knobs:
     #: Standalone only: the exit code passed to ``os._exit``.
     exit_code: int = 1
 
+    #: Answer ``POST /tokenize`` like an engine that has the route. Off by default
+    #: (404, as an engine without it), so existing users of the fake keep their
+    #: behaviour. The count is the number of whitespace-separated words, NOT
+    #: ``_count()``, so a test can tell an engine count from an estimate.
+    tokenize: bool = False
+
+    #: Seconds ``POST /tokenize`` waits before answering: a slow or hung tokenize route.
+    tokenize_delay_s: float = 0.0
+
+    #: Every ``/tokenize`` body received, newest last -- including the ones answered 404
+    #: with ``tokenize`` off, so a test can count the requests an engine was sent.
+    tokenize_seen: list[dict] = field(default_factory=list, repr=False)
+
     #: Every request served, newest last. Lets a test assert what was SENT —
     #: the model name above all.
     seen: list[dict] = field(default_factory=list, repr=False)
@@ -214,16 +231,18 @@ class Knobs:
             non_stream_usage_null=_env_bool("VW_FAKE_NON_STREAM_USAGE_NULL", False),
             models_shape=os.environ.get("VW_FAKE_MODELS_SHAPE", "openai"),
             exit_code=_env_int("VW_FAKE_EXIT_CODE", 1) or 1,
+            tokenize=_env_bool("VW_FAKE_TOKENIZE", False),
         )
 
     def apply(self, patch: dict) -> None:
-        names = {f.name for f in fields(self)} - {"seen"}
+        names = {f.name for f in fields(self)} - _RECORDS
         for k, v in patch.items():
             if k in names:
                 setattr(self, k, v)
 
 
-_SETTABLE = {f.name for f in fields(Knobs)} - {"seen"}
+_RECORDS = {"seen", "tokenize_seen"}
+_SETTABLE = {f.name for f in fields(Knobs)} - _RECORDS
 _INT_FIELDS = {
     "refuse_above_tokens",
     "refuse_status",
@@ -234,13 +253,14 @@ _INT_FIELDS = {
     "crash_above_tokens",
     "degrade_above_tokens",
 }
-_FLOAT_FIELDS = {"hang_s", "first_token_delay_s", "chunk_delay_s"}
+_FLOAT_FIELDS = {"hang_s", "first_token_delay_s", "chunk_delay_s", "tokenize_delay_s"}
 _BOOL_FIELDS = {
     "always_usage",
     "prefix_cache",
     "unknown_model_trap",
     "non_stream_usage",
     "non_stream_usage_null",
+    "tokenize",
 }
 
 
@@ -270,7 +290,7 @@ def _effective(req) -> Knobs:
     over = _query_overrides(req)
     if not over:
         return base
-    merged = Knobs(**{k: v for k, v in asdict(base).items() if k != "seen"})
+    merged = Knobs(**{k: v for k, v in asdict(base).items() if k not in _RECORDS})
     merged.apply(over)
     return merged
 
@@ -409,6 +429,22 @@ async def health(req):
     if knobs.health_status == 200:
         return web.Response(status=200, text="ok")
     return web.Response(status=knobs.health_status, text=knobs.health_body)
+
+
+async def tokenize(req):
+    """vLLM's ``/tokenize`` (``{"model", "prompt", "add_special_tokens"}``)."""
+    knobs = req.app["knobs"]
+    try:
+        body = await req.json()
+    except ValueError:
+        body = {}
+    knobs.tokenize_seen.append(body)
+    if knobs.tokenize_delay_s:
+        await asyncio.sleep(knobs.tokenize_delay_s)
+    if not knobs.tokenize:
+        return web.Response(status=404, text="Not Found")
+    n = len(str(body.get("prompt", "")).split())
+    return web.json_response({"count": n, "max_model_len": 4096, "tokens": list(range(n))})
 
 
 async def models(req):
@@ -552,7 +588,204 @@ def _chunks(text: str, size: int = 8) -> list[str]:
     return [text[i : i + size] for i in range(0, len(text), size)] or [""]
 
 
+# ---------------------------------------------------------------------------
+# scripted playback (opt-in)
+# ---------------------------------------------------------------------------
+#
+# ``POST /_fake/script`` with an ``engine.jsonl`` body queues responses that
+# are replayed byte for byte on /v1/chat/completions and /v1/completions. While
+# the queue is empty none of this runs and the knobs above decide, so every
+# existing user of the fake is unaffected. Grammar: a head line
+# ``{"status": int, "headers": [[k, v], ...]}`` starts a response, and the lines
+# after it are actions until the next head line: ``write`` (UTF-8 text),
+# ``write_hex``, ``gate`` (wait for ``POST /_fake/release``), ``sleep_s``,
+# ``abort`` (drop the connection, last line) and ``hang`` (never finish, last
+# line; it ends, and the request's record is marked ``disconnected``, when the
+# client closes the connection). ``{"reset": true}`` in place of a head line drops the connection before
+# any response, and ``{"stall": true}`` in place of a head line holds the
+# connection open without ever sending a head (aiohttp sends the head at
+# ``prepare``, so ``hang`` after a head line cannot stall before it). Lines
+# starting with ``#`` and blank lines are ignored.
+
+_TERMINAL = ("abort", "hang")
+_ACTIONS = ("write", "write_hex", "gate", "sleep_s", "abort", "hang")
+
+
+@dataclass
+class ScriptedResponse:
+    reset: bool = False
+    #: Never answers: no head, no body, the connection held open.
+    stall: bool = False
+    status: int = 200
+    headers: list[tuple[str, str]] = field(default_factory=list)
+    #: ``(kind, value)`` with value already decoded (bytes for writes).
+    actions: list[tuple[str, object]] = field(default_factory=list)
+
+
+def parse_script(text: str) -> list[ScriptedResponse]:
+    """Parses ``engine.jsonl`` once, when it is posted, never in the frame loop.
+
+    Raises ``ValueError`` naming the line for anything malformed.
+    """
+    out: list[ScriptedResponse] = []
+    for n, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"line {n}: not JSON: {e}") from e
+        if not isinstance(obj, dict):
+            raise ValueError(f"line {n}: expected an object")
+        if obj.get("reset") is True:
+            out.append(ScriptedResponse(reset=True))
+            continue
+        if obj.get("stall") is True:
+            out.append(ScriptedResponse(stall=True))
+            continue
+        if "status" in obj:
+            headers = obj.get("headers", [])
+            if not isinstance(obj["status"], int) or not isinstance(headers, list):
+                raise ValueError(f"line {n}: bad head line")
+            try:
+                pairs = [(str(k), str(v)) for k, v in headers]
+            except (TypeError, ValueError) as e:
+                raise ValueError(f"line {n}: headers must be [[k, v], ...]") from e
+            out.append(ScriptedResponse(status=obj["status"], headers=pairs))
+            continue
+        kind = next((k for k in _ACTIONS if k in obj), None)
+        if kind is None:
+            raise ValueError(f"line {n}: unknown line {line[:60]!r}")
+        if not out or out[-1].reset or out[-1].stall:
+            raise ValueError(f"line {n}: action before a head line")
+        if out[-1].actions and out[-1].actions[-1][0] in _TERMINAL:
+            raise ValueError(f"line {n}: action after {out[-1].actions[-1][0]}")
+        value = obj[kind]
+        try:
+            if kind == "write":
+                value = str(value).encode("utf-8")
+            elif kind == "write_hex":
+                value = bytes.fromhex(value)
+            elif kind == "sleep_s":
+                value = float(value)
+        except (TypeError, ValueError) as e:
+            raise ValueError(f"line {n}: bad {kind} value") from e
+        out[-1].actions.append((kind, value))
+    return out
+
+
+def _abort(req) -> None:
+    if req.transport is not None:
+        req.transport.abort()
+
+
+async def _pass_gate(gates: dict) -> None:
+    async with gates["cond"]:
+        await gates["cond"].wait_for(lambda: gates["open"] > 0)
+        gates["open"] -= 1
+
+
+#: How often a held handler looks at its connection (internal to the fake, not a test bound).
+_CLOSED_POLL_S = 0.05
+
+
+async def _hold_until_closed(req, entry: dict) -> None:
+    """Holds the handler until the client (the proxy) closes the connection, then marks the
+    request's record ``disconnected``. aiohttp 3.10 does not cancel a handler on disconnect,
+    so without this a ``hang``/``stall`` would stay pending until the fake exits, and nobody
+    could tell whether the proxy ever closed its upstream connection."""
+    # A poll, not an Event: aiohttp offers a handler no callback for its connection closing.
+    while req.transport is not None and not req.transport.is_closing():  # noqa: ASYNC110
+        await asyncio.sleep(_CLOSED_POLL_S)
+    entry["disconnected"] = True
+
+
+async def _play(req, resp: ScriptedResponse, entry: dict) -> web.StreamResponse:
+    """Plays one scripted response; every write is flushed as its own TCP send."""
+    if resp.reset:
+        _abort(req)
+        return web.Response()
+    if resp.stall:
+        await _hold_until_closed(req, entry)
+        return web.Response()
+    out = web.StreamResponse(status=resp.status, headers=CIMultiDict(resp.headers))
+    await out.prepare(req)
+    for kind, value in resp.actions:
+        if kind in ("write", "write_hex"):
+            await out.write(value)
+            await out.drain()
+        elif kind == "sleep_s":
+            await asyncio.sleep(value)
+        elif kind == "gate":
+            await _pass_gate(req.app["gates"])
+        elif kind == "abort":
+            _abort(req)
+            return out
+        elif kind == "hang":
+            await _hold_until_closed(req, entry)
+            return out
+    await out.write_eof()
+    return out
+
+
+async def post_script(req):
+    try:
+        parsed = parse_script((await req.read()).decode("utf-8"))
+    except (ValueError, UnicodeDecodeError) as e:
+        return web.json_response({"error": str(e)}, status=400)
+    req.app["script"] = deque(parsed)
+    # A new script starts with every gate shut: releases left over from an earlier script
+    # (a failed test's cleanup, say) must not open this one's gates.
+    req.app["gates"]["open"] = 0
+    return web.json_response({"queued": len(parsed)})
+
+
+async def get_requests(req):
+    return web.json_response(list(req.app["requests"]))
+
+
+async def clear_requests(req):
+    req.app["requests"].clear()
+    return web.json_response({"ok": True})
+
+
+async def get_identity(req):
+    """The token the engine was started with (``--identity``), so a harness can tell its own
+    engine from another server's that answers on the same port."""
+    return web.json_response({"identity": req.app["identity"]})
+
+
+async def post_release(req):
+    raw = await req.read()
+    n = int(json.loads(raw).get("n", 1)) if raw.strip() else 1
+    gates = req.app["gates"]
+    async with gates["cond"]:
+        gates["open"] += n
+        gates["released"] += n
+        gates["cond"].notify_all()
+        return web.json_response({"released": gates["released"]})
+
+
 async def _serve(req, *, chat: bool):
+    raw_body = await req.read()
+    # Recorded before any knob or script logic, so a request that is reset,
+    # refused or hung is still on the record by the time the client sees it.
+    entry = {
+        "method": req.method,
+        "path": req.path_qs,
+        "headers": [[k.decode("latin-1"), v.decode("latin-1")] for k, v in req.raw_headers],
+        "body_b64": base64.b64encode(raw_body).decode("ascii"),
+        # Set by a held (hang/stall) scripted response once its connection is closed.
+        "disconnected": False,
+    }
+    req.app["requests"].append(entry)
+    if req.app["script"]:
+        return await _play(req, req.app["script"].popleft(), entry)
+    return await _serve_knobs(req, chat=chat)
+
+
+async def _serve_knobs(req, *, chat: bool):
     knobs = _effective(req)
     body = await req.json()
     prompt = _prompt_text(body)
@@ -677,18 +910,32 @@ async def completions(req):
 
 
 def make_app(
-    *, served_model_name: str, knobs: Knobs | None = None, standalone: bool = False
+    *,
+    served_model_name: str,
+    knobs: Knobs | None = None,
+    standalone: bool = False,
+    identity: str | None = None,
 ) -> web.Application:
     app = web.Application()
+    app["identity"] = identity
     app["served_name"] = served_model_name
     app["knobs"] = knobs or Knobs.from_env()
     app["standalone"] = standalone
     app["_prefixes"] = set()
+    app["script"] = deque()
+    app["requests"] = []
+    app["gates"] = {"cond": asyncio.Condition(), "open": 0, "released": 0}
     app.router.add_get("/health", health)
     app.router.add_get("/v1/models", models)
     app.router.add_post("/v1/chat/completions", chat_completions)
     app.router.add_post("/v1/completions", completions)
+    app.router.add_post("/tokenize", tokenize)
     app.router.add_post("/_fake/knobs", set_knobs)
+    app.router.add_post("/_fake/script", post_script)
+    app.router.add_get("/_fake/requests", get_requests)
+    app.router.add_post("/_fake/requests/clear", clear_requests)
+    app.router.add_post("/_fake/release", post_release)
+    app.router.add_get("/_fake/identity", get_identity)
     return app
 
 
@@ -704,16 +951,23 @@ class FakeEngine:
     """
 
     def __init__(
-        self, *, served_model_name: str = "fake-model", knobs: Knobs | None = None
+        self,
+        *,
+        served_model_name: str = "fake-model",
+        knobs: Knobs | None = None,
+        identity: str | None = None,
     ) -> None:
         self.served_model_name = served_model_name
+        self.identity = identity
         self.knobs = knobs or Knobs()
         self._runner: web.AppRunner | None = None
         self._site: web.TCPSite | None = None
         self.port: int | None = None
 
     async def start(self) -> int:
-        app = make_app(served_model_name=self.served_model_name, knobs=self.knobs)
+        app = make_app(
+            served_model_name=self.served_model_name, knobs=self.knobs, identity=self.identity
+        )
         # A wedged engine's handler sleeps for an hour on purpose; the default
         # 60s graceful-shutdown wait would make every wedge test take a minute.
         self._runner = web.AppRunner(app, shutdown_timeout=0.1)
@@ -790,6 +1044,7 @@ def main():
         "--spawn-worker", action="store_true", help="start a worker in this process group"
     )
     ap.add_argument("--env-dump", default=None, help="write env and fds here at start")
+    ap.add_argument("--identity", default=None, help="what GET /_fake/identity answers")
     args = ap.parse_args()
 
     if args.env_dump:
@@ -813,17 +1068,22 @@ def main():
         served_model_name=args.served_model_name,
         knobs=Knobs.from_env(),
         standalone=True,
+        identity=args.identity,
     )
+    # Bind here (not in aiohttp) so --port 0 can report the real port.
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("127.0.0.1", args.port))
+    port = sock.getsockname()[1]
     print(
-        f"fake engine {args.served_model_name}: listening on 127.0.0.1:{args.port}"
+        f"fake engine {args.served_model_name}: listening on 127.0.0.1:{port}"
         + (f", worker {worker.pid}" if worker is not None else ""),
         flush=True,
     )
     # aiohttp's own SIGTERM handler would undo SIG_IGN.
     web.run_app(
         app,
-        host="127.0.0.1",
-        port=args.port,
+        sock=sock,
         print=None,
         handle_signals=not args.ignore_term,
     )

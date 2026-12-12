@@ -1,10 +1,10 @@
 //! The edition hook: the enterprise build adds routes, the community build adds none.
 
-use std::fmt;
+use std::{fmt, sync::Arc};
 
 use axum::Router;
 
-use crate::edition_context::EditionContext;
+use crate::edition_context::{EditionContext, LensPolicy, LensSink, RequestHook};
 pub use crate::edition_context::{EnvOverrides, StartContext};
 
 /// Why an edition cannot start. [`run`](crate::run::run) prints it and exits 1, so the
@@ -43,6 +43,25 @@ pub trait Edition: Send + Sync + 'static {
     /// Merged ahead of the fallback that forwards to the Python app.
     fn routes(&self, _ctx: &EditionContext) -> Router {
         Router::new()
+    }
+
+    /// The edition's say in where a `/v1` request is served. None: every request is
+    /// served on this box.
+    fn request_hook(&self, _ctx: &EditionContext) -> Option<Arc<dyn RequestHook>> {
+        None
+    }
+
+    /// How Prompt Lens treats request text. Read before the app starts, because
+    /// [`EditionContext`] does not exist yet then.
+    fn lens_policy(&self) -> LensPolicy {
+        LensPolicy::stored()
+    }
+
+    /// Where Prompt Lens records go. None means the core's sink over
+    /// [`Edition::lens_policy`]. From S2-8 the core refuses to start when `Some(sink)` has
+    /// `sink.policy() != lens_policy()`.
+    fn lens_sink(&self, _ctx: &EditionContext) -> Option<Arc<dyn LensSink>> {
+        None
     }
 }
 
@@ -100,5 +119,24 @@ mod tests {
         assert_eq!(snapshot(dir.path()), files);
         let after: Vec<(std::ffi::OsString, std::ffi::OsString)> = std::env::vars_os().collect();
         assert_eq!(after, env);
+    }
+
+    #[test]
+    fn community_has_no_hook_and_stores_lens_text() {
+        assert_eq!(Community.lens_policy(), LensPolicy::stored());
+        let dir = tempfile::tempdir().unwrap();
+        crate::db::open_db(&dir.path().join("vllm-warden.db")).unwrap();
+        let ctx = EditionContext::open_with(
+            dir.path().to_path_buf(),
+            crate::forward::Upstream::new(1),
+            &|k| match k {
+                "VW_JWT_SECRET" => Some("jwt-secret-jwt-secret-jwt-secret-jwt-secret".into()),
+                "VW_COOKIE_SECRET" => Some("cookie-secret-cookie-secret-cookie-secret".into()),
+                _ => None,
+            },
+        )
+        .unwrap();
+        assert!(Community.request_hook(&ctx).is_none());
+        assert!(Community.lens_sink(&ctx).is_none());
     }
 }

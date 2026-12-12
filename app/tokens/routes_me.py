@@ -20,6 +20,7 @@ from app.guard.events import query_events
 from app.kv import policy_sync
 from app.kv import usage as kv_usage
 from app.kv.schemas import KvKeyReport
+from app.lens import text_policy
 from app.proxy.auth import token_allows
 from app.proxy.kv_scope import can_isolate_running
 from app.proxy.model_cache import all_models
@@ -143,6 +144,11 @@ async def _detail(request: Request, tid: str) -> dict[str, Any]:
     out["prompt_shaping_admin_off"] = bool(out.get("prompt_shaping_off", False))
     out["prompt_shaping_off"] = bool(out.pop("prompt_shaping_holder_off", False))
     out["models"] = await _models(request, tid)
+    # Memory-only Lens policy: the holder's privacy line, from the server (the dock's own
+    # lines say captures are on disk or that admins see them, which is not so here).
+    note = text_policy.holder_note(text_policy.policy_of(request.app))
+    if note is not None:
+        out["capture_note"] = note
     return out
 
 

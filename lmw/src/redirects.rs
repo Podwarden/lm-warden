@@ -9,7 +9,7 @@ use axum::http::StatusCode;
 
 /// (source, target, status). A bare source matches exactly; a source ending in `/*` matches
 /// the segment and everything under it.
-pub const REDIRECTS: [(&str, &str, u16); 17] = [
+pub const REDIRECTS: [(&str, &str, u16); 19] = [
     ("/login", "/ui/login", 308),
     ("/login/*", "/ui{uri}", 308),
     ("/models", "/ui/models", 308),
@@ -27,6 +27,10 @@ pub const REDIRECTS: [(&str, &str, u16); 17] = [
     ("/chat", "/ui/chat", 308),
     ("/chat/*", "/ui{uri}", 308),
     ("/favicon.ico", "/ui/icon.svg", 301),
+    // The public compliance page (issue #376): the LM Warden OS console's QR code points at
+    // <web base>/compliance. 307: a URL shown on a screen keeps no pinned target.
+    ("/compliance", "/ui/compliance/", 307),
+    ("/compliance/*", "/ui{uri}", 307),
 ];
 
 /// The redirect for a GET of `raw_path` (undecoded, no query) with `raw_query` (undecoded,
@@ -230,6 +234,25 @@ mod tests {
         ] {
             assert_eq!(loc(p, ""), None, "{p}");
         }
+    }
+
+    #[test]
+    fn compliance_page_is_a_temporary_redirect_into_the_ui() {
+        // The LM Warden OS QR code points at <web base>/compliance (issue #376).
+        assert_eq!(
+            loc("/compliance", ""),
+            Some((307, "/ui/compliance/".into()))
+        );
+        assert_eq!(
+            loc("/compliance", "x=1"),
+            Some((307, "/ui/compliance/".into()))
+        );
+        assert_eq!(
+            loc("/compliance/", ""),
+            Some((307, "/ui/compliance/".into()))
+        );
+        assert_eq!(loc("/compliance-report", ""), None);
+        assert_eq!(loc("/ui/compliance/", ""), None);
     }
 
     #[test]

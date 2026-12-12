@@ -1,9 +1,18 @@
 //! Engine modules: an engine is a program plus a TOML manifest (`engine.toml`) that lmw reads.
 
 pub mod api;
+/// The registry items the `lmw-module` bin shares with the scan; not part of the API.
+#[doc(hidden)]
+pub mod cli_support {
+    /// pub for the lmw-module bin
+    pub use super::registry::{check_program, read_plain_file, InvalidCode, Sig};
+}
+pub mod digest;
 pub mod manifest;
 pub mod registry;
+pub mod revocation;
 pub mod settings;
+pub mod signing;
 pub mod template;
 
 /// The manifests lmw ships: they parse, and each is valid on the host it is meant for.
@@ -43,6 +52,28 @@ mod bundled_manifests {
         let mut ids: Vec<String> = reg.valid().keys().map(|(id, _)| id.clone()).collect();
         ids.sort();
         ids
+    }
+
+    #[test]
+    fn bundled_revocation_list_parses_and_is_not_a_module() {
+        let text = include_str!("../../../modules/bundled/revoked.toml");
+        let list = super::revocation::parse(text, super::registry::Source::Bundled)
+            .unwrap_or_else(|e| panic!("revoked.toml: {e}"));
+        assert_eq!(list.serial, 1);
+        assert!(list.is_empty());
+        // The file sits in the bundled root next to the module dirs and is no module.
+        let roots = ModuleRoots {
+            bundled: root("bundled"),
+            data: PathBuf::from("/nonexistent/lmw-modules-data"),
+            allow_unsigned: false,
+        };
+        let reg = scan(&roots, &host("nvidia", "x86_64"));
+        assert_eq!(reg.revocations().serial, 1);
+        assert!(
+            reg.invalid().iter().all(|i| i.dir.ends_with("mlx")),
+            "{:?}",
+            reg.invalid()
+        );
     }
 
     #[test]

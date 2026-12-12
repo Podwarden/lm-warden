@@ -84,7 +84,7 @@
           "PortBindings": {
             "8001/tcp": [
               {
-                "HostIp": "",
+                "HostIp": "127.0.0.1",
                 "HostPort": "8001"
               }
             ]
@@ -103,6 +103,12 @@
               ],
               "Options": {}
             }
+          ],
+          "CapDrop": [
+            "ALL"
+          ],
+          "SecurityOpt": [
+            "no-new-privileges"
           ]
         },
         "Labels": {
@@ -169,7 +175,7 @@
             "PortBindings": {
               "8001/tcp": [
                 {
-                  "HostIp": "",
+                  "HostIp": "127.0.0.1",
                   "HostPort": "8001"
                 }
               ]
@@ -188,6 +194,12 @@
                 ],
                 "Options": {}
               }
+            ],
+            "CapDrop": [
+              "ALL"
+            ],
+            "SecurityOpt": [
+              "no-new-privileges"
             ]
           }
         }
@@ -256,7 +268,7 @@
             "PortBindings": {
               "8001/tcp": [
                 {
-                  "HostIp": "",
+                  "HostIp": "127.0.0.1",
                   "HostPort": "8001"
                 }
               ]
@@ -275,6 +287,12 @@
                 ],
                 "Options": {}
               }
+            ],
+            "CapDrop": [
+              "ALL"
+            ],
+            "SecurityOpt": [
+              "no-new-privileges"
             ]
           }
         }
@@ -364,7 +382,7 @@
             "PortBindings": {
               "8001/tcp": [
                 {
-                  "HostIp": "",
+                  "HostIp": "127.0.0.1",
                   "HostPort": "8001"
                 }
               ]
@@ -383,6 +401,12 @@
                 ],
                 "Options": {}
               }
+            ],
+            "CapDrop": [
+              "ALL"
+            ],
+            "SecurityOpt": [
+              "no-new-privileges"
             ]
           }
         }

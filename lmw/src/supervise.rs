@@ -148,7 +148,7 @@ async fn serve_app(
             // readers: exiting at once would cut them off.
             let _ = shutdown_tx.send(());
             let status = stop_child(child, timing.grace, &mut signals).await;
-            eprintln!("lmw: python app stopped ({status})");
+            crate::eprint_line(&format!("python app stopped ({status})"));
             let drained = tokio::select! {
                 res = tokio::time::timeout(timing.drain, &mut server) => res.is_ok(),
                 () = next_signal(&mut signals) => false,
@@ -160,21 +160,23 @@ async fn serve_app(
         }
         Ended::Child(status) => {
             // Review Focus 4: never stay up in front of a dead app answering 502s.
-            eprintln!("lmw: python app exited ({status}), exiting");
+            crate::eprint_line(&format!("python app exited ({status}), exiting"));
             exit_code(status)
         }
         Ended::Server(e) => {
-            eprintln!("lmw: serving: {e}");
+            crate::eprint_line(&format!("serving: {e}"));
             stop_child(child, timing.grace, &mut signals).await;
             1
         }
         Ended::Internal(reason) => {
             // The app's GPU and system facts come from the internal API: without it every
             // call degrades for good. Exit instead, so the supervisor restarts both.
-            eprintln!("lmw: internal API stopped ({reason}), stopping the python app and exiting");
+            crate::eprint_line(&format!(
+                "internal API stopped ({reason}), stopping the python app and exiting"
+            ));
             let _ = shutdown_tx.send(());
             let status = stop_child(child, timing.grace, &mut signals).await;
-            eprintln!("lmw: python app stopped ({status})");
+            crate::eprint_line(&format!("python app stopped ({status})"));
             1
         }
     }

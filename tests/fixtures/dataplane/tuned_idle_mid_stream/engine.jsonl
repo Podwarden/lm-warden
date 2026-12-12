@@ -1,0 +1,4 @@
+# One frame, then the engine goes silent (VW_UPSTREAM_IDLE_S=5).
+{"status": 200, "headers": [["content-type", "text/event-stream; charset=utf-8"]]}
+{"write": "data: {\"id\":\"chatcmpl-fake-idle\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"contract-v1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"begun\"},\"logprobs\":null,\"finish_reason\":null}]}\n\n"}
+{"hang": true}

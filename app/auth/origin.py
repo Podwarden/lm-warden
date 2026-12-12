@@ -27,6 +27,48 @@ def _derived_origin(request: Request) -> str | None:
     return _normalize(f"{proto}://{host}")
 
 
+#: The port a scheme means when an origin names none.
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _origin_parts(origin: str) -> tuple[str, str, int | None] | None:
+    """``(scheme, host, port)`` of a bare ``scheme://host[:port]`` origin, or None.
+
+    The host is lower-cased (``urlsplit`` does that) and ``port`` is None when
+    the origin names none. Anything else -- ``null``, a path, a query,
+    userinfo, a scheme other than http(s), a port that is not a port -- is None.
+    """
+    # urlsplit silently drops tab, CR and LF: refuse what it would rewrite.
+    if any(c.isspace() or ord(c) < 0x20 or ord(c) == 0x7F for c in origin):
+        return None
+    try:
+        parts = urlsplit(origin)
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return None
+    if parts.scheme not in _DEFAULT_PORTS or not host:
+        return None
+    if parts.path or parts.query or parts.fragment or "@" in parts.netloc:
+        return None
+    return parts.scheme, host, port
+
+
+def _https_upgrade_of(got: str, derived: str) -> bool:
+    """``got`` is ``https://H[:p]`` and ``derived`` is ``http://H[:p]``: the same
+    host, and the same port by effective value.
+
+    Ports compare by effective value: an Origin with no port means 443. On the
+    derived side the port is the one the request was sent to, from Host. A
+    browser on ``https://H`` sends a bare ``Host: H``, so a bare Host means 443
+    too; ``Host: H:443`` is the same port; ``Host: H:8080`` is another one.
+    """
+    g, d = _origin_parts(got), _origin_parts(derived)
+    if g is None or d is None or g[0] != "https" or d[0] != "http" or g[1] != d[1]:
+        return False
+    https = _DEFAULT_PORTS["https"]
+    return (g[2] or https) == (d[2] or https)
+
+
 def origin_allowed(
     request: Request,
     origin: str,
@@ -53,9 +95,20 @@ def origin_allowed(
     # question CSRF protection asks ("did this come from where it was sent
     # to?"). The alternative, a hardcoded localhost, answers a question nobody
     # asked and 403s every real deployment behind a proxy.
+    #
+    # A TLS edge LM Warden does not trust for X-Forwarded-Proto (LM Warden OS's
+    # own Caddy, a load balancer, Cloudflare) talks https to the browser and
+    # plain http to us, so the derived origin is http://H while the browser
+    # says https://H (#372). That is accepted when the host and the effective
+    # port match (see _https_upgrade_of). It is safe for the same reason as
+    # above: only a party that serves H over https can make a browser send
+    # ``Origin: https://H``, and the browser sets Host, so a cross-site page
+    # still cannot make the two agree. It is an upgrade only: an http Origin
+    # against a derived https origin, another host or port, and ``null`` stay
+    # refused.
     if trust_proxy_origin or derive_from_request:
         derived = _derived_origin(request)
-        if derived is not None and got_norm == derived:
+        if derived is not None and (got_norm == derived or _https_upgrade_of(got_norm, derived)):
             return True
     return False
 

@@ -53,6 +53,7 @@ CAPABILITIES = BackendCapabilities(
     max_gpus=None,
     openai_paths=frozenset({"/v1/chat/completions", "/v1/completions", "/v1/models"}),
     health_path="/health",
+    tokenize_dialect="llamacpp",
     # Only answers once --metrics is on the argv; without it, 501. args.py emits
     # it unconditionally.
     metrics_path="/metrics",

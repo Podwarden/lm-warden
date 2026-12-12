@@ -16,3 +16,16 @@ fn edition_flag_prints_the_edition_and_starts_nothing() {
     assert_eq!(String::from_utf8_lossy(&out.stdout), "community\n");
     assert_eq!(String::from_utf8_lossy(&out.stderr), "");
 }
+
+#[test]
+fn lens_policy_flag_prints_stored_and_starts_nothing() {
+    let out = Command::new(env!("CARGO_BIN_EXE_lmw"))
+        .arg("--lens-policy")
+        .env_clear()
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "stored\n");
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+}

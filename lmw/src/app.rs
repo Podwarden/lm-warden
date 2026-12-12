@@ -273,6 +273,7 @@ mod tests {
             verifier: Arc::new(verifier),
             upstream: up,
             data_dir: dir.path().to_path_buf(),
+            tokens: Arc::new(crate::edition_context::MemoryTokens::default()),
         };
         (dir, ctx)
     }
@@ -328,6 +329,26 @@ mod tests {
         let (status, headers, _) = call(addr, "GET", "/ui/models/abc").await;
         assert_eq!(status, StatusCode::PERMANENT_REDIRECT);
         assert_eq!(headers["location"], "/ui/models/detail/?id=abc");
+    }
+
+    #[tokio::test]
+    async fn compliance_redirects_to_the_ui_page_which_carries_the_ui_headers() {
+        let (addr, _dir) = front(Some(fixture_dir()), &Community).await;
+        let (status, headers, _) = call(addr, "GET", "/compliance").await;
+        assert_eq!(status, StatusCode::TEMPORARY_REDIRECT);
+        assert_eq!(headers["location"], "/ui/compliance/");
+        assert_eq!(headers["x-frame-options"], "DENY");
+        let (status, headers, body) = call(addr, "GET", "/ui/compliance/").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(!headers.contains_key("x-up"));
+        assert!(body.contains("compliance"), "{body}");
+        for (name, value) in crate::webui::UI_HEADERS {
+            assert_eq!(headers[name], value, "{name}");
+        }
+        // The data the page reads is the app's.
+        let (_, headers, body) = call(addr, "GET", "/api/compliance/public").await;
+        assert_eq!(headers["x-up"], "1");
+        assert_eq!(body, "up GET /api/compliance/public");
     }
 
     #[tokio::test]

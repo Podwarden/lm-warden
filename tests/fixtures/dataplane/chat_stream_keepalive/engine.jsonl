@@ -1,0 +1,11 @@
+# Engine SSE comment lines between frames.
+{"status": 200, "headers": [["content-type", "text/event-stream; charset=utf-8"]]}
+{"write": "data: {\"id\":\"chatcmpl-fake-keepalive\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"contract-v1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}]}\n\n"}
+{"write": ": keep-alive\n\n"}
+{"write": "data: {\"id\":\"chatcmpl-fake-keepalive\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"contract-v1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"still\"},\"logprobs\":null,\"finish_reason\":null}]}\n\n"}
+{"write": ": keep-alive\n\n"}
+{"write": ": keep-alive\n\n"}
+{"write": "data: {\"id\":\"chatcmpl-fake-keepalive\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"contract-v1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" here\"},\"logprobs\":null,\"finish_reason\":null}]}\n\n"}
+{"write": "data: {\"id\":\"chatcmpl-fake-keepalive\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"contract-v1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null}]}\n\n"}
+{"write": "data: {\"id\":\"chatcmpl-fake-keepalive\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"contract-v1\",\"choices\":[],\"usage\":{\"prompt_tokens\":12,\"total_tokens\":14,\"completion_tokens\":2}}\n\n"}
+{"write": "data: [DONE]\n\n"}

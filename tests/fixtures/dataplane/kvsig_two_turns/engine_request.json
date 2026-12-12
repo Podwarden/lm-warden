@@ -1,0 +1,26 @@
+[
+ {
+  "body": "{\"messages\": [{\"content\": \"case kvsig_two_turns: name a colour\", \"role\": \"user\"}], \"model\": \"contract-v1\", \"priority\": -5}",
+  "headers": [
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "method": "POST",
+  "path": "/v1/chat/completions",
+  "step": 1
+ },
+ {
+  "body": "{\"messages\": [{\"content\": \"case kvsig_two_turns: name a colour\", \"role\": \"user\"}, {\"content\": \"Blue\", \"role\": \"assistant\"}, {\"content\": \"and another one\", \"role\": \"user\"}], \"model\": \"contract-v1\", \"priority\": -5}",
+  "headers": [
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "method": "POST",
+  "path": "/v1/chat/completions",
+  "step": 2
+ }
+]

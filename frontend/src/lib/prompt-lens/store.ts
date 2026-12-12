@@ -261,6 +261,23 @@ function tail(text: string, max: number): [string, number] {
   return text.length > max ? [text.slice(text.length - max), text.length - max] : [text, 0];
 }
 
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/** `p` with every text a string: a server that keeps Prompt Lens in memory only sends the
+ *  admin sizes without the text (app/proxy/prompt_lens_scope.py `text_free`). */
+function withTexts(p: PromptParts | null | undefined): PromptParts | null {
+  if (!p) return null;
+  return {
+    ...p,
+    sys: p.sys ? { ...p.sys, text: str(p.sys.text), elided: p.sys.elided === true } : null,
+    messages: (Array.isArray(p.messages) ? p.messages : []).map((m) => ({
+      ...m,
+      text: str(m.text),
+      ...(m.tool_calls ? { tool_calls: m.tool_calls.map((c) => ({ ...c, args: str(c.args) })) } : {}),
+    })),
+  };
+}
+
 function withStart(r: RequestView, ev: RequestStartEvent): RequestView {
   const [flat, cut] = tail(typeof ev.prompt === 'string' ? ev.prompt : '', CLIENT_SECTION_CHARS);
   return {
@@ -275,7 +292,7 @@ function withStart(r: RequestView, ev: RequestStartEvent): RequestView {
     sessionId: ev.session_id ?? null,
     turn: ev.turn ?? null,
     startedTs: ev.ts,
-    prompt: ev.prompt_parts ?? r.prompt,
+    prompt: withTexts(ev.prompt_parts) ?? r.prompt,
     promptFlat: flat,
     promptElided: !!ev.prompt_elided,
     promptClipped: cut,
@@ -284,11 +301,13 @@ function withStart(r: RequestView, ev: RequestStartEvent): RequestView {
   };
 }
 
-function appendText(s: Section, text: string, ts: number): Section {
+/** `chars`: the size a text-free delta (the memory-only admin view) sends in place of its
+ *  text; counted when the delta has no text. */
+function appendText(s: Section, text: string, ts: number, chars?: number): Section {
   const [kept, cut] = tail(s.text + text, CLIENT_SECTION_CHARS);
   return {
     text: kept,
-    chars: s.chars + text.length,
+    chars: s.chars + (text === '' && typeof chars === 'number' ? chars : text.length),
     clipped: s.clipped + cut,
     frames: s.frames + 1,
     firstTs: s.firstTs ?? ts,
@@ -346,7 +365,8 @@ function withDelta(r: RequestView, ev: DeltaEvent): RequestView {
     out = withToolCall(r, ev);
   } else if (ev.channel === 'reasoning' || ev.channel === 'content') {
     const key = ev.channel === 'reasoning' ? 'thinking' : 'reply';
-    const sec = appendText(r[key], ev.text ?? '', ev.ts);
+    // Text-free (memory-only admin view): the size without the text.
+    const sec = appendText(r[key], typeof ev.text === 'string' ? ev.text : '', ev.ts, ev.chars);
     out = {
       ...r,
       [key]: sec,

@@ -10,6 +10,7 @@ import {
   getSetupCode,
   setSetupCode,
   setupPost,
+  whereToFind,
 } from '@/app/setup/setup-code';
 
 function json(body: unknown, status = 200) {
@@ -37,7 +38,29 @@ describe('SetupCodeGate', () => {
 
   it('points at the log and the data directory for a generated code', () => {
     render(<SetupCodeGate required source="file"><p>step</p></SetupCodeGate>);
-    expect(screen.getByText(/docker compose exec api cat \/data\/setup-code/)).toBeInTheDocument();
+    const where = document.getElementById('setup-code-where');
+    expect(where?.textContent).toBe(
+      "Look for Setup code: in LM Warden's log (with Docker: docker logs <container> or docker " +
+        'compose logs api), or read <data dir>/setup-code (Docker: /data/setup-code).',
+    );
+    // The names to type are set as code.
+    const codes = Array.from(where?.querySelectorAll('code') ?? []).map((c) => c.textContent);
+    expect(codes).toEqual([
+      'Setup code:',
+      'docker logs <container>',
+      'docker compose logs api',
+      '<data dir>/setup-code',
+      '/data/setup-code',
+    ]);
+  });
+
+  it("says an LM Warden OS code is on the box's console", () => {
+    render(<SetupCodeGate required source="os-console"><p>step</p></SetupCodeGate>);
+    expect(
+      screen.getByText(
+        "It is shown on this box's console screen (the attached monitor, or its remote console).",
+      ),
+    ).toBeInTheDocument();
   });
 
   it('keeps the code for this tab and shows the step', () => {
@@ -92,5 +115,29 @@ describe('setupPost', () => {
     vi.stubGlobal('fetch', vi.fn(async () => json({ detail: 'origin mismatch' }, 403)));
     await setupPost('/api/setup/welcome');
     expect(getSetupCode()).toBe('keep-me-please');
+  });
+});
+
+// Where the code is, per GET /api/setup/state code_source (#370).
+describe('whereToFind', () => {
+  it('env: install.sh, .env, or the Hub', () => {
+    expect(whereToFind('env')).toBe(
+      'It was set when LM Warden was installed: install.sh printed it when it finished, and it is ' +
+        'LM_SETUP_CODE in the .env file next to docker-compose.yml. On PodWarden Hub it is ' +
+        "LM_SETUP_CODE in the deployment's settings.",
+    );
+  });
+
+  it("os-console: the box's console screen", () => {
+    expect(whereToFind('os-console')).toBe(
+      "It is shown on this box's console screen (the attached monitor, or its remote console).",
+    );
+  });
+
+  it('file: the log, or the setup-code file', () => {
+    expect(whereToFind('file')).toBe(
+      "Look for `Setup code:` in LM Warden's log (with Docker: `docker logs <container>` or " +
+        '`docker compose logs api`), or read `<data dir>/setup-code` (Docker: `/data/setup-code`).',
+    );
   });
 });

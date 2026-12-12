@@ -33,9 +33,12 @@ _CORE_PUBLIC: tuple[tuple[str, str], ...] = (
 
 def core_public_routes() -> list[PublicRoute]:
     """The routes core itself serves without a credential. They mint the CSRF
-    cookie as ever, except /agent-guide.md (a cacheable static document)."""
+    cookie as ever, except /agent-guide.md (a cacheable static document) and the
+    public compliance statement (issue #376: read by anyone the LM Warden OS
+    console's QR code sends, so it sets nothing in their browser)."""
     routes = [PublicRoute(m, p, mint_csrf=True) for m, p in _CORE_PUBLIC]
     routes.append(PublicRoute("GET", "/agent-guide.md", mint_csrf=False))
+    routes.append(PublicRoute("GET", "/api/compliance/public", mint_csrf=False))
     return routes
 
 

@@ -196,6 +196,9 @@ pub fn internal_router<R: Runner, N: NvmlSource>(state: Arc<InternalState<R, N>>
             state.watch.clone(),
         ))
         .fallback(|| async { detail(StatusCode::NOT_FOUND, "not found") })
+        // Behind the secret: an engine environment that is not plain `NAME=value` entries
+        // is refused before the spawn or load route reads it.
+        .layer(from_fn(env_guard))
         // In front of everything, the fallback and the 405s included: without the secret
         // nothing about the API is told.
         .layer(from_fn(move |req: Request, next: Next| {
@@ -211,6 +214,36 @@ pub fn internal_router<R: Runner, N: NvmlSource>(state: Arc<InternalState<R, N>>
                 }
             }
         }))
+}
+
+/// What [`env_guard`] reads of a body at most: axum's default body limit, which the
+/// spawn and load routes' `Bytes` extractor applies to the same body anyway.
+const ENV_GUARD_BODY_LIMIT: usize = 2 * 1024 * 1024;
+
+/// Refuses (`422 {"detail"}`) a spawn or load whose engine environment has a key that is
+/// not a plain environment variable name or a value holding a NUL
+/// ([`crate::env_guard::check_body`]); every other request passes untouched.
+async fn env_guard(req: Request, next: Next) -> Response {
+    if req.method() != axum::http::Method::POST
+        || crate::env_guard::env_pointer(req.uri().path()).is_none()
+    {
+        return next.run(req).await;
+    }
+    let (parts, body) = req.into_parts();
+    let bytes = match axum::body::to_bytes(body, ENV_GUARD_BODY_LIMIT).await {
+        Ok(b) => b,
+        Err(_) => {
+            return detail(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "request body too large or unreadable",
+            )
+        }
+    };
+    if let Err(why) = crate::env_guard::check_body(parts.uri.path(), &bytes) {
+        return detail(StatusCode::UNPROCESSABLE_ENTITY, &why);
+    }
+    next.run(Request::from_parts(parts, Body::from(bytes)))
+        .await
 }
 
 /// A `GET` route answering `{"result": f(state), "gpu_probe_health": ...}`; the health is
@@ -269,7 +302,7 @@ pub(crate) fn json_response(status: StatusCode, value: &impl Serialize) -> Respo
     let (status, body) = match serde_json::to_vec(value) {
         Ok(body) => (status, body),
         Err(e) => {
-            eprintln!("lmw: internal API: encoding the answer: {e}");
+            crate::eprint_line(&format!("internal API: encoding the answer: {e}"));
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 br#"{"detail":"encoding failed"}"#.to_vec(),
@@ -982,6 +1015,69 @@ mod tests {
         assert_eq!(state.engines.running(), 0, "an unauthorized spawn ran");
     }
 
+    /// The keys the env guard refuses, and how each is named back (escaped).
+    const BAD_ENV_KEYS: [(&str, &str); 6] = [
+        ("VLLM_PLUGINS=a,", r#""VLLM_PLUGINS=a,""#),
+        ("A\nB", r#""A\nB""#),
+        ("A\0B", r#""A\0B""#),
+        ("9LIVES", r#""9LIVES""#),
+        ("", r#""""#),
+        ("NCCL_DÉBUG", r#""NCCL_DÉBUG""#),
+    ];
+
+    #[tokio::test]
+    async fn a_spawn_with_a_bad_env_key_or_a_nul_value_is_refused_before_it_runs() {
+        let (addr, state) = serve_state().await;
+        let dir = tempfile::tempdir().unwrap();
+        let mut body: Value = serde_json::from_str(&spawn_body(
+            dir.path(),
+            "m",
+            &["sh", "-c", "exec sleep 600"],
+        ))
+        .unwrap();
+        for (key, named) in BAD_ENV_KEYS {
+            body["env"] = json!({"PATH": "/bin", key: "x"});
+            let (status, v) = post(addr, &format!("{PREFIX}/engines"), &body.to_string()).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{key:?}: {v}");
+            let text = v["detail"].as_str().unwrap();
+            assert!(text.contains(named), "{key:?}: {text}");
+        }
+        body["env"] = json!({"PATH": "/bin", "OK": "a\0b"});
+        let (status, v) = post(addr, &format!("{PREFIX}/engines"), &body.to_string()).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+        assert_eq!(v["detail"], r#"env value of "OK" contains a NUL character"#);
+        assert_eq!(state.engines.running(), 0, "a refused spawn ran");
+    }
+
+    #[tokio::test]
+    async fn a_load_with_a_bad_env_key_is_refused_before_the_claim() {
+        let (addr, state) = serve_state().await;
+        let dir = tempfile::tempdir().unwrap();
+        for (key, named) in BAD_ENV_KEYS {
+            let mut spawn: Value = serde_json::from_str(&spawn_body(
+                dir.path(),
+                "m",
+                &["sh", "-c", "exec sleep 600"],
+            ))
+            .unwrap();
+            spawn["env"] = json!({"PATH": "/bin", key: "x"});
+            let load = json!({
+                "port": 10000,
+                "claim": {"gpu_indices": [0], "label": "m", "weights_bytes": null, "kv": null},
+                "spawn": spawn,
+                "meta": null,
+            });
+            let (status, v) =
+                post(addr, &format!("{PREFIX}/models/m/load"), &load.to_string()).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{key:?}: {v}");
+            assert!(v["detail"].as_str().unwrap().contains(named), "{v}");
+        }
+        let (_, snap) = get(addr, &format!("{PREFIX}/models")).await;
+        assert_eq!(snap["models"], json!({}), "{snap}");
+        assert_eq!(snap["gpus"], json!({}), "{snap}");
+        assert_eq!(state.engines.running(), 0);
+    }
+
     #[tokio::test]
     async fn model_routes_need_the_secret_and_are_served() {
         let (addr, state) = serve_state().await;
@@ -1226,7 +1322,8 @@ mod tests {
         (addr, state)
     }
 
-    /// The spawn body of the golden case `spawn_basic_vllm`, as Python sends it.
+    /// The spawn body of the golden case `spawn_basic_vllm`, as Python sends it (its
+    /// default IPC mode is `private`).
     fn docker_body(log_dir: &std::path::Path) -> String {
         json!({
             "driver": "docker",
@@ -1241,7 +1338,7 @@ mod tests {
             "backend": "vllm",
             "log_dir": log_dir,
             "shm_size": "16g",
-            "ipc_mode": "host",
+            "ipc_mode": "private",
             "network": "vllm-warden_default",
         })
         .to_string()

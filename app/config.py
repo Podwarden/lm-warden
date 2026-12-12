@@ -238,6 +238,15 @@ class Settings:
     content_log_path: Path = Path("/data/logs/content.jsonl")
     content_log_max_chars: int = 40000
     content_log_max_bytes: int = 512 * 1024 * 1024
+    # The public compliance page (issue #376, app/compliance): the LM Warden OS summary
+    # (LM_COMPLIANCE_SUMMARY_PATH) and, on a paid build, LM Warden's own public statements,
+    # which the Enterprise image ships at a fixed path.
+    compliance_summary_path: Path = Path(
+        "/usr/share/doc/lm-warden-os/compliance/public/summary.json"
+    )
+    compliance_lmw_summary_path: Path = Path(
+        "/usr/share/doc/lm-warden/compliance/public/summary.json"
+    )
     # Debug capture (app/proxy/capture.py): a key's opt-in, time-limited record of
     # exact request bodies and raw responses, for replay. One directory on the
     # data volume; oldest deleted past capture_max_bytes. Off unless a key's
@@ -468,6 +477,10 @@ def load_settings() -> Settings:
     # warns once on reaching this -- no rotation, no deletion. Same shape and
     # same <= 0 = off convention as VW_ENGINE_LOG_MAX_BYTES.
     content_log_max_bytes = _env_int("VW_CONTENT_LOG_MAX_BYTES", str(512 * 1024 * 1024))
+    _compliance_raw = os.environ.get("LM_COMPLIANCE_SUMMARY_PATH", "").strip()
+    compliance_summary_path = (
+        Path(_compliance_raw) if _compliance_raw else Settings.compliance_summary_path
+    )
     _capture_dir_raw = os.environ.get("VW_CAPTURE_DIR", "").strip()
     capture_dir = Path(_capture_dir_raw) if _capture_dir_raw else data_dir / "capture"
     capture_max_bytes = int(_env_float("VW_CAPTURE_MAX_GB", "120") * 1024**3)
@@ -533,6 +546,7 @@ def load_settings() -> Settings:
         content_log_max_chars=content_log_max_chars,
         content_log_max_bytes=content_log_max_bytes,
         capture_dir=capture_dir,
+        compliance_summary_path=compliance_summary_path,
         capture_max_bytes=capture_max_bytes,
         max_request_body_mb=max_request_body_mb,
         runaway_mode=runaway_mode,

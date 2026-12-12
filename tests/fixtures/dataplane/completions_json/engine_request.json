@@ -1,0 +1,14 @@
+[
+ {
+  "body": "{\"max_tokens\": 8, \"model\": \"contract-v1\", \"prompt\": \"case completions_json: once upon\", \"priority\": -5}",
+  "headers": [
+   [
+    "content-type",
+    "application/json"
+   ]
+  ],
+  "method": "POST",
+  "path": "/v1/completions",
+  "step": 1
+ }
+]

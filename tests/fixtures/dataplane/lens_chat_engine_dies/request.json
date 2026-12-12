@@ -1,0 +1,23 @@
+{
+ "key": {},
+ "lens": true,
+ "server": "main",
+ "steps": [
+  {
+   "body": {
+    "messages": [
+     {
+      "content": "case lens_chat_engine_dies: die after two",
+      "role": "user"
+     }
+    ],
+    "model": "contract-v1",
+    "stream": true
+   },
+   "headers": {},
+   "method": "POST",
+   "path": "/v1/chat/completions",
+   "stream_read": "all"
+  }
+ ]
+}

@@ -511,6 +511,13 @@
     "secret": true
   },
   {
+    "name": "LM_SETUP_CODE_WHERE",
+    "group": "install",
+    "editable": false,
+    "managed_by": null,
+    "secret": false
+  },
+  {
     "name": "LM_BOOTSTRAP_ADMIN_USERNAME",
     "group": "install",
     "editable": false,
